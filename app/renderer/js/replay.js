@@ -149,6 +149,34 @@
   }
 
   function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;}
+
+  async function loadReplayBuffer(buffer,name){
+    try{
+      st.replay=core.parseOsr(buffer);
+      $("#replayStatus").textContent=`${st.replay.player} · ${st.replay.rate===1?"NM":st.replay.rate+"x"} · ${name}`;
+      $("#replayStatus").classList.add("ready");
+      st.end=st.map?Math.max(st.map.length/st.replay.rate,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;
+      setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);
+      updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();
+      return true;
+    }catch(err){setLog(err.message,true);return false;}
+  }
+  async function refreshReplays(folder=st.settings.replayFolder){
+    if(!folder)return;
+    const files=await window.desk.getReplayFolderFiles(folder);
+    st.replayFiles=files;
+    const select=$("#savedReplays");select.replaceChildren();
+    for(const file of files){const option=document.createElement("option");option.value=file.path;const date=new Date(file.modified).toLocaleString();option.textContent=`${file.name}  ·  ${date}`;select.append(option);}
+    select.disabled=!files.length;$("#loadSavedReplay").disabled=!files.length;$("#refreshReplays").disabled=false;$("#loadLatest").disabled=!files.length;
+    if(!files.length){const option=document.createElement("option");option.textContent="No .osr files found in this folder";select.append(option);}
+    $("#replayFolderPath").textContent=folder;
+    if(files.length)setLog(`${files.length} replay${files.length===1?"":"s"} found · newest first`);else setLog("No exported .osr replays found in that folder.",true);
+  }
+  async function loadSavedReplay(file){
+    if(!file)return;
+    try{const data=await window.desk.readReplayFile(file);await loadReplayBuffer(data,st.replayFiles.find(x=>x.path===file)?.name||file.split(/[\\/]/).pop());}
+    catch(e){setLog(e.message,true);}
+  }
   function setTime(value){st.t=clamp(value,-1500,st.end);$("#seek").value=String(Math.max(0,Math.round(st.t)));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();}
   function frame(now){requestAnimationFrame(frame);if(st.playing){const delta=Math.min(80,now-st.startedAt);st.startedAt=now;st.t+=delta*st.playRate*(st.replay?st.replay.rate:1);if(st.t>=st.end){st.t=st.end;pause();}$("#seek").value=String(Math.round(st.t));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();} }
   function stopMusic(){if(st.source){try{st.source.stop();}catch{}st.source.disconnect();st.source=null;}}
@@ -174,7 +202,11 @@
     const poll=()=>{if(!st.exporting)return;const p=clamp((st.t+1500)/(st.end+1500),0,1);$("#exportStatus").textContent=`Rendering in real time… ${Math.round(p*100)}%`;if(st.t>=st.end&&recorder.state!=="inactive")recorder.stop();else setTimeout(poll,250);};poll();
   }
 
-  $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{st.replay=core.parseOsr(await file.arrayBuffer());$("#replayStatus").textContent=`${st.replay.player} · ${st.replay.rate===1?"NM":st.replay.rate+"x"} · ${file.name}`;$("#replaySlot").classList.add("ready");st.end=st.map?Math.max(st.map.length/st.replay.rate,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();}catch(err){setLog(err.message,true);}});
+  $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file)await loadReplayBuffer(await file.arrayBuffer(),file.name);});
+  $("#pickReplayFolder").addEventListener("click",async()=>{try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
+  $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
+  $("#loadLatest").addEventListener("click",async()=>{await refreshReplays();if(st.replayFiles&&st.replayFiles[0])await loadSavedReplay(st.replayFiles[0].path);});
+  $("#loadSavedReplay").addEventListener("click",()=>loadSavedReplay($("#savedReplays").value));
   $("#mapFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await loadMapFile(file,[file]);}catch(err){setLog(err.message,true);}});
   $("#songsFolder").addEventListener("change",async e=>{if(!e.target.files.length)return;try{await matchSongs(e.target.files);}catch(err){setLog(err.message,true);}});
   $("#skinFolder").addEventListener("change",async e=>{if(!e.target.files.length||!st.map)return;try{st.localSkinFiles=[...e.target.files];await useLocalSkin(st.localSkinFiles);}catch(err){setLog(err.message,true);}});
@@ -187,6 +219,7 @@
   $("#upscroll").addEventListener("change",render);$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="480 px/s";$("#dimOut").textContent="35%";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
+  window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   updateReady();setTime(0);requestAnimationFrame(frame);
 })();

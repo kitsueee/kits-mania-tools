@@ -36,6 +36,7 @@ const DEFAULTS = {
   // tosu
   tosuPath: "",
   tosuHost: "127.0.0.1:24050",
+  replayFolder: "",
   startTosu: true,
   closeTosuOnQuit: true,
   // window
@@ -185,7 +186,7 @@ function openReplayWindow() {
     height: 980,
     minWidth: 1000,
     minHeight: 680,
-    title: "Kits Mania Tools Replay Renderer",
+    title: "Replay Renderer",
     icon: ICON,
     show: false,
     backgroundColor: "#0d0f14",
@@ -290,7 +291,7 @@ function buildTray() {
       },
       { type: "separator" },
       { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
-      { label: "Render a replay", click: () => openReplayWindow() },
+      { label: "Replay Renderer", click: () => openReplayWindow() },
       { label: "Send score to Discord", click: () => send("postDiscord") },
       { label: "Settings  (Ctrl+Alt+O)", click: () => openSettingsWindow() },
       { label: tosuState.label, enabled: false },
@@ -560,9 +561,45 @@ ipcMain.handle("dan", (_e, { key, text, rate, od }) => {
 });
 
 // ---------- ipc ----------
+async function listReplayFiles(folder) {
+  const files = [];
+  const visit = async (dir, depth = 0) => {
+    if (depth > 4) return;
+    let entries;
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isFile() && path.extname(entry.name).toLowerCase() === ".osr") {
+        try { const stat = await fs.promises.stat(full); files.push({ path: full, name: entry.name, modified: stat.mtimeMs, size: stat.size }); } catch {}
+      } else if (entry.isDirectory()) await visit(full, depth + 1);
+    }
+  };
+  await visit(folder);
+  return files.sort((a, b) => b.modified - a.modified);
+}
+
 ipcMain.handle("getSettings", () => settings);
 ipcMain.handle("getVersion", () => MY_VERSION);
 ipcMain.handle("getTosuState", () => tosuState);
+ipcMain.handle("pickReplayFolder", async () => {
+  const parent = replayWin && !replayWin.isDestroyed() ? replayWin : win;
+  const r = await dialog.showOpenDialog(parent, { title: "Choose osu! replay folder", properties: ["openDirectory"], defaultPath: settings.replayFolder || undefined });
+  if (r.canceled || !r.filePaths[0]) return null;
+  settings.replayFolder = r.filePaths[0];
+  saveSettings();
+  return { path: settings.replayFolder, files: await listReplayFiles(settings.replayFolder) };
+});
+ipcMain.handle("getReplayFolderFiles", async (_e, folder) => {
+  const dir = path.resolve(String(folder || settings.replayFolder || ""));
+  if (!settings.replayFolder || dir !== path.resolve(settings.replayFolder)) return [];
+  return listReplayFiles(dir);
+});
+ipcMain.handle("readReplayFile", async (_e, file) => {
+  const dir = path.resolve(String(settings.replayFolder || ""));
+  const full = path.resolve(String(file || ""));
+  if (!dir || !full.startsWith(dir + path.sep) || path.extname(full).toLowerCase() !== ".osr") throw new Error("Replay file is outside the selected folder.");
+  return new Uint8Array(await fs.promises.readFile(full));
+});
 ipcMain.on("setSettings", (_e, patch) => {
   const before = { mode: settings.mode, clickThrough: settings.clickThrough, tosuHost: settings.tosuHost };
   settings = { ...settings, ...patch };

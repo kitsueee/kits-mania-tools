@@ -35,15 +35,20 @@ The dan calculator is built separately. See [BUILD.md](BUILD.md) for the Rust/C+
 
 Kits Mania Tools connects to tosu at `127.0.0.1:24050` by default. On Windows, first launch downloads tosu if it is not already configured and auto-start is enabled. You can also use the tosu controls in Settings to select an existing installation, download it, or start it manually.
 
-## Render a replay
+## Replay Renderer
 
-Open **Render a replay** from the app toolbar or tray. Choose an `.osr` replay and the matching `.osu` file or Songs folder. The renderer matches maps by their file hash. It reads the active skin from tosu when the game is open; otherwise choose the skin folder. Use the preview controls to play, seek, and set speed, then export a video.
+Open **Replay Renderer** from the app toolbar or tray. Choose the folder where osu! exports replays to browse saved `.osr` files or load the newest one. osu! can export a replay with F2 from the results screen or from a score's replay menu. Choose the matching `.osu` file or Songs folder; the renderer matches maps by their file hash. It reads the active skin from tosu when the game is open; otherwise choose the skin folder. Use the preview controls to play, seek, and set speed, then export a video.
 
 ## Discord
 
 Create a Discord webhook for the channel where you want scores posted, then add its URL in **Settings → Discord**. You can set a message template, choose whether to attach the score banner, and enable automatic posting after completed plays. Treat the webhook URL like a password: anyone who has it can post to that channel.
 
 ## Releases
+
+### 1.6.1
+
+- Add a remembered osu! replay folder, newest-first replay picker, and **Load latest** button.
+- Restyle the Replay Renderer to match Kits Mania Tools and rename the window.
 
 ### 1.6.0
 
