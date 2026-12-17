@@ -25,7 +25,7 @@
           </section>
           <section class="panel">
             <h2>Beatmap</h2>
-            <div id="mapStatus" class="status">Choose the .osu file or Songs folder containing the replay's map.</div>
+            <div id="mapStatus" class="status">The renderer will search the selected osu! install's Songs folder.</div>
             <div class="buttonRow"><label class="button fileButton">.osu file<input id="mapFile" type="file" accept=".osu" /></label><label class="button fileButton">Songs folder<input id="songsFolder" type="file" webkitdirectory directory multiple /></label></div>
             <select id="mapSelect" hidden></select>
           </section>
@@ -37,8 +37,7 @@
           <section class="panel compact">
             <h2>Playback</h2>
             <label class="rangeField"><span>Speed <output id="speedOut">1.00×</output></span><input id="speed" type="range" min="0.25" max="2" step="0.05" value="1" /></label>
-            <label class="rangeField"><span>Scroll speed <output id="scrollOut">480 px/s</output></span><input id="scrollSpeed" type="range" min="0.15" max="0.9" step="0.025" value="0.48" /></label>
-            <label class="rangeField"><span>Background dim <output id="dimOut">35%</output></span><input id="bgDim" type="range" min="0" max="0.95" step="0.05" value="0.35" /></label>
+            <label class="rangeField"><span>Scroll speed <output id="scrollOut">20</output></span><input id="scrollSpeed" type="range" min="1" max="40" step="1" value="20" /></label>
             <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label></div>
           </section>
           <section class="panel compact">
@@ -50,7 +49,7 @@
         </aside>
         <main id="previewPanel">
           <div id="previewHeading"><div><strong id="title">Load a replay and its matching beatmap</strong><span>Preview</span></div><span class="localTag">LOCAL RENDER</span></div>
-          <div id="stage"><canvas id="canvas" width="1920" height="1080"></canvas><div id="empty">Choose a replay, then its matching beatmap and skin.</div></div>
+          <div id="stage"><canvas id="canvas" width="1920" height="1080"></canvas><div id="empty">Choose a replay to find its matching beatmap automatically.</div></div>
           <div id="controls"><button id="play" disabled title="Play or pause (Space)">▶</button><input id="seek" type="range" min="-1500" max="1" step="1" value="0" disabled /><span id="time">0:00 / 0:00</span><button id="back" disabled title="Back 5 seconds">−5s</button><button id="forward" disabled title="Forward 5 seconds">+5s</button></div>
           <div id="privacyNote">Replay and beatmap data stay on this computer. Video export records playback in real time.</div>
         </main>

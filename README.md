@@ -37,13 +37,19 @@ Kits Mania Tools connects to tosu at `127.0.0.1:24050` by default. On Windows, f
 
 ## Replay Renderer
 
-Open **Replay Renderer** from the app toolbar or tray. Choose the folder where osu! exports replays to browse saved `.osr` files or load the newest one. osu! can export a replay with F2 from the results screen or from a score's replay menu. Choose the matching `.osu` file or Songs folder; the renderer matches maps by their file hash. It reads the active skin from tosu when the game is open; otherwise choose the skin folder. Use the preview controls to play, seek, and set speed, then export a video.
+Open **Replay Renderer** from the app toolbar or tray. Choose the folder where osu! exports replays to browse saved `.osr` files or load the newest one. osu! can export a replay with F2 from the results screen or from a score's replay menu. The renderer searches the adjacent Songs folder for the replay's matching beatmap; choose a `.osu` file or Songs folder manually if needed. It reads the active skin from tosu when the game is open; otherwise choose the skin folder. Set scroll speed using osu!'s 1–40 values, play and seek the preview, then export a video. Beatmap background images are not included.
 
 ## Discord
 
 Create a Discord webhook for the channel where you want scores posted, then add its URL in **Settings → Discord**. You can set a message template, choose whether to attach the score banner, and enable automatic posting after completed plays. Treat the webhook URL like a password: anyone who has it can post to that channel.
 
 ## Releases
+
+### 1.6.2
+
+- Find the matching beatmap automatically from the selected osu! replay folder.
+- Use osu!'s 1–40 scroll speed values and remove beatmap background images from renders.
+- Show status while replay files, beatmaps, audio, skins, and folders load.
 
 ### 1.6.1
 

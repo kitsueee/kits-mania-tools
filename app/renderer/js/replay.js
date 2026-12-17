@@ -2,7 +2,7 @@
   "use strict";
   const $ = s => document.querySelector(s), core = window.MFReplayCore;
   const canvas = $("#canvas"), ctx = canvas.getContext("2d", { alpha: false });
-  const st = { replay:null, map:null, mapFiles:[], selectedMapFile:null, skin:{ name:"Default skin", cols:[], keys:[] }, bg:null, music:null, audio:null, source:null, t:-1500, end:0, playing:false, exporting:false, frameAt:0, startedAt:0, playRate:1, up:false, remoteSkin:"", host:"127.0.0.1:24050", settings:{} };
+  const st = { replay:null, map:null, mapFiles:[], selectedMapFile:null, autoBeatmapPath:"", skin:{ name:"Default skin", cols:[], keys:[] }, bg:null, music:null, audio:null, source:null, t:-1500, end:0, playing:false, exporting:false, frameAt:0, startedAt:0, playRate:1, up:false, remoteSkin:"", host:"127.0.0.1:24050", settings:{} };
   const JUDGEMENTS = ["MAX", "300", "200", "100", "50", "MISS"];
   const fmtTime = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2,"0")}`; };
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
@@ -58,6 +58,7 @@
   async function useActiveSkin() {
     if (!st.map) return setLog("Load a replay and beatmap first.",true);
     try {
+      $("#skinStatus").textContent="Loading active skin from tosu…";
       const response=await fetch(`http://${st.host}/json/v2`,{cache:"no-store"}); if(!response.ok) throw new Error("tosu is not responding");
       const data=await response.json(), name=data.settings&&data.settings.skin&&data.settings.skin.name;
       if(!name) throw new Error("tosu has not reported an active skin yet");
@@ -70,22 +71,27 @@
   }
 
   async function useLocalSkin(files) {
+    $("#skinStatus").textContent="Loading selected skin…";
+    await new Promise(requestAnimationFrame);
     const list=[...files], iniFile=list.find(f=>f.name.toLowerCase()==="skin.ini");
     st.remoteSkin=""; st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniFile?iniSections(await iniFile.text()).mania||{}:{},cols:[],keys:[]};
     await loadSkinTextures(list); $("#skinStatus").textContent=`${st.skin.name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
     $("#skinSlot").classList.add("ready");
   }
 
-  async function loadMapFile(file, files) {
-    const bytes=new Uint8Array(await file.arrayBuffer()), map=core.parseMap(bytes);
+  async function loadMapFile(file, files, sourceBytes=null) {
+    $("#mapStatus").textContent="Loading beatmap…";
+    await new Promise(requestAnimationFrame);
+    const bytes=sourceBytes?new Uint8Array(sourceBytes):new Uint8Array(await file.arrayBuffer()), map=core.parseMap(bytes);
     st.mapFiles=files||[file]; st.selectedMapFile=file; st.map=map;
     $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
     $("#mapSlot").classList.add("ready"); $("#title").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
-    const bgFile=assetFile(map.background); st.bg=await imageFromFile(bgFile);
+    st.bg=null;
     st.end=st.replay?Math.max(map.length/st.replay.rate,st.replay.frames[st.replay.frames.length-1].time)+1800:map.length+1800;
     $("#seek").max=String(Math.ceil(st.end));
     const audioFile=assetFile(map.audio); st.music=null;
-    if(audioFile){try{st.audio ||= new AudioContext();st.music=await st.audio.decodeAudioData(await audioFile.arrayBuffer());}catch{st.music=null;}}
+    if(audioFile||st.autoBeatmapPath){try{$("#mapStatus").textContent="Loading beatmap audio…";await new Promise(requestAnimationFrame);const audioBytes=audioFile?await audioFile.arrayBuffer():await window.desk.readBeatmapAsset(st.autoBeatmapPath,map.audio);st.audio ||= new AudioContext();st.music=await st.audio.decodeAudioData(audioBytes);}catch{st.music=null;}}
+    $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
     if(st.localSkinFiles) await loadSkinTextures(st.localSkinFiles); else await useActiveSkin(); updateReady(); render();
   }
 
@@ -112,14 +118,12 @@
     while(lo<=hi){const m=(lo+hi)>>1;if(frames[m].time<=t){found=m;lo=m+1;}else hi=m-1;}
     return found<0?0:frames[found].keys;
   }
-  function drawCover(image,w,h){if(!image)return;const s=Math.max(w/image.width,h/image.height),iw=image.width*s,ih=image.height*s;ctx.drawImage(image,(w-iw)/2,(h-ih)/2,iw,ih);}
   function roundRect(x,y,w,h,r,fill){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}}
   function drawTexture(img,x,y,w,h){if(img&&img.complete&&img.naturalWidth>0)ctx.drawImage(img,x,y,w,h);}
   function render() {
     const W=canvas.width,H=canvas.height; ctx.clearRect(0,0,W,H); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,H);
-    if(st.bg){drawCover(st.bg,W,H);ctx.fillStyle=`rgba(5,7,12,${Number($("#bgDim").value)})`;ctx.fillRect(0,0,W,H);}
     if(!st.map||!st.replay)return;
-    const map=st.map, keys=map.keys, laneW=Math.min(1500/keys,112), fieldW=laneW*keys, left=(W-fieldW)/2, up=$("#upscroll").checked||st.up, receptor=up?286:H-232, speed=Number($("#scrollSpeed").value), visible=H/speed+220;
+    const map=st.map, keys=map.keys, laneW=Math.min(1500/keys,112), fieldW=laneW*keys, left=(W-fieldW)/2, up=$("#upscroll").checked||st.up, receptor=up?286:H-232, speed=H*1000*Number($("#scrollSpeed").value)/11485, visible=H/speed*1000+220;
     // soft stage light and lane floor
     const grad=ctx.createLinearGradient(0,80,0,H);grad.addColorStop(0,"rgba(15,18,28,.95)");grad.addColorStop(.5,"rgba(8,10,16,.93)");grad.addColorStop(1,"rgba(18,22,31,.98)");
     roundRect(left-26,70,fieldW+52,H-140,18,grad);
@@ -129,7 +133,7 @@
     let low=0,high=map.notes.length;while(low<high){const mid=(low+high)>>1;const when=map.notes[mid].start/(st.replay.rate||1);if(when<st.t-visible)low=mid+1;else high=mid;}
     for(let i=low;i<map.notes.length;i++){
       const n=map.notes[i], start=n.start/(st.replay.rate||1), end=n.end/(st.replay.rate||1);if(start>st.t+visible)break;
-      const x=left+n.lane*laneW+laneW*.1,w=laneW*.8, y0=receptor+(start-st.t)*speed*(up?1:-1), y1=receptor+(end-st.t)*speed*(up?1:-1), top=Math.min(y0,y1),height=Math.max(8,Math.abs(y1-y0));
+      const x=left+n.lane*laneW+laneW*.1,w=laneW*.8, y0=receptor+(start-st.t)*speed/1000*(up?1:-1), y1=receptor+(end-st.t)*speed/1000*(up?1:-1), top=Math.min(y0,y1),height=Math.max(8,Math.abs(y1-y0));
       if(n.hold){const tex=st.skin.cols[n.lane]||{};if(tex.body&&tex.body.naturalWidth){if(tex.bodyStyle===0)drawTexture(tex.body,x,top+8,w,Math.max(0,height-16));else {const tile=Math.max(8,w*tex.body.naturalHeight/tex.body.naturalWidth);for(let yy=top+8;yy<top+height-8;yy+=tile)drawTexture(tex.body,x,yy,w,Math.min(tile,top+height-8-yy));}}else{ctx.fillStyle="rgba(170,204,255,.52)";roundRect(x+w*.25,top+4,w*.5,Math.max(8,height-8),6,"rgba(170,204,255,.52)");}}
       const tex=st.skin.cols[n.lane]||{},head=tex.head,tail=tex.tail||head;
       if(n.hold&&tail){ctx.save();if(tex.tailIsHead){ctx.translate(x+w/2,y1);ctx.scale(1,-1);drawTexture(tail,-w/2,-12,w,24);}else drawTexture(tail,x,y1-12,w,24);ctx.restore();}
@@ -152,17 +156,43 @@
 
   async function loadReplayBuffer(buffer,name){
     try{
+      $("#replayStatus").textContent=`Loading ${name}…`;
+      $("#mapStatus").textContent="Waiting for replay data…";
+      setLog("Loading replay…");
+      await new Promise(requestAnimationFrame);
       st.replay=core.parseOsr(buffer);
+      if(st.map&&st.map.hash.toLowerCase()!==st.replay.beatmapHash.toLowerCase()){st.map=null;st.autoBeatmapPath="";st.mapFiles=[];st.selectedMapFile=null;st.music=null;$("#title").textContent="Finding this replay’s beatmap…";}
       $("#replayStatus").textContent=`${st.replay.player} · ${st.replay.rate===1?"NM":st.replay.rate+"x"} · ${name}`;
       $("#replayStatus").classList.add("ready");
       st.end=st.map?Math.max(st.map.length/st.replay.rate,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;
       setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);
       updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();
+      if(st.settings.replayFolder) await findBeatmapForReplay();
       return true;
     }catch(err){setLog(err.message,true);return false;}
   }
+  async function findBeatmapForReplay(){
+    $("#mapStatus").textContent="Searching osu! Songs for this replay’s beatmap…";
+    setLog("Searching installed beatmaps…");
+    await new Promise(requestAnimationFrame);
+    try{
+      const found=await window.desk.findReplayBeatmap(st.replay.beatmapHash);
+      if(!found.found){
+        $("#mapStatus").textContent=found.reason==="no-songs-folder"?"No Songs folder found beside the replay folder. Choose the Songs folder below.":"Beatmap not found in Songs. Choose the matching .osu file or Songs folder.";
+        setLog("Beatmap not found automatically. Choose it below.",true);return false;
+      }
+      st.autoBeatmapPath=found.path;
+      const pseudoFile={name:found.name,webkitRelativePath:found.path,arrayBuffer:async()=>found.bytes.buffer};
+      await loadMapFile(pseudoFile,[],found.bytes);
+      setLog("Beatmap matched from replay hash.");
+      return true;
+    }catch(e){$("#mapStatus").textContent="Beatmap search failed. Choose the matching .osu file or Songs folder.";setLog(e.message,true);return false;}
+  }
   async function refreshReplays(folder=st.settings.replayFolder){
     if(!folder)return;
+    $("#replayFolderPath").textContent="Loading replay list…";
+    $("#savedReplays").replaceChildren(new Option("Loading replays…",""));
+    await new Promise(requestAnimationFrame);
     const files=await window.desk.getReplayFolderFiles(folder);
     st.replayFiles=files;
     const select=$("#savedReplays");select.replaceChildren();
@@ -174,7 +204,9 @@
   }
   async function loadSavedReplay(file){
     if(!file)return;
-    try{const data=await window.desk.readReplayFile(file);await loadReplayBuffer(data,st.replayFiles.find(x=>x.path===file)?.name||file.split(/[\\/]/).pop());}
+    const name=st.replayFiles.find(x=>x.path===file)?.name||file.split(/[\\/]/).pop();
+    $("#replayStatus").textContent=`Loading ${name}…`;setLog("Loading replay…");
+    try{const data=await window.desk.readReplayFile(file);await loadReplayBuffer(data,name);}
     catch(e){setLog(e.message,true);}
   }
   function setTime(value){st.t=clamp(value,-1500,st.end);$("#seek").value=String(Math.max(0,Math.round(st.t)));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();}
@@ -203,23 +235,23 @@
   }
 
   $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file)await loadReplayBuffer(await file.arrayBuffer(),file.name);});
-  $("#pickReplayFolder").addEventListener("click",async()=>{try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
+  $("#pickReplayFolder").addEventListener("click",async()=>{setLog("Choose your osu! replay folder…");try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;$("#replayFolderPath").textContent="Scanning replay folder…";await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
   $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
-  $("#loadLatest").addEventListener("click",async()=>{await refreshReplays();if(st.replayFiles&&st.replayFiles[0])await loadSavedReplay(st.replayFiles[0].path);});
+  $("#loadLatest").addEventListener("click",async()=>{setLog("Refreshing replay folder…");await refreshReplays();if(st.replayFiles&&st.replayFiles[0])await loadSavedReplay(st.replayFiles[0].path);});
   $("#loadSavedReplay").addEventListener("click",()=>loadSavedReplay($("#savedReplays").value));
-  $("#mapFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;try{await loadMapFile(file,[file]);}catch(err){setLog(err.message,true);}});
-  $("#songsFolder").addEventListener("change",async e=>{if(!e.target.files.length)return;try{await matchSongs(e.target.files);}catch(err){setLog(err.message,true);}});
+  $("#mapFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;st.autoBeatmapPath="";try{await loadMapFile(file,[file]);}catch(err){setLog(err.message,true);}});
+  $("#songsFolder").addEventListener("change",async e=>{if(!e.target.files.length)return;st.autoBeatmapPath="";try{await matchSongs(e.target.files);}catch(err){setLog(err.message,true);}});
   $("#skinFolder").addEventListener("change",async e=>{if(!e.target.files.length||!st.map)return;try{st.localSkinFiles=[...e.target.files];await useLocalSkin(st.localSkinFiles);}catch(err){setLog(err.message,true);}});
   $("#activeSkin").addEventListener("click",()=>useActiveSkin());
   $("#play").addEventListener("click",togglePlay);$("#back").addEventListener("click",()=>{setTime(st.t-5000);if(st.playing)startMusic();});$("#forward").addEventListener("click",()=>{setTime(st.t+5000);if(st.playing)startMusic();});
   $("#seek").addEventListener("input",e=>{setTime(Number(e.target.value));if(st.playing)startMusic();});
   $("#speed").addEventListener("input",e=>{$("#speedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;st.playRate=Number(e.target.value);if(st.playing)startMusic();});
-  $("#scrollSpeed").addEventListener("input",e=>{$("#scrollOut").textContent=`${Math.round(Number(e.target.value)*1000)} px/s`;render();});
-  $("#bgDim").addEventListener("input",e=>{$("#dimOut").textContent=`${Math.round(Number(e.target.value)*100)}%`;render();});
+  $("#scrollSpeed").addEventListener("input",e=>{$("#scrollOut").textContent=String(e.target.value);render();});
   $("#upscroll").addEventListener("change",render);$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
-  $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="480 px/s";$("#dimOut").textContent="35%";
+  $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
   window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
+  window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Searching osu! Songs… ${p.checked}/${p.total} beatmaps checked`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
 })();

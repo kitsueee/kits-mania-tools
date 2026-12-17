@@ -15,12 +15,14 @@ contextBridge.exposeInMainWorld("desk", {
   pickReplayFolder: () => ipcRenderer.invoke("pickReplayFolder"),
   getReplayFolderFiles: (folder) => ipcRenderer.invoke("getReplayFolderFiles", folder),
   readReplayFile: (file) => ipcRenderer.invoke("readReplayFile", file),
+  findReplayBeatmap: (hash) => ipcRenderer.invoke("findReplayBeatmap", hash),
+  readBeatmapAsset: (beatmapFile, name) => ipcRenderer.invoke("readBeatmapAsset", beatmapFile, name),
   postDiscord: (banner, content) => ipcRenderer.invoke("postDiscord", banner, content),
   openExternal: (url) => ipcRenderer.send("openExternal", url),
   windowCmd: (cmd) => ipcRenderer.send("windowCmd", cmd),
   moveWindow: (phase, dx, dy, mode) => ipcRenderer.send("moveWindow", phase, dx, dy, mode),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

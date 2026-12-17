@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, globalShortcut, shell, nativeImage, screen, session, clipboard, ClipboardItem } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 const http = require("http");
 const https = require("https");
 const { spawn } = require("child_process");
@@ -578,6 +579,25 @@ async function listReplayFiles(folder) {
   return files.sort((a, b) => b.modified - a.modified);
 }
 
+async function* walkOsuFiles(folder, depth = 0) {
+  if (depth > 3) return;
+  let entries;
+  try { entries = await fs.promises.readdir(folder, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
+    const full = path.join(folder, entry.name);
+    if (entry.isFile() && path.extname(entry.name).toLowerCase() === ".osu") yield full;
+    else if (entry.isDirectory()) yield* walkOsuFiles(full, depth + 1);
+  }
+}
+
+function songsFoldersForReplayFolder(folder) {
+  const base = path.resolve(folder);
+  const parent = path.dirname(base);
+  const grandparent = path.dirname(parent);
+  const candidates = [path.join(parent, "Songs"), path.join(grandparent, "Songs")];
+  return [...new Set(candidates.filter(p => fs.existsSync(p)))];
+}
+
 ipcMain.handle("getSettings", () => settings);
 ipcMain.handle("getVersion", () => MY_VERSION);
 ipcMain.handle("getTosuState", () => tosuState);
@@ -593,6 +613,27 @@ ipcMain.handle("getReplayFolderFiles", async (_e, folder) => {
   const dir = path.resolve(String(folder || settings.replayFolder || ""));
   if (!settings.replayFolder || dir !== path.resolve(settings.replayFolder)) return [];
   return listReplayFiles(dir);
+});
+ipcMain.handle("findReplayBeatmap", async (event, beatmapHash) => {
+  if (!settings.replayFolder) return { found: false, reason: "choose-replay-folder" };
+  const folders = songsFoldersForReplayFolder(settings.replayFolder || "");
+  const candidates = [];
+  for (const folder of folders) for await (const file of walkOsuFiles(folder)) candidates.push(file);
+  if (!candidates.length) return { found: false, reason: "no-songs-folder" };
+  for (let i = 0; i < candidates.length; i++) {
+    if (i % 30 === 0 && replayWin && !replayWin.isDestroyed()) replayWin.webContents.send("beatmapSearchProgress", { checked: i + 1, total: candidates.length });
+    try {
+      const bytes = await fs.promises.readFile(candidates[i]);
+      if (crypto.createHash("md5").update(bytes).digest("hex") === String(beatmapHash).toLowerCase()) return { found: true, path: candidates[i], name: path.basename(candidates[i]), bytes: new Uint8Array(bytes) };
+    } catch {}
+  }
+  return { found: false, reason: "hash-not-found", searched: candidates.length };
+});
+ipcMain.handle("readBeatmapAsset", async (_e, beatmapFile, relativeName) => {
+  const base = path.dirname(path.resolve(String(beatmapFile || "")));
+  const full = path.resolve(base, String(relativeName || ""));
+  if (!full.startsWith(base + path.sep)) throw new Error("Beatmap asset is outside the beatmap folder.");
+  return new Uint8Array(await fs.promises.readFile(full));
 });
 ipcMain.handle("readReplayFile", async (_e, file) => {
   const dir = path.resolve(String(settings.replayFolder || ""));
