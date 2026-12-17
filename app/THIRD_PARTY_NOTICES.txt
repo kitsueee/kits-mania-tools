@@ -1,4 +1,4 @@
-Mania Fingers includes the following third-party software. Thank you to their authors.
+Kits Mania Tools includes the following third-party software. Thank you to their authors.
 
 === dan-calc (Mania Tracker's dan calculator) and Hashi, by aleju03 ===
 https://github.com/aleju03/mania-hub  https://github.com/aleju03/hashi

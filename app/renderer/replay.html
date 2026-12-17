@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* http://localhost:* http: data: blob:; connect-src 'self' ws: http:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
+    <title>Kits Mania Tools Replay Renderer</title>
+    <link rel="stylesheet" href="css/replay.css" />
+  </head>
+  <body>
+    <aside>
+      <header><h1>Kits Mania Tools <span>Replay Renderer</span></h1><p>Your osu!mania replay, rendered with your active skin.</p></header>
+
+      <h2>1 · Load files</h2>
+      <section class="slot" id="replaySlot">
+        <b>Replay (.osr)</b><div class="status" id="replayStatus">Choose a saved osu!mania replay.</div>
+        <label class="button">Choose replay<input id="replayFile" type="file" accept=".osr" /></label>
+      </section>
+      <section class="slot" id="mapSlot">
+        <b>Beatmap</b><div class="status" id="mapStatus">Choose the .osu file or the Songs folder containing the replay's map.</div>
+        <div class="buttons"><label class="button">.osu file<input id="mapFile" type="file" accept=".osu" /></label><label class="button">Songs folder<input id="songsFolder" type="file" webkitdirectory directory multiple /></label></div>
+        <select id="mapSelect" hidden></select>
+      </section>
+      <section class="slot" id="skinSlot">
+        <b>Skin</b><div class="status" id="skinStatus">The active osu! skin will load from tosu when available.</div>
+        <div class="buttons"><button id="activeSkin">Use active skin</button><label class="button">Skin folder<input id="skinFolder" type="file" webkitdirectory directory multiple /></label></div>
+      </section>
+
+      <h2>2 · Playback</h2>
+      <div class="row"><label for="speed">Playback speed</label><output id="speedOut"></output><input id="speed" type="range" min="0.25" max="2" step="0.05" value="1" /></div>
+      <div class="row"><label for="scrollSpeed">Scroll speed</label><output id="scrollOut"></output><input id="scrollSpeed" type="range" min="0.15" max="0.9" step="0.025" value="0.48" /></div>
+      <div class="row"><label for="bgDim">Background dim</label><output id="dimOut"></output><input id="bgDim" type="range" min="0" max="0.95" step="0.05" value="0.35" /></div>
+      <label class="check"><input id="upscroll" type="checkbox" /> Upscroll</label>
+      <label class="check"><input id="showHud" type="checkbox" checked /> Show score HUD</label>
+      <label class="check"><input id="showHits" type="checkbox" checked /> Mark replay key presses</label>
+
+      <h2>3 · Render</h2>
+      <div class="row"><label for="resolution">Resolution</label><select id="resolution"><option value="720">1280 × 720</option><option value="1080" selected>1920 × 1080</option><option value="1440">2560 × 1440</option></select></div>
+      <div class="row"><label for="fps">Frame rate</label><select id="fps"><option>30</option><option selected>60</option><option>120</option></select></div>
+      <button id="exportVideo" class="accent" disabled>Export video</button>
+      <div id="exportStatus" class="status"></div>
+      <div class="foot">The render follows the replay's recorded key presses. Map and replay data stay on this computer.</div>
+      <div id="log" role="status"></div>
+    </aside>
+
+    <main>
+      <div id="title">Load a replay and its matching beatmap to start.</div>
+      <div id="stage"><canvas id="canvas" width="1920" height="1080"></canvas><div id="empty">Choose a replay, then its matching beatmap and skin.</div></div>
+      <div id="controls">
+        <button id="play" disabled title="Play or pause (Space)">▶</button>
+        <input id="seek" type="range" min="-1500" max="1" step="1" value="0" disabled />
+        <span id="time">0:00 / 0:00</span>
+        <button id="back" disabled title="Back 5 seconds">−5s</button>
+        <button id="forward" disabled title="Forward 5 seconds">+5s</button>
+      </div>
+    </main>
+    <script src="js/skinart.js"></script>
+    <script src="js/replay-core.js"></script>
+    <script src="js/replay.js"></script>
+  </body>
+</html>

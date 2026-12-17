@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("desk", {
   dan: (req) => ipcRenderer.invoke("dan", req),
   pp: (req) => ipcRenderer.invoke("pp", req),
   copyScore: (text, banner) => ipcRenderer.invoke("copyScore", text, banner),
+  saveReplayVideo: (data, filename) => ipcRenderer.invoke("saveReplayVideo", data, filename),
   postDiscord: (banner, content) => ipcRenderer.invoke("postDiscord", banner, content),
   openExternal: (url) => ipcRenderer.send("openExternal", url),
   windowCmd: (cmd) => ipcRenderer.send("windowCmd", cmd),

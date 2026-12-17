@@ -1,8 +1,8 @@
-# Mania Fingers
+# Kits Mania Tools
 
-Mania Fingers is a desktop overlay for osu!mania. It reads live play data from tosu and shows per-finger and per-hand judgements, accuracy, timing, long-note release timing, and map density.
+Kits Mania Tools is a desktop overlay and replay renderer for osu!mania. The live overlay reads play data from tosu and shows per-finger and per-hand judgements, accuracy, timing, long-note release timing, and map density.
 
-It runs independently; it does not require Hashi. On Windows, it can download and start tosu automatically the first time it runs when **Start tosu when Mania Fingers opens** is enabled.
+It runs independently; it does not require Hashi. On Windows, it can download and start tosu automatically the first time it runs when **Start tosu when Kits Mania Tools opens** is enabled.
 
 ## Features
 
@@ -13,10 +13,11 @@ It runs independently; it does not require Hashi. On Windows, it can download an
 - A map density playbar
 - Score banners and Discord webhook posting, including optional automatic posting
 - Overlay and regular window modes
+- Replay playback and video export using `.osr` replays, matching `.osu` beatmaps, and the active osu! skin
 
 ## Download
 
-See [GitHub Releases](https://github.com/kitsueee/Mania-Fingers/releases) for versioned downloads. Releases include a ready-to-run Windows x64 ZIP and a source ZIP. Unzip the Windows download and run `Mania Fingers.exe`.
+See [GitHub Releases](https://github.com/kitsueee/kits-mania-tools/releases) for versioned downloads. Releases include a ready-to-run Windows x64 ZIP and a source ZIP. Unzip the Windows download and run `Kits Mania Tools.exe`.
 
 ## Run from source
 
@@ -32,7 +33,11 @@ The dan calculator is built separately. See [BUILD.md](BUILD.md) for the Rust/C+
 
 ## tosu setup
 
-Mania Fingers connects to tosu at `127.0.0.1:24050` by default. On Windows, first launch downloads tosu if it is not already configured and auto-start is enabled. You can also use the tosu controls in Settings to select an existing installation, download it, or start it manually.
+Kits Mania Tools connects to tosu at `127.0.0.1:24050` by default. On Windows, first launch downloads tosu if it is not already configured and auto-start is enabled. You can also use the tosu controls in Settings to select an existing installation, download it, or start it manually.
+
+## Render a replay
+
+Open **Render a replay** from the app toolbar or tray. Choose an `.osr` replay and the matching `.osu` file or Songs folder. The renderer matches maps by their file hash. It reads the active skin from tosu when the game is open; otherwise choose the skin folder. Use the preview controls to play, seek, and set speed, then export a video.
 
 ## Discord
 
@@ -40,8 +45,9 @@ Create a Discord webhook for the channel where you want scores posted, then add 
 
 ## Releases
 
-### 1.5.3
+### 1.6.0
 
+- Add an osu!mania replay renderer with active-skin notes, playback controls, and video export.
 - Refresh the displayed overall accuracy when changing songs.
 - Make **Copy Score** use the configured Discord message and the same score banner. It follows the Discord image setting.
 - On Windows, download and start tosu automatically on first launch when it is missing and auto-start is enabled.

@@ -1,4 +1,4 @@
-// Mania Fingers: the desktop side. Owns the window (normal or overlay), the tray,
+// Kits Mania Tools: the desktop side. Owns the window (normal or overlay), the tray,
 // hotkeys, saved settings, and starting tosu.
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, globalShortcut, shell, nativeImage, screen, session, clipboard, ClipboardItem } = require("electron");
 const path = require("path");
@@ -79,6 +79,16 @@ let settings = { ...DEFAULTS };
 try {
   settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), "utf8")) };
 } catch {}
+if (!fs.existsSync(SETTINGS_FILE())) {
+  // Keep the previous app's saved preferences (webhook, skin settings, and tosu path) after renaming.
+  for (const oldName of ["Mania Fingers", "mania-fingers"]) {
+    try {
+      const oldFile = path.join(app.getPath("appData"), oldName, "settings.json");
+      settings = { ...settings, ...JSON.parse(fs.readFileSync(oldFile, "utf8")) };
+      break;
+    } catch {}
+  }
+}
 
 let saveTimer = null;
 function saveSettings() {
@@ -94,6 +104,7 @@ function saveSettings() {
 let win = null;
 let tray = null;
 let quitting = false;
+let replayWin = null;
 
 const ICON = path.join(__dirname, "assets", "icon.png");
 
@@ -115,7 +126,7 @@ function createWindow() {
     ...b,
     minWidth: 360,
     minHeight: 160,
-    title: "Mania Fingers",
+    title: "Kits Mania Tools",
     icon: ICON,
     show: false,
     frame: !overlay,
@@ -161,6 +172,30 @@ function createWindow() {
     }
   });
   win.on("closed", () => (win = null));
+}
+
+function openReplayWindow() {
+  if (replayWin && !replayWin.isDestroyed()) {
+    replayWin.show();
+    replayWin.focus();
+    return;
+  }
+  replayWin = new BrowserWindow({
+    width: 1600,
+    height: 980,
+    minWidth: 1000,
+    minHeight: 680,
+    title: "Kits Mania Tools Replay Renderer",
+    icon: ICON,
+    show: false,
+    backgroundColor: "#0d0f14",
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  replayWin.setMenuBarVisibility(false);
+  replayWin.loadFile(path.join(__dirname, "renderer", "replay.html"));
+  replayWin.once("ready-to-show", () => replayWin && replayWin.show());
+  replayWin.on("closed", () => (replayWin = null));
 }
 
 function applyClickThrough() {
@@ -211,7 +246,7 @@ function openSettingsWindow() {
     height: 760,
     minWidth: 520,
     minHeight: 400,
-    title: "Mania Fingers settings",
+    title: "Kits Mania Tools settings",
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: "#121218",
@@ -232,7 +267,7 @@ function openSettingsWindow() {
 function buildTray() {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-    tray.setToolTip(`Mania Fingers ${MY_VERSION}`);
+    tray.setToolTip(`Kits Mania Tools ${MY_VERSION}`);
     tray.on("click", () => {
       if (!win) return createWindow();
       win.show();
@@ -242,7 +277,7 @@ function buildTray() {
   const overlay = settings.mode === "overlay";
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show Mania Fingers", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
+      { label: "Show Kits Mania Tools", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
       { type: "separator" },
       { label: "Normal window", type: "radio", checked: !overlay, click: () => setMode("window") },
       { label: "Overlay (always on top)", type: "radio", checked: overlay, click: () => setMode("overlay") },
@@ -255,6 +290,7 @@ function buildTray() {
       },
       { type: "separator" },
       { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
+      { label: "Render a replay", click: () => openReplayWindow() },
       { label: "Send score to Discord", click: () => send("postDiscord") },
       { label: "Settings  (Ctrl+Alt+O)", click: () => openSettingsWindow() },
       { label: tosuState.label, enabled: false },
@@ -322,7 +358,7 @@ let tosuDownloading = false;
 async function check() {
   if (tosuDownloading) return;
   const up = await tosuUp();
-  if (up) return setTosuState("running", tosuChild ? "tosu: running (started by Mania Fingers)" : "tosu: running");
+  if (up) return setTosuState("running", tosuChild ? "tosu: running (started by Kits Mania Tools)" : "tosu: running");
   if (tosuChild) return setTosuState("starting", "tosu: starting…");
   if ((!settings.tosuPath || !fs.existsSync(settings.tosuPath)) && process.platform === "win32" && settings.startTosu && !triedAutoDownload) {
     // First launch on Windows: install and start tosu automatically, as Hashi does.
@@ -648,11 +684,26 @@ ipcMain.handle("copyScore", async (_e, text, banner) => {
   }
   return "failed";
 });
+ipcMain.handle("saveReplayVideo", async (_e, data, filename) => {
+  const parent = replayWin && !replayWin.isDestroyed() ? replayWin : win;
+  const ext = /\.mp4$/i.test(String(filename)) ? "mp4" : "webm";
+  const picked = await dialog.showSaveDialog(parent, {
+    title: "Save replay video",
+    defaultPath: filename,
+    filters: [{ name: ext.toUpperCase() + " video", extensions: [ext] }],
+  });
+  if (picked.canceled || !picked.filePath) return false;
+  try {
+    await fs.promises.writeFile(picked.filePath, Buffer.from(data));
+    return true;
+  } catch (e) { throw e; }
+});
 ipcMain.on("startTosu", () => startTosu(true));
 ipcMain.on("openExternal", (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url);
 });
 ipcMain.on("windowCmd", (_e, cmd) => {
+  if (cmd === "replay") return openReplayWindow();
   if (!win) return;
   if (cmd === "close") win.close();
   else if (cmd === "minimize") win.minimize();

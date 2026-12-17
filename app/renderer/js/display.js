@@ -676,7 +676,7 @@
   function tosuMessage() {
     const c = tosuState.code;
     if (c === "no-path")
-      return message("tosu isn't set up", "Mania Fingers reads osu! through tosu.", [
+      return message("tosu isn't set up", "Kits Mania Tools reads osu! through tosu.", [
         ["download", "Download tosu"],
         ["pick", "I have tosu, find tosu.exe"],
       ]);
@@ -843,7 +843,7 @@
       const who = `${r.hand === "T" ? "" : r.hand + " "}${r.finger} (col ${r.col + 1})`;
       lines.push(`  ${who}: ${z.acc == null ? "–" : z.acc.toFixed(2) + "%"} · ${counts(z)}${ratio(z)}${el(z)}${rel(z)}`);
     }
-    lines.push("Mania Fingers");
+    lines.push("Kits Mania Tools");
     return lines.join("\n");
   }
 

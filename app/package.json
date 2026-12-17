@@ -1,7 +1,7 @@
 {
-  "name": "mania-fingers",
-  "productName": "Mania Fingers",
-  "version": "1.5.3",
+  "name": "kits-mania-tools",
+  "productName": "Kits Mania Tools",
+  "version": "1.6.0",
   "description": "Per-finger accuracy and judgements for osu!mania, read live from tosu.",
   "main": "main.js",
   "license": "MIT",
