@@ -614,20 +614,45 @@ ipcMain.handle("getReplayFolderFiles", async (_e, folder) => {
   if (!settings.replayFolder || dir !== path.resolve(settings.replayFolder)) return [];
   return listReplayFiles(dir);
 });
-ipcMain.handle("findReplayBeatmap", async (event, beatmapHash) => {
+ipcMain.handle("findReplayBeatmap", async (_event, beatmapHash, forceRebuild = false) => {
   if (!settings.replayFolder) return { found: false, reason: "choose-replay-folder" };
   const folders = songsFoldersForReplayFolder(settings.replayFolder || "");
+  if (!folders.length) return { found: false, reason: "no-songs-folder" };
+  const cacheFile = path.join(app.getPath("userData"), "beatmap-index.json");
+  const hash = String(beatmapHash).toLowerCase();
+  let cache = null;
+  try { cache = JSON.parse(await fs.promises.readFile(cacheFile, "utf8")); } catch {}
+  if (!forceRebuild && cache && cache.version === 1 && JSON.stringify(cache.folders) === JSON.stringify(folders)) {
+    const cachedPath = cache.entries && cache.entries[hash];
+    if (cachedPath && fs.existsSync(cachedPath)) {
+      try {
+        const bytes = await fs.promises.readFile(cachedPath);
+        if (crypto.createHash("md5").update(bytes).digest("hex") === hash) return { found: true, cached: true, path: cachedPath, name: path.basename(cachedPath), bytes: new Uint8Array(bytes) };
+      } catch {}
+    } else if (cache.complete) {
+      cache.misses ||= [];
+      if (!cache.misses.includes(hash)) { cache.misses.push(hash); try { await fs.promises.writeFile(cacheFile, JSON.stringify(cache)); } catch {} }
+      return { found: false, cached: true, reason: "hash-not-found" };
+    }
+  }
   const candidates = [];
   for (const folder of folders) for await (const file of walkOsuFiles(folder)) candidates.push(file);
-  if (!candidates.length) return { found: false, reason: "no-songs-folder" };
+  if (!candidates.length) return { found: false, reason: "no-beatmaps" };
+  const entries = {};
   for (let i = 0; i < candidates.length; i++) {
-    if (i % 30 === 0 && replayWin && !replayWin.isDestroyed()) replayWin.webContents.send("beatmapSearchProgress", { checked: i + 1, total: candidates.length });
+    if (i % 30 === 0 && replayWin && !replayWin.isDestroyed()) replayWin.webContents.send("beatmapSearchProgress", { phase: "index", checked: i + 1, total: candidates.length });
     try {
       const bytes = await fs.promises.readFile(candidates[i]);
-      if (crypto.createHash("md5").update(bytes).digest("hex") === String(beatmapHash).toLowerCase()) return { found: true, path: candidates[i], name: path.basename(candidates[i]), bytes: new Uint8Array(bytes) };
+      const fileHash = crypto.createHash("md5").update(bytes).digest("hex");
+      entries[fileHash] = candidates[i];
     } catch {}
   }
-  return { found: false, reason: "hash-not-found", searched: candidates.length };
+  cache = { version: 1, folders, complete: true, builtAt: Date.now(), entries, misses: [] };
+  try { await fs.promises.mkdir(path.dirname(cacheFile), { recursive: true }); await fs.promises.writeFile(cacheFile, JSON.stringify(cache)); } catch {}
+  const match = entries[hash];
+  if (!match) { cache.misses.push(hash); try { await fs.promises.writeFile(cacheFile, JSON.stringify(cache)); } catch {} return { found: false, cached: false, reason: "hash-not-found", searched: candidates.length }; }
+  const bytes = await fs.promises.readFile(match);
+  return { found: true, cached: false, path: match, name: path.basename(match), bytes: new Uint8Array(bytes) };
 });
 ipcMain.handle("readBeatmapAsset", async (_e, beatmapFile, relativeName) => {
   const base = path.dirname(path.resolve(String(beatmapFile || "")));

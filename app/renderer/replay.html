@@ -12,7 +12,7 @@
       <header id="topbar"><div><span class="eyebrow">KITS MANIA TOOLS</span><h1>Replay Renderer</h1></div><span id="tosuBadge" class="badge">Checking tosu</span></header>
       <div id="workspace">
         <aside id="sidebar">
-          <section class="panel">
+          <section class="panel" id="replaySlot">
             <h2>Replay</h2>
             <div class="buttonRow"><button id="pickReplayFolder" class="primary">Choose Replays folder</button><button id="loadLatest" disabled>Load latest</button></div>
             <div id="replayFolderPath" class="subtle">Choose the folder where osu! exports replays.</div>
@@ -23,13 +23,14 @@
             <div class="hint">In osu!, press F2 on the results screen or export a score replay, then load the newest file here.</div>
             <div id="replayStatus" class="status">No replay loaded</div>
           </section>
-          <section class="panel">
+          <section class="panel" id="mapSlot">
             <h2>Beatmap</h2>
             <div id="mapStatus" class="status">The renderer will search the selected osu! install's Songs folder.</div>
+            <button id="rebuildMapIndex" disabled>Rebuild map index</button>
             <div class="buttonRow"><label class="button fileButton">.osu file<input id="mapFile" type="file" accept=".osu" /></label><label class="button fileButton">Songs folder<input id="songsFolder" type="file" webkitdirectory directory multiple /></label></div>
             <select id="mapSelect" hidden></select>
           </section>
-          <section class="panel">
+          <section class="panel" id="skinSlot">
             <h2>Skin</h2>
             <div id="skinStatus" class="status">Load the active osu! skin from tosu or choose a skin folder.</div>
             <div class="buttonRow"><button id="activeSkin">Use active skin</button><label class="button fileButton">Skin folder<input id="skinFolder" type="file" webkitdirectory directory multiple /></label></div>

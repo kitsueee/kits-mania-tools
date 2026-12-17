@@ -45,9 +45,14 @@ Create a Discord webhook for the channel where you want scores posted, then add 
 
 ## Releases
 
+### 1.6.3
+
+- Build the osu! Songs beatmap index once and reuse it across replays and app restarts; add **Rebuild map index** for newly added maps.
+- Restore the replay, beatmap, and skin panel markers used by the renderer while loading files.
+
 ### 1.6.2
 
-- Find the matching beatmap automatically from the selected osu! replay folder.
+- Find the matching beatmap automatically from the selected osu! replay folder and cache a local index for later replay loads.
 - Use osu!'s 1–40 scroll speed values and remove beatmap background images from renders.
 - Show status while replay files, beatmaps, audio, skins, and folders load.
 

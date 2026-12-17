@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld("desk", {
   pickReplayFolder: () => ipcRenderer.invoke("pickReplayFolder"),
   getReplayFolderFiles: (folder) => ipcRenderer.invoke("getReplayFolderFiles", folder),
   readReplayFile: (file) => ipcRenderer.invoke("readReplayFile", file),
-  findReplayBeatmap: (hash) => ipcRenderer.invoke("findReplayBeatmap", hash),
+  findReplayBeatmap: (hash, forceRebuild) => ipcRenderer.invoke("findReplayBeatmap", hash, forceRebuild),
   readBeatmapAsset: (beatmapFile, name) => ipcRenderer.invoke("readBeatmapAsset", beatmapFile, name),
   postDiscord: (banner, content) => ipcRenderer.invoke("postDiscord", banner, content),
   openExternal: (url) => ipcRenderer.send("openExternal", url),

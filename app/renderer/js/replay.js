@@ -152,7 +152,7 @@
     ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,H-7,W*clamp(st.t/st.end,0,1),7);
   }
 
-  function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;}
+  function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;$("#rebuildMapIndex").disabled=!st.replay;}
 
   async function loadReplayBuffer(buffer,name){
     try{
@@ -171,22 +171,24 @@
       return true;
     }catch(err){setLog(err.message,true);return false;}
   }
-  async function findBeatmapForReplay(){
-    $("#mapStatus").textContent="Searching osu! Songs for this replay’s beatmap…";
-    setLog("Searching installed beatmaps…");
+  async function findBeatmapForReplay(forceRebuild=false){
+    $("#rebuildMapIndex").disabled=true;
+    $("#mapStatus").textContent=forceRebuild?"Rebuilding beatmap index…":"Checking beatmap index…";
+    setLog(forceRebuild?"Rebuilding installed beatmap index…":"Checking cached beatmap index…");
     await new Promise(requestAnimationFrame);
     try{
-      const found=await window.desk.findReplayBeatmap(st.replay.beatmapHash);
+      const found=await window.desk.findReplayBeatmap(st.replay.beatmapHash,forceRebuild);
       if(!found.found){
-        $("#mapStatus").textContent=found.reason==="no-songs-folder"?"No Songs folder found beside the replay folder. Choose the Songs folder below.":"Beatmap not found in Songs. Choose the matching .osu file or Songs folder.";
-        setLog("Beatmap not found automatically. Choose it below.",true);return false;
+        $("#mapStatus").textContent=found.reason==="no-songs-folder"?"No Songs folder found beside the replay folder. Choose the Songs folder below.":found.reason==="no-beatmaps"?"No .osu beatmaps found in Songs.":found.cached?"Not in the saved index. Rebuild the index after adding maps.":"Beatmap not found in Songs. Choose the matching .osu file or Songs folder.";
+        setLog(found.cached?"Beatmap index checked; no match. Rebuild the index if you recently added maps.":"Beatmap not found automatically. Choose it below.",true);return false;
       }
       st.autoBeatmapPath=found.path;
       const pseudoFile={name:found.name,webkitRelativePath:found.path,arrayBuffer:async()=>found.bytes.buffer};
       await loadMapFile(pseudoFile,[],found.bytes);
-      setLog("Beatmap matched from replay hash.");
+      setLog(found.cached?"Beatmap matched using the saved index.":"Beatmap matched; index saved for next time.");
       return true;
     }catch(e){$("#mapStatus").textContent="Beatmap search failed. Choose the matching .osu file or Songs folder.";setLog(e.message,true);return false;}
+    finally{$("#rebuildMapIndex").disabled=!st.replay;}
   }
   async function refreshReplays(folder=st.settings.replayFolder){
     if(!folder)return;
@@ -239,6 +241,7 @@
   $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
   $("#loadLatest").addEventListener("click",async()=>{setLog("Refreshing replay folder…");await refreshReplays();if(st.replayFiles&&st.replayFiles[0])await loadSavedReplay(st.replayFiles[0].path);});
   $("#loadSavedReplay").addEventListener("click",()=>loadSavedReplay($("#savedReplays").value));
+  $("#rebuildMapIndex").addEventListener("click",()=>{if(st.replay)findBeatmapForReplay(true);});
   $("#mapFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;st.autoBeatmapPath="";try{await loadMapFile(file,[file]);}catch(err){setLog(err.message,true);}});
   $("#songsFolder").addEventListener("change",async e=>{if(!e.target.files.length)return;st.autoBeatmapPath="";try{await matchSongs(e.target.files);}catch(err){setLog(err.message,true);}});
   $("#skinFolder").addEventListener("change",async e=>{if(!e.target.files.length||!st.map)return;try{st.localSkinFiles=[...e.target.files];await useLocalSkin(st.localSkinFiles);}catch(err){setLog(err.message,true);}});
@@ -252,6 +255,6 @@
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
   window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
-  window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Searching osu! Songs… ${p.checked}/${p.total} beatmaps checked`;});
+  window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
 })();
