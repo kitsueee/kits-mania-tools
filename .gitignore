@@ -1,5 +1,7 @@
 node_modules/
 dist/
 out/
+app/bin/
+app/Mania Fingers-win32-x64/
 .DS_Store
 Thumbs.db

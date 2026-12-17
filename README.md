@@ -16,7 +16,7 @@ It runs independently; it does not require Hashi. On Windows, it can download an
 
 ## Download
 
-See [GitHub Releases](https://github.com/kitsueee/Mania-Fingers/releases) for versioned downloads. The current release includes the source archive. It does not include a prebuilt Windows executable; build the app from source using the instructions below.
+See [GitHub Releases](https://github.com/kitsueee/Mania-Fingers/releases) for versioned downloads. Releases include a ready-to-run Windows x64 ZIP and a source ZIP. Unzip the Windows download and run `Mania Fingers.exe`.
 
 ## Run from source
 
