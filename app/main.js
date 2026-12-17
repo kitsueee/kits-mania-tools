@@ -1,0 +1,748 @@
+// Mania Fingers: the desktop side. Owns the window (normal or overlay), the tray,
+// hotkeys, saved settings, and starting tosu.
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, globalShortcut, shell, nativeImage, screen, session, clipboard, ClipboardItem } = require("electron");
+const path = require("path");
+const fs = require("fs");
+const http = require("http");
+const https = require("https");
+const { spawn } = require("child_process");
+
+// One copy at a time. A newer version opened while an older one runs takes over: the older one
+// hears the newer version number and quits, and this one waits a few seconds for it to go.
+const MY_VERSION = app.getVersion();
+function newer(a, b) {
+  const pa = String(a || "0").split(".").map(Number), pb = String(b || "0").split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+}
+let gotLock = app.requestSingleInstanceLock({ version: MY_VERSION });
+if (!gotLock) {
+  const until = Date.now() + 2500;
+  const nap = new Int32Array(new SharedArrayBuffer(4));
+  while (!gotLock && Date.now() < until) {
+    Atomics.wait(nap, 0, 0, 300);
+    gotLock = app.requestSingleInstanceLock({ version: MY_VERSION });
+  }
+  if (!gotLock) {
+    app.quit();
+    process.exit(0);
+  }
+}
+
+const SETTINGS_FILE = () => path.join(app.getPath("userData"), "settings.json");
+const DEFAULTS = {
+  // tosu
+  tosuPath: "",
+  tosuHost: "127.0.0.1:24050",
+  startTosu: true,
+  closeTosuOnQuit: true,
+  // window
+  mode: "window", // "window" | "overlay"
+  clickThrough: false,
+  windowBounds: null,
+  overlayBounds: null,
+  // look
+  labels: "etterna",
+  breakdown: "count",
+  middle: "thumb",
+  names: "fingers",
+  judgements: true,
+  offsets: false,
+  title: true,
+  fillFrom: 90,
+  scale: 100,
+  showDan: true,
+  showReleases: true,
+  releaseArt: true,
+  playbar: true,
+  earlyLate: true,
+  overall: true,
+  showPP: true,
+  discordWebhook: "",
+  discordAuto: false,
+  discordMinAcc: 0,
+  discordTemplate: "",
+  discordPing: "",
+  discordImage: true,
+  danBadges: true,
+  gradients: true,
+  lnScroll: "auto",
+  bgShow: true,
+  bgDim: 55,
+  bgBlur: 10,
+  overlayOpacity: 85,
+};
+
+let settings = { ...DEFAULTS };
+try {
+  settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(SETTINGS_FILE(), "utf8")) };
+} catch {}
+
+let saveTimer = null;
+function saveSettings() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true });
+      fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2));
+    } catch {}
+  }, 300);
+}
+
+let win = null;
+let tray = null;
+let quitting = false;
+
+const ICON = path.join(__dirname, "assets", "icon.png");
+
+// ---------- windows ----------
+function boundsFor(mode) {
+  const saved = mode === "overlay" ? settings.overlayBounds : settings.windowBounds;
+  const def = mode === "overlay" ? { width: 1200, height: 680 } : { width: 1280, height: 740 };
+  if (!saved) return def;
+  // keep it on a screen that still exists
+  const area = screen.getDisplayMatching(saved).workArea;
+  const visible = saved.x < area.x + area.width - 40 && saved.x + saved.width > area.x + 40 && saved.y < area.y + area.height - 40 && saved.y > area.y - 20;
+  return visible ? saved : { width: saved.width, height: saved.height };
+}
+
+function createWindow() {
+  const overlay = settings.mode === "overlay";
+  const b = boundsFor(settings.mode);
+  win = new BrowserWindow({
+    ...b,
+    minWidth: 360,
+    minHeight: 160,
+    title: "Mania Fingers",
+    icon: ICON,
+    show: false,
+    frame: !overlay,
+    transparent: overlay,
+    backgroundColor: overlay ? "#00000000" : "#121218",
+    alwaysOnTop: overlay,
+    hasShadow: !overlay,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  if (overlay) {
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.setVisibleOnAllWorkspaces(true);
+    applyClickThrough();
+  }
+  win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  win.once("ready-to-show", () => win.show());
+
+  const remember = () => {
+    if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized()) return;
+    settings[overlay ? "overlayBounds" : "windowBounds"] = win.getBounds();
+    saveSettings();
+  };
+  win.on("moved", remember);
+  win.on("resized", remember);
+  win.on("close", (e) => {
+    remember();
+    if (!quitting && tray) {
+      // the overlay lives on in the tray; the normal window quits the app
+      if (overlay) {
+        e.preventDefault();
+        win.hide();
+      } else {
+        quitting = true;
+        app.quit();
+      }
+    }
+  });
+  win.on("closed", () => (win = null));
+}
+
+function applyClickThrough() {
+  if (!win || settings.mode !== "overlay") return;
+  win.setIgnoreMouseEvents(!!settings.clickThrough, { forward: true });
+  send("clickThrough", !!settings.clickThrough);
+}
+
+function setMode(mode) {
+  if (mode === settings.mode && win) return;
+  settings.mode = mode;
+  if (mode === "window") settings.clickThrough = false;
+  saveSettings();
+  const old = win;
+  win = null;
+  if (old && !old.isDestroyed()) {
+    old.removeAllListeners("close");
+    old.destroy();
+  }
+  createWindow();
+  buildTray();
+}
+
+function setClickThrough(on) {
+  settings.clickThrough = !!on && settings.mode === "overlay";
+  saveSettings();
+  applyClickThrough();
+  buildTray();
+}
+
+function send(channel, data) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, data);
+  // the settings window keeps up with settings and tosu too
+  if (settingsWin && !settingsWin.isDestroyed() && ["settings", "tosuState", "tosuDownload", "clickThrough"].includes(channel)) settingsWin.webContents.send(channel, data);
+}
+
+// Settings in a normal window of its own (Ctrl+Alt+O, or the tray), which works whatever state
+// the overlay is in. It stays on top so it shows over osu!.
+let settingsWin = null;
+function openSettingsWindow() {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.show();
+    settingsWin.focus();
+    return;
+  }
+  settingsWin = new BrowserWindow({
+    width: 980,
+    height: 760,
+    minWidth: 520,
+    minHeight: 400,
+    title: "Mania Fingers settings",
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: "#121218",
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false },
+  });
+  settingsWin.setMenuBarVisibility(false);
+  settingsWin.loadFile(path.join(__dirname, "renderer", "index.html"), { query: { settingsOnly: "1" } });
+  settingsWin.once("ready-to-show", () => {
+    settingsWin.show();
+    settingsWin.focus();
+  });
+  settingsWin.on("closed", () => (settingsWin = null));
+}
+
+// ---------- tray ----------
+function buildTray() {
+  if (!tray) {
+    tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+    tray.setToolTip(`Mania Fingers ${MY_VERSION}`);
+    tray.on("click", () => {
+      if (!win) return createWindow();
+      win.show();
+      win.focus();
+    });
+  }
+  const overlay = settings.mode === "overlay";
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Show Mania Fingers", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
+      { type: "separator" },
+      { label: "Normal window", type: "radio", checked: !overlay, click: () => setMode("window") },
+      { label: "Overlay (always on top)", type: "radio", checked: overlay, click: () => setMode("overlay") },
+      {
+        label: "Click-through overlay  (Ctrl+Alt+L)",
+        type: "checkbox",
+        enabled: overlay,
+        checked: !!settings.clickThrough,
+        click: (item) => setClickThrough(item.checked),
+      },
+      { type: "separator" },
+      { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
+      { label: "Send score to Discord", click: () => send("postDiscord") },
+      { label: "Settings  (Ctrl+Alt+O)", click: () => openSettingsWindow() },
+      { label: tosuState.label, enabled: false },
+      { label: "Start tosu", enabled: tosuState.code !== "running" && tosuState.code !== "starting", click: () => startTosu(true) },
+      { label: "Open tosu dashboard", click: () => shell.openExternal(`http://${settings.tosuHost}`) },
+      { type: "separator" },
+      { label: "Quit", click: () => ((quitting = true), app.quit()) },
+    ])
+  );
+}
+
+// ---------- tosu ----------
+let tosuChild = null;
+let tosuState = { code: "checking", label: "tosu: checking…" };
+
+function setTosuState(code, label) {
+  if (tosuState.code === code && tosuState.label === label) return;
+  tosuState = { code, label };
+  send("tosuState", tosuState);
+  if (tray) buildTray();
+}
+
+function tosuUp() {
+  return new Promise((resolve) => {
+    const req = http.get(`http://${settings.tosuHost}/json/v2`, { timeout: 1500 }, (res) => {
+      res.resume();
+      resolve(res.statusCode < 500);
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(false);
+    });
+  });
+}
+
+function startTosu(manual) {
+  if (tosuChild) return;
+  const exe = settings.tosuPath;
+  if (!exe || !fs.existsSync(exe)) {
+    setTosuState("no-path", "tosu: not found");
+    if (manual) send("openSettings");
+    return;
+  }
+  try {
+    tosuChild = spawn(exe, [], { cwd: path.dirname(exe), windowsHide: true, stdio: "ignore", detached: false });
+    setTosuState("starting", "tosu: starting…");
+    tosuChild.on("exit", () => {
+      tosuChild = null;
+      check();
+    });
+    tosuChild.on("error", () => {
+      tosuChild = null;
+      setTosuState("error", "tosu: couldn't start");
+    });
+  } catch {
+    tosuChild = null;
+    setTosuState("error", "tosu: couldn't start");
+  }
+}
+
+let triedAutoStart = false;
+let triedAutoDownload = false;
+let tosuDownloading = false;
+async function check() {
+  if (tosuDownloading) return;
+  const up = await tosuUp();
+  if (up) return setTosuState("running", tosuChild ? "tosu: running (started by Mania Fingers)" : "tosu: running");
+  if (tosuChild) return setTosuState("starting", "tosu: starting…");
+  if ((!settings.tosuPath || !fs.existsSync(settings.tosuPath)) && process.platform === "win32" && settings.startTosu && !triedAutoDownload) {
+    // First launch on Windows: install and start tosu automatically, as Hashi does.
+    triedAutoDownload = true;
+    downloadTosu();
+    return;
+  }
+  if (!triedAutoStart && settings.startTosu) {
+    triedAutoStart = true;
+    startTosu(false);
+    if (tosuChild) return;
+  }
+  if (!settings.tosuPath || !fs.existsSync(settings.tosuPath)) setTosuState("no-path", "tosu: not found");
+  else setTosuState("stopped", "tosu: not running");
+}
+
+// download the latest tosu for Windows from GitHub into the app's folder
+function getJSON(url) {
+  return new Promise((resolve, reject) => {
+    https
+      .get(url, { headers: { "User-Agent": "ManiaFingers", Accept: "application/vnd.github+json" } }, (res) => {
+        if (res.statusCode >= 300 && res.headers.location) return resolve(getJSON(res.headers.location));
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      })
+      .on("error", reject);
+  });
+}
+
+function download(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    https
+      .get(url, { headers: { "User-Agent": "ManiaFingers" } }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) return resolve(download(res.headers.location, file, onProgress));
+        if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
+        const total = +res.headers["content-length"] || 0;
+        let got = 0;
+        const out = fs.createWriteStream(file);
+        res.on("data", (d) => {
+          got += d.length;
+          if (total) onProgress(got / total);
+        });
+        res.pipe(out);
+        out.on("finish", () => out.close(resolve));
+        out.on("error", reject);
+      })
+      .on("error", reject);
+  });
+}
+
+function findExe(dir) {
+  for (const name of fs.readdirSync(dir)) {
+    const p = path.join(dir, name);
+    if (/^tosu\.exe$/i.test(name)) return p;
+    if (fs.statSync(p).isDirectory()) {
+      const inner = findExe(p);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+async function downloadTosu() {
+  if (tosuDownloading) return { ok: false, error: "download already in progress" };
+  tosuDownloading = true;
+  try {
+    setTosuState("downloading", "tosu: downloading…");
+    const rel = await getJSON("https://api.github.com/repos/tosuapp/tosu/releases/latest");
+    const asset = (rel.assets || []).find((a) => /windows/i.test(a.name) && /\.zip$/i.test(a.name) && !/overlay/i.test(a.name));
+    if (!asset) throw new Error("no Windows download in the latest release");
+    const dir = path.join(app.getPath("userData"), "tosu");
+    fs.mkdirSync(dir, { recursive: true });
+    const zip = path.join(app.getPath("temp"), asset.name);
+    await download(asset.browser_download_url, zip, (p) => send("tosuDownload", p));
+    // Windows 10 and 11 come with tar, which opens zip files
+    await new Promise((resolve, reject) => {
+      const t = spawn("tar", ["-xf", zip, "-C", dir], { windowsHide: true });
+      t.on("exit", (c) => (c === 0 ? resolve() : reject(new Error("couldn't unpack tosu"))));
+      t.on("error", reject);
+    });
+    const exe = findExe(dir);
+    if (!exe) throw new Error("tosu.exe wasn't in the download");
+    settings.tosuPath = exe;
+    saveSettings();
+    send("settings", settings);
+    triedAutoStart = true;
+    startTosu(true);
+    return { ok: true, path: exe, version: rel.tag_name };
+  } catch (e) {
+    setTosuState("error", "tosu: download failed");
+    return { ok: false, error: e.message };
+  } finally {
+    tosuDownloading = false;
+  }
+}
+
+// ---------- dans ----------
+// Mania Tracker's dan calculator (dan-calc, the one Hashi uses), as its own small program
+const DAN_EXE = app.isPackaged
+  ? path.join(process.resourcesPath, "dancalc.exe")
+  : path.join(__dirname, "bin", process.platform === "win32" ? "dancalc.exe" : "dancalc");
+const danCache = new Map();
+let danQueue = Promise.resolve();
+
+// one copy of the helper stays running and answers dans and pp, one JSON line each way
+let helper = null;
+let helperBuf = "";
+let helperId = 0;
+const helperWaiting = new Map();
+function helperCall(req, timeoutMs = 30000) {
+  return new Promise((resolve) => {
+    if (!helper) {
+      try {
+        helper = spawn(DAN_EXE, ["serve"], { windowsHide: true });
+      } catch {
+        helper = null;
+        return resolve({ error: "The calculator couldn't start." });
+      }
+      helperBuf = "";
+      helper.stdout.on("data", (d) => {
+        helperBuf += d;
+        let i;
+        while ((i = helperBuf.indexOf("\n")) >= 0) {
+          const line = helperBuf.slice(0, i).trim();
+          helperBuf = helperBuf.slice(i + 1);
+          if (!line) continue;
+          try {
+            const r = JSON.parse(line);
+            const done = helperWaiting.get(r.id);
+            if (done) {
+              helperWaiting.delete(r.id);
+              done(r);
+            }
+          } catch {}
+        }
+      });
+      const gone = () => {
+        helper = null;
+        for (const done of helperWaiting.values()) done({ error: "The calculator stopped." });
+        helperWaiting.clear();
+      };
+      helper.on("exit", gone);
+      helper.on("error", gone);
+      helper.stdin.on("error", () => {});
+    }
+    const id = ++helperId;
+    helperWaiting.set(id, resolve);
+    setTimeout(() => {
+      if (helperWaiting.has(id)) {
+        helperWaiting.delete(id);
+        resolve({ error: "The calculator took too long." });
+      }
+    }, timeoutMs);
+    try {
+      helper.stdin.write(JSON.stringify({ ...req, id }) + "\n");
+    } catch {
+      helperWaiting.delete(id);
+      resolve({ error: "The calculator couldn't be reached." });
+    }
+  });
+}
+
+function runDan(text, rate, od) {
+  return helperCall({ cmd: "dan", text, rate, od });
+}
+
+// pp with rosu-pp: the map's text is sent once, then only the numbers
+ipcMain.handle("pp", async (_e, req) => {
+  let r = await helperCall({ cmd: "pp", key: req.key, mods: req.mods, rate: req.rate, lazer: req.lazer, counts: req.counts, passed: req.passed }, 15000);
+  if (r && r.error === "need-text" && req.text) r = await helperCall({ cmd: "pp", ...req }, 15000);
+  return r;
+});
+
+let danLatest = null;
+ipcMain.handle("dan", (_e, { key, text, rate, od }) => {
+  danLatest = key;
+  if (danCache.has(key)) return danCache.get(key);
+  // one at a time, so scrolling through song select doesn't start dozens
+  const job = danQueue.then(async () => {
+    if (danCache.has(key)) return danCache.get(key);
+    // osu! has moved on to another map or rate: skip this one
+    if (key !== danLatest) return { stale: true };
+    const r = await runDan(text, rate, od);
+    if (!r.error) {
+      danCache.set(key, r);
+      if (danCache.size > 64) danCache.delete(danCache.keys().next().value);
+    }
+    return r;
+  });
+  danQueue = job.catch(() => {});
+  return job;
+});
+
+// ---------- ipc ----------
+ipcMain.handle("getSettings", () => settings);
+ipcMain.handle("getVersion", () => MY_VERSION);
+ipcMain.handle("getTosuState", () => tosuState);
+ipcMain.on("setSettings", (_e, patch) => {
+  const before = { mode: settings.mode, clickThrough: settings.clickThrough, tosuHost: settings.tosuHost };
+  settings = { ...settings, ...patch };
+  saveSettings();
+  if (patch.mode && patch.mode !== before.mode) {
+    setMode(patch.mode);
+    return send("settings", settings);
+  }
+  if ("clickThrough" in patch && patch.clickThrough !== before.clickThrough) setClickThrough(patch.clickThrough);
+  if (patch.tosuHost && patch.tosuHost !== before.tosuHost) check();
+  send("settings", settings);
+});
+ipcMain.handle("pickTosu", async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: "Find tosu.exe",
+    properties: ["openFile"],
+    filters: [{ name: "tosu", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  settings.tosuPath = r.filePaths[0];
+  saveSettings();
+  triedAutoStart = true;
+  if (!(await tosuUp())) startTosu(true);
+  check();
+  return settings.tosuPath;
+});
+ipcMain.handle("downloadTosu", () => downloadTosu());
+// a picture of what the window shows, with the same score as text next to it
+// the copy banner: drawn in a hidden window at twice its size, so the picture is sharp
+async function renderBanner(data) {
+  const ZOOM = 2;
+  const bw = new BrowserWindow({
+    show: false,
+    width: 1200 * ZOOM,
+    height: 900 * ZOOM,
+    frame: false,
+    transparent: true,
+    webPreferences: { offscreen: true, contextIsolation: true, nodeIntegration: false, zoomFactor: ZOOM, backgroundThrottling: false },
+  });
+  try {
+    await bw.loadFile(path.join(__dirname, "renderer", "banner.html"));
+    bw.webContents.setZoomFactor(ZOOM);
+    const size = await Promise.race([
+      bw.webContents.executeJavaScript(`renderBanner(${JSON.stringify(data)})`),
+      new Promise((_, no) => setTimeout(() => no(new Error("banner timed out")), 8000)),
+    ]);
+    const w = Math.ceil(size.width * ZOOM), h = Math.ceil(size.height * ZOOM);
+    bw.setContentSize(Math.max(w, 100), Math.max(h, 100));
+    await new Promise((r) => setTimeout(r, 250));
+    const img = await bw.webContents.capturePage({ x: 0, y: 0, width: w, height: h });
+    return img.toPNG();
+  } finally {
+    bw.destroy();
+  }
+}
+
+// ---------- Discord: post the banner to a channel through its webhook ----------
+const WEBHOOK = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
+ipcMain.handle("postDiscord", async (_e, banner, content) => {
+  const url = String(settings.discordWebhook || "").trim();
+  if (!url) return { ok: false, error: "no-webhook" };
+  if (!WEBHOOK.test(url)) return { ok: false, error: "That isn't a Discord webhook link." };
+  let png = null;
+  if (settings.discordImage !== false) {
+    try {
+      png = await renderBanner(banner);
+    } catch {}
+  }
+  if (!png && !String(content || "").trim()) return { ok: false, error: "The message is empty and the picture is off, so there's nothing to send." };
+  try {
+    const form = new FormData();
+    // pings only for the people and roles written into the message itself (<@id>, <@&id>):
+    // never @everyone or @here, and nothing a song title could slip in
+    const text = String(content || "").slice(0, 1900);
+    const ids = (re) => [...new Set([...text.matchAll(re)].map((m) => m[1]))].slice(0, 100);
+    const allowed = { parse: [], users: ids(/(?<!\\)<@!?(\d{5,25})>/g), roles: ids(/(?<!\\)<@&(\d{5,25})>/g) };
+    form.append("payload_json", JSON.stringify({ content: text, allowed_mentions: allowed }));
+    if (png) form.append("files[0]", new Blob([png], { type: "image/png" }), "score.png");
+    const res = await fetch(`${url}?wait=true`, { method: "POST", body: form });
+    if (res.ok) return { ok: true };
+    const body = await res.text().catch(() => "");
+    if (res.status === 404 || res.status === 401) return { ok: false, error: "Discord says that webhook doesn't exist anymore." };
+    if (res.status === 429) return { ok: false, error: "Discord is rate limiting the webhook, try again in a bit." };
+    return { ok: false, error: `Discord answered ${res.status}${body ? ": " + body.slice(0, 120) : ""}` };
+  } catch (e) {
+    return { ok: false, error: "Couldn't reach Discord." };
+  }
+});
+
+ipcMain.handle("copyScore", async (_e, text, banner) => {
+  if (!win) return "failed";
+  text = String(text || "");
+  let png = null;
+  if (banner) {
+    try {
+      png = await renderBanner(banner);
+    } catch {
+      png = null;
+    }
+  }
+  if (!png && banner == null) {
+    try {
+      png = (await win.webContents.capturePage()).toPNG();
+    } catch {
+      png = null;
+    }
+  }
+  // Electron's clipboard takes ClipboardItems now: the picture and the text together, so
+  // Discord pastes the picture and a text box pastes the text
+  const tries = [];
+  if (png) tries.push(["both", { "image/png": new Blob([png], { type: "image/png" }), "text/plain": text }]);
+  if (png) tries.push(["image", { "image/png": new Blob([png], { type: "image/png" }) }]);
+  if (text) tries.push(["text", { "text/plain": text }]);
+  for (const [what, item] of tries) {
+    try {
+      await clipboard.write([new ClipboardItem(item)]);
+      return what;
+    } catch {}
+  }
+  return "failed";
+});
+ipcMain.on("startTosu", () => startTosu(true));
+ipcMain.on("openExternal", (_e, url) => {
+  if (/^https?:\/\//.test(url)) shell.openExternal(url);
+});
+ipcMain.on("windowCmd", (_e, cmd) => {
+  if (!win) return;
+  if (cmd === "close") win.close();
+  else if (cmd === "minimize") win.minimize();
+  else if (cmd === "toggleMode") setMode(settings.mode === "overlay" ? "window" : "overlay");
+  else if (cmd === "lock") setClickThrough(true);
+  else if (cmd === "closeSettingsWindow" && settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
+  else if (cmd === "openSettingsWindow") openSettingsWindow();
+  else if (cmd === "postDiscordMain") send("postDiscord");
+});
+
+// the overlay moves and resizes from the page's own mouse events: Windows' drag regions would
+// swallow the hover that shows the toolbar, and see-through windows have no resizable edges there
+let moveFrom = null;
+ipcMain.on("moveWindow", (_e, phase, dx, dy, mode) => {
+  if (!win || win.isDestroyed()) return;
+  if (phase === "start") moveFrom = win.getBounds();
+  else if (phase === "move" && moveFrom) {
+    const b = moveFrom;
+    if (mode === "resize") win.setBounds({ x: b.x, y: b.y, width: Math.max(360, Math.round(b.width + dx)), height: Math.max(160, Math.round(b.height + dy)) });
+    else win.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height });
+  } else if (phase === "end") {
+    moveFrom = null;
+    if (settings.mode === "overlay") {
+      settings.overlayBounds = win.getBounds();
+      saveSettings();
+    }
+  }
+});
+
+// ---------- start ----------
+app.on("second-instance", (_e, _argv, _cwd, data) => {
+  // a newer version was opened: make way for it
+  if (data && newer(data.version, MY_VERSION)) {
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (!win) return createWindow();
+  win.show();
+  win.focus();
+});
+
+// tosu turns away pages whose origin isn't on its allowed list, and this app's page
+// is a local file (origin "file://"). Requests to tosu go without origin or referer,
+// the same as the tosu check above, which tosu accepts.
+function isTosuUrl(u) {
+  try {
+    const url = new URL(u);
+    const want = new URL(`http://${settings.tosuHost}`);
+    const local = (h) => ["127.0.0.1", "localhost", "[::1]"].includes(h);
+    return url.port === want.port && (url.hostname === want.hostname || (local(url.hostname) && local(want.hostname)));
+  } catch {
+    return false;
+  }
+}
+
+app.whenReady().then(() => {
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
+    const headers = details.requestHeaders;
+    if (isTosuUrl(details.url)) {
+      for (const k of Object.keys(headers)) if (/^(origin|referer)$/i.test(k)) delete headers[k];
+    }
+    done({ requestHeaders: headers });
+  });
+  createWindow();
+  buildTray();
+  globalShortcut.register("CommandOrControl+Alt+L", () => setClickThrough(!settings.clickThrough));
+  globalShortcut.register("CommandOrControl+Alt+M", () => setMode(settings.mode === "overlay" ? "window" : "overlay"));
+  globalShortcut.register("CommandOrControl+Alt+C", () => send("copyScore"));
+  globalShortcut.register("CommandOrControl+Alt+O", () => openSettingsWindow());
+  check();
+  setInterval(check, 3000);
+});
+
+app.on("before-quit", () => {
+  quitting = true;
+  if (tosuChild && settings.closeTosuOnQuit) {
+    try {
+      tosuChild.kill();
+    } catch {}
+  }
+});
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  if (helper) {
+    try {
+      helper.kill();
+    } catch {}
+  }
+});
+app.on("window-all-closed", () => {
+  if (quitting) app.quit();
+});

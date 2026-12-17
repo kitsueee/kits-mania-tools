@@ -1,0 +1,340 @@
+/* the app around the display */
+html, body { height: 100%; }
+body { user-select: none; }
+
+#frame {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #121218;
+}
+body.overlay #frame {
+  border-radius: 14px;
+  background: rgba(18, 18, 24, calc(var(--frame-alpha) * 0.9));
+}
+body.overlay #frame { cursor: grab; }
+body.overlay.dragging #frame { cursor: grabbing; }
+
+/* map background */
+#bg, #tint { position: absolute; inset: 0; pointer-events: none; }
+#bg { opacity: var(--frame-alpha); }
+#bg img {
+  position: absolute;
+  inset: calc(var(--blur) * -2);
+  width: calc(100% + var(--blur) * 4);
+  height: calc(100% + var(--blur) * 4);
+  object-fit: cover;
+  filter: blur(var(--blur));
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+#bg img.on { opacity: 1; }
+#tint {
+  background:
+    linear-gradient(180deg, rgba(8, 8, 12, 0.25), rgba(8, 8, 12, 0) 40%),
+    rgba(8, 8, 12, var(--bg-dim));
+  opacity: var(--frame-alpha);
+}
+body.nobg #bg { display: none; }
+
+#app {
+  position: relative;
+  background: transparent;
+  border-radius: 0;
+}
+
+/* toolbar: shows on hover */
+#bar {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: max-content;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: rgba(10, 10, 16, 0.72);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.2s, transform 0.2s;
+  }
+#frame:hover #bar, body.settings-open #bar, body.bar-on #bar { opacity: 1; transform: none; }
+body.locked #bar { display: none; }
+#bar .grip {
+  font: 700 11px "Outfit", sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  padding: 0 8px 0 6px;
+  display: none;
+}
+body.overlay #bar .grip { display: block; cursor: grab; }
+#bar button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #e8e8f0;
+  cursor: pointer;
+}
+#bar button:hover { background: rgba(255, 255, 255, 0.12); }
+#bar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#bar .overlay-only { display: none; }
+body.overlay #bar .overlay-only { display: grid; }
+
+/* messages with buttons */
+.msg-b { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+button, select, input { font-family: "Outfit", "Segoe UI", sans-serif; }
+.msg-b button, #settings .btns button, #settings .done {
+    border: 0;
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #14141c;
+  background: var(--accent);
+  cursor: pointer;
+  text-shadow: none;
+}
+.msg-b button + button, #settings .btns button + button {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.12);
+}
+.msg-b button:hover, #settings .btns button:hover, #settings .done:hover { filter: brightness(1.1); }
+
+/* settings panel */
+#settings {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 14, 20, 0.94);
+  backdrop-filter: blur(14px);
+    user-select: text;
+  text-shadow: none;
+}
+#settings[hidden] { display: none; }
+.s-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.s-head h2 { font-size: 20px; font-weight: 800; }
+.s-body {
+  overflow-y: auto;
+  padding: 4px 20px 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  column-gap: 32px;
+  align-content: start;
+  grid-auto-rows: max-content;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.s-body h3 {
+  grid-column: 1 / -1;
+  margin: 18px 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.s-body .hint { grid-column: 1 / -1; font-size: 12.5px; color: var(--dim); line-height: 1.45; margin: 2px 0 6px; max-width: 760px; }
+.s-body .hint b { color: var(--text); }
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 38px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.field > span:first-child { color: var(--text); }
+.field.col { flex-direction: column; align-items: stretch; grid-column: 1 / -1; padding: 4px 0; gap: 6px; }
+.field.col label { color: var(--dim); font-size: 12.5px; }
+.field .path {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  padding: 7px 10px;
+  word-break: break-all;
+}
+.field .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.field.check { justify-content: flex-start; cursor: pointer; }
+.field.check input { width: 17px; height: 17px; accent-color: var(--accent); }
+.field select, .field input[type="text"], .field input[type="password"], .field input[type="number"] {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 62%;
+}
+.field select option { background: #1b1b24; }
+.field.range input { flex: 1; max-width: 55%; accent-color: var(--accent); }
+.field.range output { width: 44px; text-align: right; color: var(--dim); font-size: 13px; }
+.field.seg { justify-content: flex-start; gap: 6px; grid-column: 1 / -1; }
+.field.seg button {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: var(--text);
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.field.seg button.on { background: var(--accent); border-color: var(--accent); color: #14141c; }
+.tosu-status { justify-content: flex-start; grid-column: 1 / -1; }
+#tosuDot { width: 9px; height: 9px; border-radius: 50%; background: #888; }
+#tosuDot.running { background: #6fe08c; box-shadow: 0 0 8px #6fe08c; }
+#tosuDot.starting, #tosuDot.downloading, #tosuDot.checking { background: #ffd35c; }
+#tosuDot.stopped, #tosuDot.error, #tosuDot.no-path { background: #ff5a72; }
+
+/* copying the score */
+body.capturing #bar { display: none !important; }
+#toast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translate(-50%, 8px);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(10, 10, 16, 0.85);
+  color: var(--text);
+  font: 700 13px "Outfit", sans-serif;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+  z-index: 20;
+}
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+.field.seg .seg-label { margin-right: 8px; color: var(--text); }
+
+/* the playbar: the map's density as bars along the bottom, the part played so far filled in */
+#playbar {
+  --p: 1;
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 12px;
+  height: 46px;
+  pointer-events: none;
+  display: none;
+}
+body.pb #playbar { display: block; }
+body.pb #app { padding-bottom: 72px; }
+#playbar svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#playbar .all g { fill: rgba(255, 255, 255, 0.2); }
+#playbar .done {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(var(--p) * 100%), transparent calc(var(--p) * 100%));
+  mask-image: linear-gradient(to right, #000 calc(var(--p) * 100%), transparent calc(var(--p) * 100%));
+  filter: drop-shadow(0 0 6px rgba(143, 147, 230, 0.45));
+}
+#playbar .head {
+  position: absolute;
+  top: -6px;
+  bottom: -3px;
+  left: calc(var(--p) * 100%);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 8px #fff, 0 0 16px rgba(143, 147, 230, 0.9);
+  display: none;
+}
+#playbar.going .head { display: block; }
+#playbar .left {
+  position: absolute;
+  right: 0;
+  top: -22px;
+  font: 700 14px "Outfit", sans-serif;
+  color: var(--text);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+/* the overlay's resize handle, bottom right, while the mouse is over it */
+#resize {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 18px;
+  height: 18px;
+  z-index: 6;
+  cursor: nwse-resize;
+  display: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+  background:
+    linear-gradient(135deg, transparent 55%, rgba(255, 255, 255, 0.7) 55%, rgba(255, 255, 255, 0.7) 62%, transparent 62%),
+    linear-gradient(135deg, transparent 72%, rgba(255, 255, 255, 0.7) 72%, rgba(255, 255, 255, 0.7) 79%, transparent 79%);
+}
+body.overlay:not(.locked) #resize { display: block; }
+#frame:hover #resize, body.bar-on #resize { opacity: 1; }
+body.overlay #settings, body.overlay #bar button { cursor: default; }
+
+.field.col input[type="password"] { max-width: none; width: 100%; font-family: Consolas, ui-monospace, monospace; }
+
+/* settings in their own window */
+body.settings-only #bg, body.settings-only #tint, body.settings-only #bar, body.settings-only #app,
+body.settings-only #playbar, body.settings-only #resize { display: none !important; }
+body.settings-only #frame { border-radius: 0; background: #121218; cursor: default; }
+body.settings-only #settings { background: #121218; backdrop-filter: none; }
+
+/* the Discord message editor */
+#tpl {
+  width: 100%;
+  resize: vertical;
+  min-height: 96px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: 500 13px/1.45 Consolas, ui-monospace, monospace;
+}
+#settings .tags { display: flex; flex-wrap: wrap; gap: 5px; }
+#settings .tags button {
+  border: 1px solid rgba(143, 147, 230, 0.4);
+  background: rgba(143, 147, 230, 0.12);
+  color: #d4d6ff;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font: 600 12px Consolas, ui-monospace, monospace;
+  cursor: pointer;
+}
+#settings .tags button:hover { background: rgba(143, 147, 230, 0.3); }
+.hint-s { font-size: 12px; color: var(--dim); font-weight: 600; margin-top: 4px; }
+#tplPreview {
+  white-space: pre-wrap;
+  background: #313338;
+  color: #dbdee1;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: 500 14px/1.4 "Segoe UI", "Outfit", sans-serif;
+  margin: 0;
+}
+
+#ver { font-size: 13px; font-weight: 600; color: var(--dim); margin-left: 6px; }
+
+.field.col input[type="text"] { max-width: none; width: 100%; }

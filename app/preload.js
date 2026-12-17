@@ -1,0 +1,22 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("desk", {
+  getSettings: () => ipcRenderer.invoke("getSettings"),
+  getVersion: () => ipcRenderer.invoke("getVersion"),
+  setSettings: (patch) => ipcRenderer.send("setSettings", patch),
+  getTosuState: () => ipcRenderer.invoke("getTosuState"),
+  pickTosu: () => ipcRenderer.invoke("pickTosu"),
+  downloadTosu: () => ipcRenderer.invoke("downloadTosu"),
+  startTosu: () => ipcRenderer.send("startTosu"),
+  dan: (req) => ipcRenderer.invoke("dan", req),
+  pp: (req) => ipcRenderer.invoke("pp", req),
+  copyScore: (text, banner) => ipcRenderer.invoke("copyScore", text, banner),
+  postDiscord: (banner, content) => ipcRenderer.invoke("postDiscord", banner, content),
+  openExternal: (url) => ipcRenderer.send("openExternal", url),
+  windowCmd: (cmd) => ipcRenderer.send("windowCmd", cmd),
+  moveWindow: (phase, dx, dy, mode) => ipcRenderer.send("moveWindow", phase, dx, dy, mode),
+  on: (channel, fn) => {
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord"];
+    if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
+  },
+});

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mania Fingers</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* http://localhost:* http: data: blob:; connect-src 'self' ws: http:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
+    <link rel="stylesheet" href="css/style.css" />
+    <link rel="stylesheet" href="css/app.css" />
+  </head>
+  <body>
+    <div id="frame">
+      <div id="bg"><img alt="" /><img alt="" /></div>
+      <div id="tint"></div>
+
+      <div id="bar">
+        <span class="grip">Mania Fingers</span>
+        <button data-cmd="settings" title="Settings">
+          <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+        </button>
+        <button data-cmd="copy" title="Copy score to clipboard (Ctrl+Alt+C)">
+          <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></svg>
+        </button>
+        <button data-cmd="discord" title="Send score to Discord">
+          <svg viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 2.5 2.5 7L21 3Z"/><path d="m10 13 5-5"/></svg>
+        </button>
+        <button data-cmd="toggleMode" title="Switch between window and overlay (Ctrl+Alt+M)">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><rect x="11" y="10" width="8" height="6" rx="1"/></svg>
+        </button>
+        <button data-cmd="lock" class="overlay-only" title="Click-through: clicks pass to osu! (Ctrl+Alt+L to undo)">
+          <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        </button>
+        <button data-cmd="close" class="overlay-only" title="Hide to tray">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <main id="app"></main>
+      <div id="playbar"></div>
+      <div id="toast"></div>
+      <div id="resize" title="Drag to resize"></div>
+
+      <section id="settings" hidden>
+        <div class="s-head">
+          <h2>Settings <span id="ver"></span></h2>
+          <button data-cmd="closeSettings" class="done">Done</button>
+        </div>
+        <div class="s-body">
+          <h3>tosu</h3>
+          <div class="field tosu-status"><span id="tosuDot"></span><span id="tosuLabel">Checking…</span></div>
+          <div class="field col">
+            <label>tosu.exe</label>
+            <div class="path" id="tosuPath">Not set</div>
+            <div class="btns">
+              <button data-act="pick">Find tosu.exe</button>
+              <button data-act="download">Download tosu</button>
+              <button data-act="start">Start tosu</button>
+            </div>
+          </div>
+          <label class="field check"><input type="checkbox" data-key="startTosu" /> Start tosu when Mania Fingers opens</label>
+          <label class="field check"><input type="checkbox" data-key="closeTosuOnQuit" /> Close tosu when I quit (only if this app started it)</label>
+          <label class="field"><span>tosu address</span><input type="text" data-key="tosuHost" spellcheck="false" /></label>
+
+          <h3>Discord</h3>
+          <label class="field col"><span>Webhook link</span><input type="password" data-key="discordWebhook" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" autocomplete="off" /></label>
+          <label class="field check"><input type="checkbox" data-key="discordAuto" /> Send my score automatically when a play reaches the results screen</label>
+          <label class="field"><span>Only send automatically from (% accuracy)</span><input type="number" min="0" max="100" step="0.5" data-key="discordMinAcc" style="max-width:90px" /></label>
+          <label class="field col"><span>People to ping with {ping}</span><input type="text" data-key="discordPing" placeholder="Discord user IDs, separated by spaces (put &amp; in front of a role ID)" spellcheck="false" /></label>
+          <p class="hint">To get someone's user ID: in Discord turn on Settings → Advanced → Developer Mode, then right-click them → Copy User ID. Add <b>{ping}</b> to the message where the pings should go. Only the people you list here (or write as &lt;@ID&gt; in the message) get pinged; @everyone and @here never do.</p>
+          <label class="field check"><input type="checkbox" data-key="discordImage" /> Attach the banner picture</label>
+          <div class="field col">
+            <span>Message</span>
+            <textarea id="tpl" data-key="discordTemplate" rows="5" spellcheck="false"></textarea>
+            <div class="tags" id="tplTags"></div>
+            <div class="btns"><button data-act="tplReset">Reset to default</button></div>
+            <span class="hint-s">Preview (Discord shows the times in each reader's own time zone):</span>
+            <pre id="tplPreview"></pre>
+          </div>
+          <div class="field col"><div class="btns"><button data-act="discordTest">Send the current score now</button><button data-act="discordHelp">How to make a webhook</button></div></div>
+          <p class="hint">In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL, then paste it here. Each post has the banner, the song, and the day and time you set the score (shown in each reader's own time zone). The link stays on this PC; anyone who has it can post to that channel, so keep it private.</p>
+
+          <h3>Window</h3>
+          <div class="field seg" data-key="mode">
+            <button data-val="window">Normal window</button>
+            <button data-val="overlay">Overlay on top</button>
+          </div>
+          <label class="field check"><input type="checkbox" data-key="clickThrough" /> Click-through overlay (clicks go to osu!; the toolbar hides)</label>
+          <p class="hint"><b>Ctrl+Alt+O</b> opens these settings in their own window from anywhere. In the overlay, the lock button makes clicks go through to osu!. Press <b>Ctrl+Alt+L</b> to unlock, <b>Ctrl+Alt+M</b> to switch modes. <b>Ctrl+Alt+C</b> copies the score. All of these also work from the tray icon. The overlay shows over osu! in borderless or windowed mode, not exclusive fullscreen.</p>
+
+          <h3>Background</h3>
+          <label class="field check"><input type="checkbox" data-key="bgShow" /> Show the map's background</label>
+          <label class="field range"><span>Dim</span><input type="range" min="0" max="95" data-key="bgDim" /><output></output></label>
+          <label class="field range"><span>Blur</span><input type="range" min="0" max="40" data-key="bgBlur" /><output></output></label>
+          <label class="field range"><span>Overlay opacity</span><input type="range" min="0" max="100" data-key="overlayOpacity" /><output></output></label>
+          <p class="hint">Overlay opacity sets how solid the background is in overlay mode. At 0 only the numbers show.</p>
+
+          <h3>Display</h3>
+          <label class="field"><span>Judgement names</span>
+            <select data-key="labels"><option value="etterna">MARV / PERF / GREAT / GOOD / BAD / MISS</option><option value="osu">320 / 300 / 200 / 100 / 50 / MISS</option></select></label>
+          <label class="field"><span>Show judgements as</span>
+            <select data-key="breakdown"><option value="count">Number hit</option><option value="percent">Percent</option></select></label>
+          <label class="field"><span>Middle column (5K, 7K, 9K)</span>
+            <select data-key="middle"><option value="thumb">Thumb (not in either hand)</option><option value="left">Left hand</option><option value="right">Right hand</option></select></label>
+          <label class="field"><span>Finger names</span>
+            <select data-key="names"><option value="fingers">Fingers (md, ix)</option><option value="columns">Columns (c1, c2)</option></select></label>
+          <label class="field check"><input type="checkbox" data-key="showDan" /> Show the map's dan (Mania Tracker's calculator, like Hashi)</label>
+          <label class="field check"><input type="checkbox" data-key="danBadges" /> Show dan badges (Mania Tracker's art)</label>
+          <label class="field check"><input type="checkbox" data-key="gradients" /> Gradient text (MARV rainbow, like Mania Tracker)</label>
+          <label class="field check"><input type="checkbox" data-key="showReleases" /> Show LN release timing</label>
+          <label class="field check"><input type="checkbox" data-key="releaseArt" /> Show release picture on my skin's long notes</label>
+          <div class="field seg" data-key="lnScroll">
+            <span class="seg-label">Long note picture</span>
+            <button data-val="auto">Same as osu!</button>
+            <button data-val="down">Downscroll</button>
+            <button data-val="up">Upscroll</button>
+          </div>
+          <label class="field check"><input type="checkbox" data-key="overall" /> Show overall accuracy (osu!'s own number)</label>
+          <label class="field check"><input type="checkbox" data-key="showPP" /> Show pp (rosu-pp): now, if FC, SS, and stars</label>
+          <label class="field check"><input type="checkbox" data-key="earlyLate" /> Show early / late for normal notes</label>
+          <label class="field check"><input type="checkbox" data-key="playbar" /> Show the playbar (the map's density along the bottom)</label>
+          <label class="field check"><input type="checkbox" data-key="judgements" /> Show judgement split and MARV:PERF ratio</label>
+          <label class="field check"><input type="checkbox" data-key="offsets" /> Show each finger's mean offset and UR</label>
+          <label class="field check"><input type="checkbox" data-key="title" /> Show the map name</label>
+          <label class="field range"><span>Bar starts at</span><input type="range" min="50" max="99" data-key="fillFrom" /><output></output></label>
+          <label class="field range"><span>Size</span><input type="range" min="50" max="200" step="5" data-key="scale" /><output></output></label>
+        </div>
+      </section>
+    </div>
+    <script src="js/engine.js"></script>
+    <script src="js/skinart.js"></script>
+    <script src="js/display.js"></script>
+    <script src="js/shell.js"></script>
+  </body>
+</html>

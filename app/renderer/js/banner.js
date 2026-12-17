@@ -1,0 +1,73 @@
+// Draws the copy-to-clipboard banner from the score the app sends it. The app takes a picture of
+// this page once renderBanner() says everything (fonts, background, badge) has loaded.
+(() => {
+  "use strict";
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const fmt = (a) => (a == null ? "–" : a >= 99.995 ? "100.00" : a.toFixed(2));
+
+  function judges(counts, names, cls) {
+    return counts.map((c, i) => `<span class="j${i}${c ? "" : " zero"}"><em>${names[i]}</em>${c}</span>`).join("");
+  }
+
+  function waitImages(root) {
+    const imgs = [...root.querySelectorAll("img")];
+    const bgs = [...root.querySelectorAll("[data-bg]")].map((el) => el.getAttribute("data-bg"));
+    const one = (src) =>
+      new Promise((ok) => {
+        const i = new Image();
+        i.onload = i.onerror = () => ok();
+        i.src = src;
+      });
+    return Promise.all([...imgs.map((i) => (i.complete ? null : one(i.src))), ...bgs.map(one)]);
+  }
+
+  window.renderBanner = async (d) => {
+    const root = document.getElementById("banner");
+    const names = d.names;
+    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`]
+      .filter(Boolean)
+      .join("");
+    let dan = "";
+    if (d.dan) {
+      const meta = [d.skill ? `<span style="color:${d.skill.color}">${esc(d.skill.name)}</span>` : "", d.msd != null ? `${esc(d.msdName)} <b>${d.msd.toFixed(2)}</b>` : "", d.rate && d.rate !== 1 ? `${d.rate}x` : ""]
+        .filter(Boolean)
+        .join(" · ");
+      dan = `<div class="danline">${d.dan.img ? `<img src="${d.dan.img}" alt="">` : ""}<span class="dan${d.dan.ln ? " ln" : ""}">${esc(d.dan.name)}</span>${
+        d.dan.other ? `<span class="dan${d.dan.other.ln ? " ln" : ""}" style="font-size:16px">${esc(d.dan.other.name)}</span>` : ""
+      }<span class="meta">${meta}</span></div>`;
+    }
+    const o = d.overall;
+    const score = o
+      ? `<div class="score"><div class="label">OVERALL</div><div class="accrow">${d.grade ? `<span class="grade">${esc(d.grade)}</span>` : ""}<span class="acc">${fmt(o.acc)}%</span></div>
+         ${d.pp ? `<div class="ppline">${d.pp.now != null ? `<b>${Math.round(d.pp.now).toLocaleString()}pp</b>` : ""}${[d.pp.fc != null ? `FC ${Math.round(d.pp.fc).toLocaleString()}` : "", d.pp.ss != null ? `SS ${Math.round(d.pp.ss).toLocaleString()}` : "", d.pp.stars != null ? `${d.pp.stars.toFixed(2)}★` : ""].filter(Boolean).map((x) => `<span>${x}</span>`).join("")}</div>` : ""}
+         <div class="judges">${judges(o.counts, names)}${o.ratio != null ? `<span style="color:var(--dim)">${o.ratio.toFixed(1)}:1</span>` : ""}</div>
+         <div class="hands">${d.hands.map((h) => `<span>${h.label} <b>${fmt(h.acc)}%</b></span>`).join("")}</div></div>`
+      : `<div class="score"><div class="hands">${d.hands.map((h) => `<span>${h.label} <b>${fmt(h.acc)}%</b></span>`).join("")}</div></div>`;
+    const fingers = d.fingers
+      .map((f) => {
+        const x = [];
+        if (f.early != null) x.push(`<span class="e">early ${f.early}%</span> · <span class="l">late ${f.late}%</span>`);
+        if (f.rel) x.push(`<span class="r">rel</span> <b>${f.rel.abs.toFixed(1)}ms</b> · ${esc(f.rel.side)}`);
+        const fill = f.acc == null ? 0 : Math.max(0, Math.min(1, (f.acc - d.fillFrom) / (100 - d.fillFrom)));
+        return `<div class="finger h${f.hand}"><div class="fh"><span class="fn">${esc(f.label)}</span><span class="fa">${f.acc == null ? "–" : f.acc.toFixed(1)}</span></div>
+          <div class="bar"><i style="width:${(fill * 100).toFixed(1)}%"></i></div>
+          <div class="fj">${judges(f.counts, names)}</div>
+          <div class="fx">${f.ratio ? `${esc(f.ratio)}<br>` : ""}${x.join("<br>")}</div></div>`;
+      })
+      .join("");
+    const density = d.density ? `<div class="density">${d.density.map((v) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%"></i>`).join("")}</div>` : "";
+    root.innerHTML = `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
+      <div class="inner${d.fingers.length >= 6 ? " many" : ""}">
+        <div class="top"><div class="map"><div class="title">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div>${dan}</div>${score}</div>
+        <div class="fingers">${fingers}</div>
+        ${density}
+        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · MANIA FINGERS</span></div>
+      </div>`;
+    if (d.fingers.length >= 8) root.style.width = "1200px";
+    await document.fonts.ready;
+    await waitImages(root);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const b = root.getBoundingClientRect();
+    return { width: Math.ceil(b.width), height: Math.ceil(b.height) };
+  };
+})();

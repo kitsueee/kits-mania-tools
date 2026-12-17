@@ -1,0 +1,19 @@
+[package]
+name = "dancalc"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Mania Tracker's osu!mania dan calculator (dan-calc, as used by Hashi), for Mania Fingers"
+
+[dependencies]
+# the same dan calculator Hashi uses, at the same revision
+dan-calc = { git = "https://github.com/aleju03/mania-hub", rev = "f26ec9b71fda4f2b74a225fb2b539ccff123b772", default-features = false, features = ["native"] }
+rosu-pp = "4.0.1"
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+opt-level = 3
+strip = true
+panic = "abort"

@@ -1,0 +1,1082 @@
+(() => {
+  "use strict";
+  const E = window.ManiaEngine;
+  const params = new URLSearchParams(location.search);
+  let HOST = "127.0.0.1:24050";
+
+  const LABELS = {
+    etterna: ["MARV", "PERF", "GREAT", "GOOD", "BAD", "MISS"],
+    osu: ["320", "300", "200", "100", "50", "MISS"],
+  };
+
+  const settings = {
+    labels: "etterna",
+    breakdown: "count",
+    middle: "thumb",
+    names: "fingers",
+    hands: true,
+    offsets: false,
+    showDan: true,
+    showReleases: true,
+    releaseArt: true,
+    playbar: true,
+    earlyLate: true,
+    overall: true,
+    showPP: true,
+    discordTemplate: "",
+    discordPing: "",
+    danBadges: true,
+    gradients: true,
+    lnScroll: "auto",
+    judgements: true,
+    title: true,
+    fillFrom: 90,
+    
+    bgOpacity: 0,
+    scale: 100,
+  };
+
+  // ---- state ----
+  const st = {
+    v2: null,
+    checksum: null,
+    map: null, // parsed .osu
+    mapError: null,
+    matcher: null,
+    processed: 0,
+    lastBias: 0,
+    live: 0,
+    liveAt: 0,
+    rate: 1,
+    paused: false,
+    stateNum: -1,
+    mods: { mirror: false, hr: false, ez: false, v2: false, random: false, coop: false },
+    playing: false,
+    hasData: false,
+    dirty: true,
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const app = $("#app");
+
+  // ---- sockets ----
+  function connect(path, onMessage, onOpen, onClose) {
+    let ws;
+    let retry = 1000;
+    const open = () => {
+      try {
+        ws = new WebSocket(`ws://${HOST}${path}`);
+      } catch {
+        return setTimeout(open, retry);
+      }
+      ws.onopen = () => {
+        retry = 1000;
+        onOpen && onOpen(ws);
+      };
+      ws.onmessage = (ev) => {
+        let data;
+        try {
+          data = JSON.parse(ev.data);
+        } catch {
+          return;
+        }
+        onMessage(data, ws);
+      };
+      ws.onclose = () => {
+        onClose && onClose();
+        setTimeout(open, retry);
+        retry = Math.min(retry * 1.5, 5000);
+      };
+      ws.onerror = () => ws.close();
+    };
+    open();
+  }
+
+  function songNow() {
+    if (!st.playing || st.paused) return st.live;
+    const ahead = Math.min(600, performance.now() - st.liveAt);
+    return st.live + ahead * st.rate;
+  }
+
+  function readMods(play) {
+    const m = (play && play.mods) || {};
+    const acr = new Set();
+    if (Array.isArray(m.array)) for (const x of m.array) acr.add(typeof x === "string" ? x : x.acronym);
+    const name = typeof m.name === "string" ? m.name : "";
+    for (let i = 0; i + 1 < name.length; i += 2) acr.add(name.slice(i, i + 2));
+    return {
+      mirror: acr.has("MR"),
+      hr: acr.has("HR"),
+      ez: acr.has("EZ"),
+      v2: acr.has("V2") || acr.has("SV2"),
+      random: acr.has("RD"),
+      coop: acr.has("DS"),
+      // Invert and Hold Off make another chart, which Mania Tracker doesn't rate
+      changesChart: acr.has("IN") || acr.has("HO"),
+      rate: m.rate || (acr.has("DT") || acr.has("NC") ? 1.5 : acr.has("HT") || acr.has("DC") ? 0.75 : 1),
+    };
+  }
+
+  function onV2(d) {
+    st.v2 = d;
+    st.connected = true;
+    const stateNum = d.state ? d.state.number : -1;
+    const isMania = (d.play && d.play.mode && d.play.mode.number === 3) || (d.beatmap && d.beatmap.mode && d.beatmap.mode.number === 3);
+    const wasPlaying = st.playing;
+    const prevState = st.stateNum;
+    st.playing = stateNum === 2 && isMania;
+    if (prevState === 2 && stateNum === 7 && st.hasData) {
+      st.playEndedAt = Date.now();
+      // someone else's replay isn't your score
+      const who = d.resultsScreen && d.resultsScreen.playerName;
+      const me = d.profile && d.profile.name;
+      const mine = !who || !me || who.toLowerCase() === me.toLowerCase();
+      // only a finished song: not failed, and the clock got to the map's last note
+      const failed = st.playFailed || (d.play && d.play.failed) || (d.resultsScreen && d.resultsScreen.failed);
+      const end = st.density ? st.density.to : st.map && st.map.notes.length ? Math.max(...st.map.notes.map((n) => n.end || n.time)) : null;
+      const completed = !failed && end != null && (st.maxLive || 0) >= end - 1000;
+      if (mine && completed && window.MFShell && window.MFShell.onPlayEnd) setTimeout(() => window.MFShell.onPlayEnd(), 1500);
+    }
+    st.paused = !!(d.game && d.game.paused);
+    st.stateNum = stateNum;
+
+    const live = d.beatmap && d.beatmap.time ? d.beatmap.time.live : 0;
+    if (st.playing) {
+      st.maxLive = Math.max(st.maxLive || 0, live);
+      if (d.play && d.play.failed) st.playFailed = true;
+    }
+    if (st.playing && wasPlaying && live < st.live - 1500) newPlay(); // retried before hitting anything
+    st.live = live;
+    st.liveAt = performance.now();
+
+    if (st.playing) {
+      const mods = readMods(d.play);
+      st.rate = mods.rate;
+      const changed = JSON.stringify(mods) !== JSON.stringify(st.mods);
+      st.mods = mods;
+      if (!wasPlaying || changed) newPlay();
+    }
+
+    const cs = d.beatmap && d.beatmap.checksum;
+    if (cs && cs !== st.checksum) {
+      st.checksum = cs;
+      loadMap(cs);
+    }
+    // the mods picked in song select, or the ones being played, for the dan
+    st.danMods = readMods(d.play);
+    requestDan();
+    const wasResults = st.ppState === 7;
+    st.ppState = stateNum;
+    requestPP(stateNum === 7 && !wasResults);
+    const set = d.settings || {};
+    st.skinName = (set.skin && set.skin.name) || "";
+    st.upscroll = !!(set.mania && set.mania.scrollDirection && /up/i.test(set.mania.scrollDirection.name || ""));
+    requestSkinArt();
+    st.dirty = true;
+  }
+
+  // ---- the playbar: the map's density as bars, filling in as the song goes ----
+  // Mania Tracker's density, as Hashi works it out: 96 stretches of the map, a hold counting 0.75
+  // where it starts and 0.18 along it, smoothed, the busiest stretch as 1
+  function density(notes) {
+    const N = 96;
+    if (!notes.length) return null;
+    let from = Infinity, to = -Infinity;
+    for (const n of notes) {
+      from = Math.min(from, n.time);
+      to = Math.max(to, n.end != null ? Math.max(n.end, n.time) : n.time);
+    }
+    if (!(to > from)) return null;
+    const width = (to - from) / N;
+    const bucket = (t) => Math.min(N - 1, Math.max(0, Math.floor((t - from) / width)));
+    const counts = new Array(N).fill(0);
+    for (const n of notes) {
+      const a = bucket(n.time);
+      counts[a] += n.end != null ? 0.75 : 1;
+      if (n.end != null && n.end > n.time) for (let i = a; i <= Math.max(a, bucket(n.end)); i++) counts[i] += 0.18;
+    }
+    const sm = counts.map((c, i) => (i > 0 ? counts[i - 1] : c) * 0.25 + c * 0.5 + (i + 1 < N ? counts[i + 1] : c) * 0.25);
+    const max = Math.max(...sm);
+    if (max <= 0) return null;
+    return { from, to, values: sm.map((v) => Math.pow(v / max, 0.72)) };
+  }
+
+  function buildPlaybar() {
+    const el = document.getElementById("playbar");
+    if (!el) return;
+    const d = st.density;
+    if (!d) {
+      el.innerHTML = "";
+      el.classList.remove("on");
+      return;
+    }
+    const n = d.values.length, W = 1000, H = 100, gap = 2.4, bw = W / n - gap;
+    const bars = d.values.map((v, i) => {
+      const h = Math.max(4, v * H);
+      return `<rect x="${(i * W) / n + gap / 2}" y="${H - h}" width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}"/>`;
+    }).join("");
+    const layer = (cls) => `<svg class="${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${cls === "done" ? `<defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9cbff"/><stop offset="1" stop-color="#8f93e6"/></linearGradient></defs><g fill="url(#pbg)">` : "<g>"}${bars}</g></svg>`;
+    el.innerHTML = `${layer("all")}${layer("done")}<i class="head"></i><span class="left"></span>`;
+    el.classList.add("on");
+    st.pbLast = null;
+  }
+
+  // how far into the map the song is, carried on from tosu's last reading at the play's rate.
+  // it stays where it ended on the results
+  function updatePlaybar() {
+    const el = document.getElementById("playbar");
+    const d = st.density;
+    if (!el || !d) return;
+    document.body.classList.toggle("pb", settings.playbar !== false && el.classList.contains("on"));
+    let p = null, left = "";
+    if (st.playing) {
+      const t = songNow();
+      p = st.pbLast = Math.max(0, Math.min(1, (t - d.from) / (d.to - d.from)));
+      const sec = Math.ceil(Math.max(0, d.to - t) / (st.rate || 1) / 1000);
+      left = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    } else if (st.stateNum === 7 && st.pbLast != null) p = st.pbLast;
+    else st.pbLast = null;
+    el.classList.toggle("going", p != null);
+    el.style.setProperty("--p", p == null ? 1 : p);
+    const lab = el.querySelector(".left");
+    if (lab && lab.textContent !== left) lab.textContent = left;
+  }
+
+  // ---- the skin's long note art, for the release picture ----
+  function requestSkinArt() {
+    if (!window.SkinArt || !st.map || st.map.mode !== 3 || !st.skinName) return;
+    const key = `${st.skinName}|${st.map.keys}`;
+    if (st.skinArtKey === key) return;
+    st.skinArtKey = key;
+    st.skinArt = null;
+    window.SkinArt.get(HOST, st.skinName, st.map.keys).then((cols) => {
+      if (st.skinArtKey !== key) return;
+      st.skinArt = cols;
+      st.dirty = true;
+    });
+  }
+
+  const CLASSIC = { 1: "#ffffff", 2: "#4fa8ff", S: "#ffd84a" };
+  function lnArt(col, r) {
+    const W = 144, H = 200, lnW = 56, yEnd = 66, k = 2.2;
+    const art = st.skinArt && st.skinArt[col];
+    // art keeps its own shape: the column's width, and the height that goes with it
+    const tall = (img, cap) => (img && !img.blank ? Math.min(cap, (lnW * img.h) / img.w) : 0);
+    const hh = art && art.head ? tall(art.head, 70) : 12;
+    const th = art ? tall(art.tail, 60) : 8;
+    const headTop = H - hh;
+    const bodyTop = th ? yEnd - th / 2 : yEnd;
+    const bodyBottom = headTop + hh / 2;
+    const bodyH = Math.max(0, bodyBottom - bodyTop);
+    // the column as osu! draws it: notes on a dark lane, which is what skins are made to sit on
+    let ln = `<rect x="-2" y="0" width="${lnW + 4}" height="${H}" rx="6" fill="#050507" fill-opacity="0.86"/>`;
+    if (art) {
+      const b = art.body && !art.body.blank ? art.body : null;
+      if (b && art.bodyStyle === 0) {
+        ln += `<image href="${b.url}" x="0" y="${bodyTop}" width="${lnW}" height="${bodyH}" preserveAspectRatio="none"/>`;
+      } else if (b) {
+        // NoteBodyStyle 1 and 2: the body at its own size, repeated from the end (1) or the head (2)
+        const tileH = Math.max(1, (lnW * b.h) / b.w);
+        const id = `lnclip${col}`;
+        ln += `<clipPath id="${id}"><rect x="0" y="${bodyTop}" width="${lnW}" height="${bodyH}"/></clipPath><g clip-path="url(#${id})">`;
+        const n = Math.min(40, Math.ceil(bodyH / tileH) + 1);
+        for (let i = 0; i < n; i++) {
+          const y = art.bodyStyle === 2 ? bodyBottom - tileH * (i + 1) : bodyTop + tileH * i;
+          ln += `<image href="${b.url}" x="0" y="${y}" width="${lnW}" height="${tileH}" preserveAspectRatio="none"/>`;
+        }
+        ln += `</g>`;
+      } else ln += `<rect x="${lnW * 0.15}" y="${bodyTop}" width="${lnW * 0.7}" height="${bodyH}" fill="rgba(255,255,255,0.3)"/>`;
+      // stable draws the tail upside down in downscroll, and a missing tail as the head flipped
+      if (art.tail && th) ln += `<image href="${art.tail.url}" x="0" y="${yEnd - th}" width="${lnW}" height="${th}" preserveAspectRatio="none" transform="translate(0 ${2 * yEnd - th}) scale(1 -1)"/>`;
+      if (art.head) ln += `<image href="${art.head.url}" x="0" y="${headTop}" width="${lnW}" height="${hh}" preserveAspectRatio="none"/>`;
+    } else {
+      const c = CLASSIC[window.SkinArt ? window.SkinArt.suffix(st.drawKeys || 4, col) : "1"];
+      ln += `<rect x="${lnW * 0.14}" y="${bodyTop}" width="${lnW * 0.72}" height="${bodyBottom - bodyTop}" rx="3" fill="${c}" fill-opacity="0.32"/>`;
+      ln += `<rect x="2" y="${yEnd - th}" width="${lnW - 4}" height="${th}" rx="4" fill="${c}" fill-opacity="0.75"/>`;
+      ln += `<rect x="2" y="${headTop}" width="${lnW - 4}" height="${hh}" rx="5" fill="${c}"/>`;
+    }
+    const skinUp = !!(st.skinArt && st.skinArt.upsideDown);
+    const up = settings.lnScroll === "up" || (settings.lnScroll !== "down" && (st.upscroll || skinUp));
+    const Y = (y) => (up ? H - y : y);
+    const clamp = (y) => Math.max(4, Math.min(H - 4, y));
+    const rawYou = yEnd - r.mean * k;
+    const yYou = clamp(rawYou);
+    const off = rawYou !== yYou; // further off than the picture shows
+    const sd = r.sd || 0;
+    const b1 = clamp(yEnd - (r.mean + sd) * k), b2 = clamp(yEnd - (r.mean - sd) * k);
+    let lab0 = Y(yEnd), lab1 = Y(yYou);
+    if (Math.abs(lab0 - lab1) < 12) {
+      const dir = lab1 < lab0 ? -1 : 1;
+      lab1 = lab0 + dir * 12;
+    }
+    const sign = r.mean > 0.05 ? "+" : r.mean < -0.05 ? "−" : "";
+    return `<svg class="lnart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+      <g ${up ? `transform="translate(0 ${H}) scale(1 -1)"` : ""}>${ln}
+        <rect x="-3" y="${Math.min(b1, b2)}" width="${lnW + 6}" height="${Math.abs(b2 - b1)}" fill="#6fded0" fill-opacity="0.16"/>
+        <line x1="-3" x2="${lnW + 3}" y1="${yEnd}" y2="${yEnd}" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/>
+        <line x1="-3" x2="${lnW + 3}" y1="${yYou}" y2="${yYou}" stroke="#6fded0" stroke-width="3"/>
+      </g>
+      <text x="${lnW + 8}" y="${lab0 + 4}" class="t0">release</text>
+      <text x="${lnW + 8}" y="${lab1 + 4}" class="t1">${off ? (r.mean > 0 ? (up ? "▼ " : "▲ ") : up ? "▲ " : "▼ ") : ""}you ${sign}${Math.abs(r.mean).toFixed(1)}ms</text>
+    </svg>`;
+  }
+
+  // ---- pp, with rosu-pp ----
+  // about once a second in a play, once on the results, and once for a map picked in song select
+  function requestPP(force) {
+    if (!window.desk || !window.desk.pp || settings.showPP === false) return;
+    if (!st.mapText || !st.map || st.map.mode !== 3 || !st.v2) return;
+    if (st.v2.beatmap && st.v2.beatmap.isConvert) return;
+    const d = st.v2;
+    const mods = (d.play && d.play.mods) || {};
+    const g = gameScore(d);
+    const inPlay = st.playing && g;
+    const counts = (st.playing || st.stateNum === 7) && g ? g.counts : null;
+    let passed = null;
+    if (inPlay) {
+      const t = songNow();
+      passed = 0;
+      for (const n of st.map.notes) if (n.time <= t) passed++;
+    }
+    const ask = {
+      key: st.checksum,
+      mods: mods.number || 0,
+      rate: mods.rate || 1,
+      lazer: /lazer/i.test(d.client || ""),
+      counts,
+      passed,
+    };
+    const sig = JSON.stringify(ask);
+    const now = performance.now();
+    if (!force && sig === st.ppSig) return;
+    if (!force && st.ppBusy) return;
+    if (!force && inPlay && now - (st.ppAt || 0) < 1000) return;
+    st.ppSig = sig;
+    st.ppAt = now;
+    st.ppBusy = true;
+    const cs = st.checksum;
+    window.desk.pp({ ...ask, text: st.mapText }).then((r) => {
+      st.ppBusy = false;
+      if (cs !== st.checksum || !r || r.error) return;
+      st.pp = { ...r, counted: !!counts, rate: ask.rate };
+      st.dirty = true;
+    });
+  }
+
+  function ppHTML() {
+    if (settings.showPP === false || !st.pp) return "";
+    const p = st.pp;
+    const n = (v) => Math.round(v).toLocaleString();
+    const parts = [];
+    if (p.counted && p.pp != null) parts.push(`<span class="ppnow">${n(p.pp)}<small>pp</small></span>`);
+    const rest = [];
+    if (p.counted && p.fc != null) rest.push(`FC <span class="v">${n(p.fc)}</span>`);
+    if (p.ss != null) rest.push(`SS <span class="v">${n(p.ss)}</span>`);
+    if (p.stars != null) rest.push(`★ <span class="v">${p.stars.toFixed(2)}</span>`);
+    return `<div class="pp">${parts.join("")}<span class="pprest">${rest.join(" · ")}</span></div>`;
+  }
+
+  // ---- dan (Mania Tracker's calculator, as Hashi uses it) ----
+  function requestDan() {
+    if (!window.desk || !window.desk.dan || !settings.showDan) return;
+    if (!st.mapText || !st.map || st.map.mode !== 3 || (st.v2 && st.v2.beatmap && st.v2.beatmap.isConvert)) return;
+    const m = st.danMods || {};
+    if (m.changesChart) {
+      st.dan = { key: "none", none: true };
+      return;
+    }
+    const rate = Math.round((m.rate || 1) * 100) / 100;
+    const od = m.hr ? "HR" : m.ez ? "EZ" : null;
+    const key = `${st.checksum}|${rate}|${od || ""}`;
+    if (st.dan && st.dan.key === key) return;
+    st.dan = { key, loading: true };
+    window.desk.dan({ key, text: st.mapText, rate, od }).then((r) => {
+      if (!st.dan || st.dan.key !== key || (r && r.stale)) return;
+      st.dan = { key, data: r && !r.error ? r : null, error: r && r.error };
+      st.dirty = true;
+    });
+  }
+
+  async function loadMap(cs) {
+    if (window.MFShell) window.MFShell.onMap(cs, HOST);
+    st.mapText = null;
+    st.dan = null;
+    st.map = null;
+    st.mapError = null;
+    try {
+      const res = await fetch(`http://${HOST}/files/beatmap/file?cs=${encodeURIComponent(cs)}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      if (cs !== st.checksum) return;
+      st.map = E.parseOsu(text);
+      st.mapText = text;
+      st.pp = null;
+      st.ppSig = null;
+      st.density = density(st.map.notes);
+      buildPlaybar();
+      requestSkinArt();
+      st.dan = null;
+      requestDan();
+      if (st.playing) newPlay();
+    } catch (e) {
+      if (cs === st.checksum) st.mapError = "Couldn't read this map from tosu.";
+    }
+    st.dirty = true;
+  }
+
+  function newPlay() {
+    st.maxLive = 0;
+    st.playFailed = false;
+    if (st.matcher) st.lastBias = st.matcher.bias;
+    st.matcher = null;
+    st.hasData = false;
+    if (!st.map || st.map.mode !== 3 || st.mods.random || st.mods.coop) return;
+    if (st.v2 && st.v2.beatmap && st.v2.beatmap.isConvert) return;
+    st.matcher = new E.Matcher(st.map, st.mods, st.lastBias);
+    st.dirty = true;
+  }
+
+  function onPrecise(d) {
+    const list = Array.isArray(d.hitErrors) ? d.hitErrors : [];
+    if (!st.playing || !st.matcher) {
+      st.processed = list.length;
+      return;
+    }
+    if (list.length < st.processed) {
+      // the list started over, so this is a new attempt
+      if (st.hasData) newPlay();
+      st.processed = 0;
+    }
+    if (list.length === st.processed) return;
+    const now = songNow();
+    for (let i = st.processed; i < list.length; i++) st.matcher.addHit(+list[i], now);
+    st.processed = list.length;
+    st.hasData = true;
+    st.dirty = true;
+  }
+
+  // ---- settings come from the app ----
+  function applySettings(v) {
+    if (!v || typeof v !== "object") return;
+    for (const k of Object.keys(settings)) if (k in v) settings[k] = v[k];
+    settings.fillFrom = Math.max(0, Math.min(99, +settings.fillFrom || 0));
+    applyLook();
+    st.dirty = true;
+  }
+
+  function applyLook() {
+    document.body.classList.toggle("grad", settings.gradients !== false);
+    document.documentElement.style.setProperty("--scale", Math.max(40, Math.min(300, +settings.scale || 100)) / 100);
+  }
+
+  // ---- fingers ----
+  const NAMES = ["Pinky", "Ring", "Middle", "Index", "Thumb"];
+  function handNames(n) {
+    return n <= 4 ? NAMES.slice(4 - n, 4) : NAMES.slice(0, 5);
+  }
+
+  // groups of columns: [{ hand: 'L'|'R'|'T', label, cols: [c] }] in column order
+  function layout(keys) {
+    const half = Math.floor(keys / 2);
+    const rows = [];
+    const left = handNames(half);
+    const right = handNames(half).reverse();
+    for (let c = 0; c < keys; c++) {
+      if (c < half) rows.push({ col: c, hand: "L", finger: left[c] });
+      else if (keys % 2 && c === half) rows.push({ col: c, hand: settings.middle === "left" ? "L" : settings.middle === "right" ? "R" : "T", finger: "Thumb" });
+      else rows.push({ col: c, hand: "R", finger: right[c - (keys - half)] });
+    }
+    return rows;
+  }
+
+  // ---- render ----
+  const SHORT = { Pinky: "pk", Ring: "rg", Middle: "md", Index: "ix", Thumb: "th" };
+
+  function ratioText(s) {
+    if (s.ratio == null) return "";
+    return (s.ratio === Infinity ? "∞" : s.ratio >= 100 ? s.ratio.toFixed(0) : s.ratio.toFixed(1)) + ":1";
+  }
+
+  function gridHTML(s, names) {
+    if (!settings.judgements) return "";
+    const cells = s.counts.map((c, i) => {
+      const v =
+        settings.breakdown === "count" ? c : s.total ? ((c / s.total) * 100).toFixed(c && c / s.total < 0.1 ? 1 : 0) + "%" : "–";
+      return `<span class="j${i}${c ? "" : " zero"}"><em>${names[i]}</em>${v}</span>`;
+    });
+    const r = ratioText(s);
+    return `<div class="grid">${cells.join("")}</div>${r ? `<div class="ratio">${r}</div>` : ""}`;
+  }
+
+  function splitHTML(s, names, withRatio) {
+    if (!settings.judgements) return "";
+    const parts = s.counts.map((c, i) => {
+      const v =
+        settings.breakdown === "count" ? c : s.total ? ((c / s.total) * 100).toFixed(c && c / s.total < 0.1 ? 1 : 0) + "%" : "–";
+      return `<span class="j${i}${c ? "" : " zero"}"><em>${names[i]}</em>${v}</span>`;
+    });
+    if (withRatio && s.ratio != null) {
+      const r = s.ratio === Infinity ? "∞" : s.ratio >= 100 ? s.ratio.toFixed(0) : s.ratio.toFixed(1);
+      parts.push(`<span class="ratio">${r}:1</span>`);
+    }
+    return `<div class="split">${parts.join("")}</div>`;
+  }
+
+  function offHTML(s) {
+    if (!settings.offsets || s.mean == null) return "";
+    const m = s.mean;
+    return `<span class="off">${m > 0 ? "+" : m < 0 ? "−" : ""}${Math.abs(m).toFixed(1)}ms${s.ur != null ? ` · UR ${s.ur.toFixed(0)}` : ""}</span>`;
+  }
+
+  // normal notes only: how many of each judgement came early and late
+  function earlyLateHTML(s, names, hand) {
+    if (!settings.earlyLate || !s.el) return "";
+    const e = s.el.reduce((a, x) => a + x[0], 0), l = s.el.reduce((a, x) => a + x[1], 0);
+    if (!e && !l) return "";
+    const pct = (x) => Math.round((x / (e + l)) * 100);
+    const head = `<div class="el-head"><span class="e">EARLY ${e} <span class="pc">${pct(e)}%</span></span><span class="l">LATE ${l} <span class="pc">${pct(l)}%</span></span></div>`;
+    if (hand) return `<div class="el hand-el">${head}</div>`;
+    const cells = s.el
+      .map((x, j) => (x[0] || x[1] ? `<span class="j${j}"><em>${names[j]}</em><span class="n e">${x[0]}</span><span class="sl">/</span><span class="n l">${x[1]}</span></span>` : ""))
+      .join("");
+    return `<div class="el">${head}<div class="el-grid">${cells}</div></div>`;
+  }
+
+  function colHTML(r, s, names) {
+    const fill = s.acc == null ? 0 : Math.max(0, Math.min(1, (s.acc - settings.fillFrom) / (100 - settings.fillFrom)));
+    const dot = s.acc != null && fill <= 0.02 && s.acc >= settings.fillFrom ? 1 : 0;
+    const val = s.acc == null ? "–" : s.acc >= 99.95 ? "100" : s.acc.toFixed(1);
+    const name = settings.names === "columns" ? `c${r.col + 1}` : SHORT[r.finger] || "";
+    return `<div class="col${s.acc == null ? " none" : ""}">
+      <b>${val}</b><i style="--fill:${fill};--dot:${dot}"></i><small>${name}</small>${offHTML(s)}${gridHTML(s, names)}${earlyLateHTML(s, names)}${releaseCol(s, st.relInfo)}
+    </div>`;
+  }
+
+  function handHTML(side, label, s, names) {
+    const val = s && s.acc != null ? `${fmtAcc(s.acc)}%` : "–";
+    return `<div class="hand ${side}"><span class="label">${label}</span><b>${val}</b>${s ? splitHTML(s, names, true) : ""}${s ? earlyLateHTML(s, names, true) : ""}${releaseHand(s, st.relInfo)}</div>`;
+  }
+
+  const SKILL_TAGS = { bracket: "Bracket", chordstream: "Chordstream", delay: "Delay", chordjack: "Chordjack", speedjack: "Speedjack" };
+  const SKILLS = {
+    jack: ["Jack", "#ec6a9c"], tech: ["Tech", "#83cf6b"], speed: ["Speed", "#5ab2f2"], stamina: ["Stamina", "#ad6b5d"], stream: ["Stream", "#8f6bd8"],
+    lngeneral: ["General", "#f07474"], lntech: ["Tech", "#83cf6b"], lninverse: ["Inverse", "#c59a5c"], lnrelease: ["Release", "#46c7b8"],
+    lnhybrid: ["All-round", "#f07474"], lntechnical: ["Technical", "#83cf6b"], lnwalls: ["Walls", "#c59a5c"], lnspeed: ["Speed", "#5ab2f2"],
+  };
+  const SEVEN_K_LN = ["lngeneral", "lntech", "lninverse", "lnrelease"];
+
+  // named as Hashi names them
+  function danName(d) {
+    const name = /^\d/.test(d.label) ? `${d.label} dan` : d.label;
+    return d.ln ? `LN ${name}` : name;
+  }
+  function skillHTML(tiles) {
+    const known = (tiles || []).filter((t) => SKILLS[t.id]);
+    if (!known.length) return "";
+    const ln = known.every((t) => t.id.startsWith("ln"));
+    if (SEVEN_K_LN.every((id) => known.some((t) => t.id === id))) return `<span class="skill" style="color:${SKILLS.lnhybrid[1]}">LN All-round</span>`;
+    const name = known
+      .map((t) => {
+        const tag = SKILL_TAGS[t.tags && t.tags[0]];
+        return tag ? `${SKILLS[t.id][0]} (${tag})` : SKILLS[t.id][0];
+      })
+      .join("/");
+    return `<span class="skill" style="color:${SKILLS[known[0].id][1]}">${ln ? "LN " : ""}${esc(name)}</span>`;
+  }
+
+  // Mania Tracker's badge art for a dan, tier drawn in ("7+" -> 7-mid-high.svg), as its dan-images.ts picks it
+  const DAN_EXT = { alpha: "webp", beta: "webp", gamma: "webp", delta: "webp", epsilon: "webp", zeta: "webp", eta: "webp", theta: "webp", iota: "webp", kappa: "webp" };
+  const DAN_7K = new Set(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "gamma", "azimuth", "zenith", "stellium"]);
+  const DAN_6K = new Set(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "terra", "celestial", "mystery", "nihility", "finish"]);
+  const DAN_TIER = { "--": "low", "-": "mid-low", "+": "mid-high", "++": "high" };
+  function danImage(d, keys) {
+    const tierMark = (d.label.match(/[+-]+$/) || [""])[0];
+    const bare = d.label.replace(/[+-]+$/, "").trim().toLowerCase();
+    const k = Math.round(keys);
+    let src = null;
+    if (k === 7) src = DAN_7K.has(bare) ? `images/dans/7k/${d.ln ? "ln-" : ""}${bare}.svg` : null;
+    else if (k === 6) src = DAN_6K.has(bare) ? `images/dans/6k/${d.ln ? "ln-" : ""}${bare}.svg` : null;
+    else if (k === 4) {
+      if (d.ln && /^(1[0-7]|[1-9])$/.test(bare)) src = `images/dans/ln/${bare}.svg`;
+      else if (!d.ln) src = /^([1-9]|10)$/.test(bare) ? `images/dans/reform/${bare}.svg` : DAN_EXT[bare] ? `images/dans/reform/${bare}.webp` : null;
+    }
+    if (src && DAN_TIER[tierMark]) src = src.replace(/\.(svg|webp)$/, `-${DAN_TIER[tierMark]}.$1`);
+    return src;
+  }
+
+  function danHTML(keys) {
+    if (!settings.showDan || !st.dan) return "";
+    if (st.dan.none) return `<div class="danmeta">No dan with Invert or Hold Off</div>`;
+    if (st.dan.loading) return `<div class="danrow"><span class="dan wait">…</span></div>`;
+    const d = st.dan.data;
+    if (!d || !d.dan) return d && d.supported === false ? `<div class="danmeta">No dan for ${keys}K</div>` : "";
+    const badge = (x, cls) => {
+      const src = settings.danBadges !== false ? danImage(x, d.keys || keys) : null;
+      return src ? `<img class="danimg ${cls}" src="${src}" alt="" onerror="this.remove()">` : "";
+    };
+    const other = d.other ? `<span class="dan other${d.other.ln ? " ln" : ""}">${badge(d.other, "small")}${esc(danName(d.other))}</span>` : "";
+    const k = Math.round(d.keys || keys);
+    const msdName = `${d.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`;
+    const meta = [skillHTML(d.tiles), d.msd != null ? `<span>${msdName} <span class="v">${d.msd.toFixed(2)}</span></span>` : "", d.rate !== 1 ? `<span>${d.rate}x</span>` : ""].filter(Boolean);
+    return `<div class="danrow"><span class="dan${d.dan.ln ? " ln" : ""}">${badge(d.dan, "big")}${esc(danName(d.dan))}</span>${other}${d.hybrid ? `<small class="hy">Hybrid</small>` : ""}</div>
+      <div class="danmeta">${meta.join(`<i>·</i>`)}</div>`;
+  }
+
+  // LN releases: how far off they are on average, and which way
+  function sideText(m) {
+    if (Math.abs(m) < 0.05) return "on time";
+    return `${Math.abs(m).toFixed(1)}ms ${m < 0 ? "early" : "late"}`;
+  }
+  function releaseHand(s, info) {
+    if (!settings.showReleases || !info || !info.holds) return "";
+    if (!info.reported) return "";
+    const r = s && s.release;
+    if (!r) return `<div class="rel"><em>LN RELEASE</em> –</div>`;
+    return `<div class="rel"><em>LN RELEASE</em> <span class="v">${r.abs.toFixed(1)}ms</span> off on avg · <span class="v">${sideText(r.mean)}</span> <span class="n">(${r.n})</span></div>`;
+  }
+  function releaseCol(s, info) {
+    if (!settings.showReleases || !info || !info.holds || !info.reported) return "";
+    const r = s.release;
+    if (!r) return `<div class="rel"><em>REL</em> –</div>`;
+    return `<div class="rel"><em>REL</em> <span class="v">${r.abs.toFixed(1)}ms</span> off · <span class="v">${sideText(r.mean)}</span></div>${
+      settings.releaseArt ? lnArt(s.col, r) : ""
+    }`;
+  }
+
+  // the play's accuracy as osu! itself has it (tosu reads it from the game), so it always matches
+  function gameScore(d) {
+    if (!d) return null;
+    // Don't carry the previous result over while the player is choosing another song.
+    if (st.stateNum !== 2 && st.stateNum !== 7) return null;
+    const src = st.stateNum === 7 && d.resultsScreen ? d.resultsScreen : d.play;
+    if (!src || !src.hits) return null;
+    const h = src.hits;
+    const counts = [h.geki || 0, h["300"] || 0, h.katu || 0, h["100"] || 0, h["50"] || 0, h["0"] || 0];
+    const total = counts.reduce((a, b) => a + b, 0);
+    if (!total || typeof src.accuracy !== "number") return null;
+    return { acc: src.accuracy, counts, ratio: counts[1] ? counts[0] / counts[1] : null };
+  }
+
+  function overallHTML(d, names) {
+    if (settings.overall === false) return "";
+    const g = gameScore(d);
+    if (!g) return "";
+    const cells = g.counts.map((c, i) => `<span class="j${i}${c ? "" : " zero"}"><em>${names[i]}</em>${c}</span>`).join("");
+    const r = g.ratio == null ? "" : `<span class="ratio">${g.ratio >= 100 ? g.ratio.toFixed(0) : g.ratio.toFixed(1)}:1</span>`;
+    return `<div class="overall"><span class="label">OVERALL</span><b>${fmtAcc(g.acc)}%</b><div class="split">${cells}${r}</div></div>`;
+  }
+
+  function songLine(d) {
+    const bm = (d && d.beatmap) || {};
+    if (!settings.title || !bm.title) return "";
+    return `<div class="song">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}</div>`;
+  }
+
+  let tosuState = { code: "checking" };
+  function tosuMessage() {
+    const c = tosuState.code;
+    if (c === "no-path")
+      return message("tosu isn't set up", "Mania Fingers reads osu! through tosu.", [
+        ["download", "Download tosu"],
+        ["pick", "I have tosu, find tosu.exe"],
+      ]);
+    if (c === "downloading") return message("Downloading tosu…", `${Math.round((tosuState.progress || 0) * 100)}%`);
+    if (c === "starting") return message("Starting tosu…", "");
+    if (c === "stopped" || c === "error")
+      return message(c === "error" ? (tosuState.label || "tosu had a problem").replace(/^tosu: /, "tosu: ") : "tosu isn't running", "", [["start", "Start tosu"], ["pick", "Find tosu.exe"]]);
+    if (c === "running") return message("Connecting to tosu…", "Open osu! if it isn't open yet.");
+    return message("Looking for tosu…", "");
+  }
+
+  function message(title, text, buttons) {
+    if (buttons) {
+      return `<div class="msg"><div class="msg-t">${title}</div>${text ? `<div class="msg-s">${text}</div>` : ""}<div class="msg-b">${buttons
+        .map(([act, label]) => `<button data-act="${act}">${label}</button>`)
+        .join("")}</div></div>`;
+    }
+    return `<div class="msg"><div class="msg-t">${title}</div>${text ? `<div class="msg-s">${text}</div>` : ""}</div>`;
+  }
+
+  const fmtAcc = (a) => (a == null ? "–" : a >= 99.995 ? "100.00" : a.toFixed(2));
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  }
+
+  function render(snap, keys, v2Data) {
+    const names = LABELS[settings.labels] || LABELS.etterna;
+    st.drawKeys = keys;
+    const rows = layout(keys);
+    const group = (h) => rows.filter((r) => r.hand === h).map((r) => snap[r.col]);
+    const left = group("L");
+    const right = group("R");
+    const L = left.length ? E.combine(left, st.mods.v2) : null;
+    const R = right.length ? E.combine(right, st.mods.v2) : null;
+    if (!st.relInfo) st.relInfo = st.matcher ? st.matcher.releaseInfo() : null;
+    st.lastDrawn = { snap, keys, d: v2Data, rows, L, R };
+    const cols = rows.map((r) => colHTML(r, snap[r.col], names)).join("");
+    const ri = st.relInfo;
+    const relNote =
+      settings.showReleases && ri && ri.holds && !ri.reported && st.matcher && st.matcher.hitCount > 40
+        ? `<div class="relnote">osu! isn't reporting LN release timing here, so releases can't be shown.</div>`
+        : "";
+    app.innerHTML = `<div class="hands">
+        ${handHTML("left", "LEFT HAND", L, names)}
+        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${ppHTML()}${danHTML(keys)}</div>
+        ${handHTML("right", "RIGHT HAND", R, names)}
+      </div>
+      <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`;
+  }
+
+  function frame() {
+    requestAnimationFrame(frame);
+    if (demo) return;
+    updatePlaybar();
+    const now = performance.now();
+    if (st.playing && st.matcher && !st.paused) {
+      if (!frame.lastTick || now - frame.lastTick > 50) {
+        frame.lastTick = now;
+        st.matcher.tick(songNow());
+        st.dirty = true;
+      }
+    }
+    if (!st.dirty || now - (frame.lastDraw || 0) < 90) return;
+    st.dirty = false;
+    frame.lastDraw = now;
+    draw();
+  }
+
+  function draw() {
+    const d = st.v2;
+    const isMania = d && ((d.play && d.play.mode && d.play.mode.number === 3) || (d.beatmap && d.beatmap.mode && d.beatmap.mode.number === 3));
+    const keys = st.map && st.map.mode === 3 ? st.map.keys : null;
+    if (!d || !st.connected) return (app.innerHTML = tosuMessage());
+    if (!isMania && !st.hasData) return (app.innerHTML = message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
+    if (st.v2.beatmap && st.v2.beatmap.isConvert) return (app.innerHTML = message("Converted map", "Only maps made for osu!mania are supported."));
+    if (st.mapError) return (app.innerHTML = message(st.mapError, ""));
+    if (!st.map) return (app.innerHTML = message("Loading map…", ""));
+    if (st.mods.random) return (app.innerHTML = message("Random mod is on", "Columns are shuffled, so fingers can't be followed."));
+    if (st.mods.coop) return (app.innerHTML = message("Co-op mod is on", "Dual stages aren't supported."));
+    if (!st.matcher) {
+      st.relInfo = null;
+      const empty = Array.from({ length: keys }, (_, c) => E.summarize([0, 0, 0, 0, 0, 0], null, false, c));
+      return render(empty, keys, d);
+    }
+    st.relInfo = st.matcher.releaseInfo();
+    render(st.matcher.snapshot(), keys, d);
+  }
+
+  // ---- demo (?demo or ?demo=7) for previewing without osu! ----
+  const demo = params.has("demo");
+  function runDemo() {
+    const keys = Math.max(1, Math.min(10, +params.get("demo") || 4));
+    const r = mulberry(7 + keys);
+    const snap = Array.from({ length: keys }, (_, c) => {
+      const skill = 0.6 + r() * 0.3;
+      const total = 900 + Math.floor(r() * 400);
+      const p = [skill, (1 - skill) * 0.72, (1 - skill) * 0.17, (1 - skill) * 0.06, (1 - skill) * 0.02, (1 - skill) * 0.03];
+      const counts = p.map((x) => Math.round(x * total));
+      const mean = (r() - 0.5) * 14;
+      const sd = 12 + r() * 10;
+      const n = total;
+      const rm = (r() - 0.6) * 24, rn = 120 + Math.floor(r() * 60), rsd = 18 + r() * 8;
+      const s = { n, sum: mean * n, sumSq: (sd * sd + mean * mean) * n, rel: { n: rn, sum: rm * rn, sumSq: (rsd * rsd + rm * rm) * rn, abs: (Math.abs(rm) + rsd * 0.7) * rn } };
+      s.el = counts.map((x, j) => (j === 5 ? [Math.round(x * 0.3), 0] : [Math.round(x * (0.45 + r() * 0.12)), 0])).map((p, j) => [p[0], counts[j] - p[0] - (j === 5 ? counts[j] - p[0] : 0)]);
+      const out = E.summarize(counts, s, false, c);
+      out._s = s;
+      return out;
+    });
+    st.hasData = true;
+    st.playing = true;
+    st.relInfo = { holds: true, reported: true };
+    st.dan = { key: "demo", data: { keys, rate: 1.2, dan: { label: keys === 7 ? "6" : "delta", ln: false }, other: { label: "5", ln: true }, hybrid: true, msd: 27.58, msdLn: false, tiles: [{ id: "stream", tags: ["chordstream"] }] } };
+    st.density = { from: 0, to: 1, values: Array.from({ length: 96 }, (_, i) => Math.max(0.08, Math.pow(Math.abs(Math.sin(i / 7) * 0.6 + Math.sin(i / 2.3) * 0.25 + (i > 60 && i < 72 ? 0.5 : 0)), 0.8))) };
+    buildPlaybar();
+    const pb = document.getElementById("playbar");
+    if (pb) {
+      pb.classList.add("going");
+      pb.style.setProperty("--p", 0.62);
+      pb.querySelector(".left").textContent = "1:24";
+      document.body.classList.add("pb");
+    }
+    const fake = { beatmap: { artist: "Camellia", title: "Demo Chart", version: `${keys}K Insane`, mode: { number: 3 } }, play: { accuracy: 96.49, mode: { number: 3 }, hits: { geki: 3436, 300: 803, katu: 195, 100: 68, 50: 22, 0: 34 } } };
+    render(snap, keys, fake);
+    if (window.MFShell) window.MFShell.onMap("demo", HOST);
+  }
+  function mulberry(a) {
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // the score as plain text, for the clipboard next to its picture
+  function summaryText() {
+    const x = st.lastDrawn;
+    if (!x) return "";
+    const names = LABELS[settings.labels] || LABELS.etterna;
+    const bm = (x.d && x.d.beatmap) || {};
+    const m = st.danMods || {};
+    const mods = [m.rate && m.rate !== 1 ? `${m.rate}x` : "", m.hr ? "HR" : "", m.ez ? "EZ" : "", m.mirror ? "MR" : ""].filter(Boolean).join(" ");
+    const lines = [];
+    lines.push(`${bm.artist ? bm.artist + " - " : ""}${bm.title || "osu!mania"}${bm.version ? ` [${bm.version}]` : ""}${mods ? ` +${mods}` : ""}`);
+    const g = gameScore(x.d);
+    if (g) lines.push(`Overall ${fmtAcc(g.acc)}% · ${g.counts.map((c, i) => `${names[i]} ${c}`).join(" / ")}${g.ratio != null ? ` · ${g.ratio.toFixed(1)}:1` : ""}`);
+    if (st.pp) lines.push([st.pp.counted && st.pp.pp != null ? `${Math.round(st.pp.pp)}pp` : "", st.pp.counted && st.pp.fc != null ? `FC ${Math.round(st.pp.fc)}pp` : "", st.pp.ss != null ? `SS ${Math.round(st.pp.ss)}pp` : "", st.pp.stars != null ? `${st.pp.stars.toFixed(2)}★` : ""].filter(Boolean).join(" · ") + " (rosu-pp)");
+    const dd = st.dan && st.dan.data;
+    if (dd && dd.dan) lines.push(`Dan: ${danName(dd.dan)}${dd.other ? ` / ${danName(dd.other)} (hybrid)` : ""}${dd.msd != null ? ` · ${dd.msdLn ? "LN " : ""}${x.keys >= 6 && x.keys <= 8 ? "Prism" : "MSD"} ${dd.msd.toFixed(2)}` : ""}`);
+    const counts = (z) => z.counts.map((c, i) => `${names[i]} ${c}`).join(" / ");
+    const rel = (z) => (z.release ? ` · release ${z.release.abs.toFixed(1)}ms off, ${sideText(z.release.mean)}` : "");
+    const el = (z) => {
+      if (!z.el) return "";
+      const e = z.el.reduce((a, x) => a + x[0], 0), l = z.el.reduce((a, x) => a + x[1], 0);
+      return e || l ? ` · early ${e} / late ${l}` : "";
+    };
+    const ratio = (z) => (ratioText(z) ? ` · ${ratioText(z)}` : "");
+    if (x.L) lines.push(`Left hand ${fmtAcc(x.L.acc)}% · ${counts(x.L)}${ratio(x.L)}${el(x.L)}${rel(x.L)}`);
+    if (x.R) lines.push(`Right hand ${fmtAcc(x.R.acc)}% · ${counts(x.R)}${ratio(x.R)}${el(x.R)}${rel(x.R)}`);
+    for (const r of x.rows) {
+      const z = x.snap[r.col];
+      const who = `${r.hand === "T" ? "" : r.hand + " "}${r.finger} (col ${r.col + 1})`;
+      lines.push(`  ${who}: ${z.acc == null ? "–" : z.acc.toFixed(2) + "%"} · ${counts(z)}${ratio(z)}${el(z)}${rel(z)}`);
+    }
+    lines.push("Mania Fingers");
+    return lines.join("\n");
+  }
+
+  // who played it: the results screen's name, the play's, or the signed-in osu! account
+  function playerName(d) {
+    if (!d) return "";
+    return (d.resultsScreen && st.stateNum === 7 && d.resultsScreen.playerName) || (d.play && d.play.playerName) || (d.profile && d.profile.name) || "";
+  }
+
+  // the message that goes with the banner on Discord: the song, who played it, and when it was set
+  // ---- the Discord message, from the player's own template ----
+  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nSet {datetime} ({ago})";
+  const md = (t) => String(t == null ? "" : t).replace(/[*_~`|<>\\@]/g, "\\$&");
+
+  // what each {name} stands for. strings already safe for Discord's markdown
+  function discordFields(x) {
+    const bm = (x.d && x.d.beatmap) || {};
+    const m = st.danMods || {};
+    const modList = [m.mirror ? "MR" : "", m.hr ? "HR" : "", m.ez ? "EZ" : "", m.rate && m.rate !== 1 ? `${m.rate}x` : ""].filter(Boolean).join(" ");
+    const g = gameScore(x.d);
+    const dd = st.dan && st.dan.data;
+    const at = Math.floor((st.playEndedAt || Date.now()) / 1000);
+    const pp = st.pp && st.pp.counted ? st.pp : null;
+    const names = LABELS[settings.labels] || LABELS.etterna;
+    const src = x.d ? (st.stateNum === 7 && x.d.resultsScreen ? x.d.resultsScreen : x.d.play) : null;
+    const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
+    const k = Math.round((dd && dd.keys) || x.keys || 0);
+    const f = {
+      title: md(bm.title || ""),
+      artist: md(bm.artist || ""),
+      diff: md(bm.version || ""),
+      mapper: md(bm.mapper || ""),
+      keys: k ? `${k}K` : "",
+      mods: modList ? `+${modList}` : "",
+      rate: m.rate && m.rate !== 1 ? `${m.rate}x` : "",
+      player: md(playerName(x.d)),
+      acc: g ? `${fmtAcc(g.acc)}%` : "",
+      grade: rank ? rank.replace(/^XH$/, "SS").replace(/^X$/, "SS").replace(/^SH$/, "S") : "",
+      pp: pp && pp.pp != null ? `${Math.round(pp.pp)}pp` : "",
+      fc: pp && pp.fc != null ? `${Math.round(pp.fc)}pp` : "",
+      ss: st.pp && st.pp.ss != null ? `${Math.round(st.pp.ss)}pp` : "",
+      stars: st.pp && st.pp.stars != null ? `${st.pp.stars.toFixed(2)}★` : "",
+      dan: dd && dd.dan ? md(danName(dd.dan)) : "",
+      msd: dd && dd.msd != null ? dd.msd.toFixed(2) : "",
+      ratio: g && g.ratio != null ? `${g.ratio.toFixed(1)}:1` : "",
+      left: x.L && x.L.acc != null ? `${fmtAcc(x.L.acc)}%` : "",
+      right: x.R && x.R.acc != null ? `${fmtAcc(x.R.acc)}%` : "",
+      ping: pingText(),
+      datetime: `<t:${at}:F>`,
+      date: `<t:${at}:D>`,
+      time: `<t:${at}:t>`,
+      ago: `<t:${at}:R>`,
+    };
+    ["marv", "perf", "great", "good", "bad", "miss"].forEach((n, i) => (f[n] = g ? String(g.counts[i]) : ""));
+    f.judgements = g ? g.counts.map((c, i) => `${names[i]} ${c}`).join(" / ") : "";
+    return f;
+  }
+
+  // the people (and roles) to ping, from Settings: "123456789012345678", "<@123…>", "&roleid"
+  function pingText() {
+    return String(settings.discordPing || "")
+      .split(/[\s,]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map((t) => {
+        const role = /^<?@?&(\d{5,25})>?$/.exec(t);
+        if (role) return `<@&${role[1]}>`;
+        const user = /^<?@?!?(\d{5,25})>?$/.exec(t);
+        return user ? `<@${user[1]}>` : "";
+      })
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  // fills in a template. a line whose fields all came out empty is left out, and separators
+  // left hanging by an empty field (" ·  · ", "[]", "()") are tidied away
+  function fillTemplate(template, f) {
+    const out = [];
+    for (const line of String(template || "").split("\n")) {
+      let used = 0, filled = 0;
+      let t = line.replace(/\{(\w+)\}/g, (all, key) => {
+        if (!(key in f)) return all;
+        used++;
+        if (f[key]) filled++;
+        return f[key];
+      });
+      if (used && !filled) continue;
+      t = t
+        .replace(/\[\s*\]|\(\s*\)/g, "")
+        .replace(/(\s*·\s*){2,}/g, " · ")
+        .replace(/^\s*·\s*|\s*·\s*$/g, "")
+        .replace(/\*\*\s*-\s*/g, "**")
+        .replace(/\s+-\s*\*\*/g, "**")
+        .replace(/[ \t]{2,}/g, " ")
+        .trimEnd();
+      out.push(t);
+    }
+    return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function discordText() {
+    const x = st.lastDrawn;
+    if (!x) return "";
+    return fillTemplate(settings.discordTemplate || DEFAULT_TEMPLATE, discordFields(x));
+  }
+
+  // the preview in Settings: this play if there is one, else a made-up one
+  function discordPreview(template) {
+    let f;
+    if (st.lastDrawn) f = discordFields(st.lastDrawn);
+    else {
+      const at = Math.floor(Date.now() / 1000);
+      f = {
+        title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x",
+        player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
+        left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13",
+        ping: pingText() || "<@123456789012345678>",
+        datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
+      };
+    }
+    return fillTemplate(template || DEFAULT_TEMPLATE, f);
+  }
+
+  // everything the copy banner shows, as plain data
+  function bannerData() {
+    const x = st.lastDrawn;
+    if (!x) return null;
+    const names = LABELS[settings.labels] || LABELS.etterna;
+    const bm = (x.d && x.d.beatmap) || {};
+    const m = st.danMods || {};
+    const mods = [m.mirror ? "MR" : "", m.hr ? "HR" : "", m.ez ? "EZ" : "", m.rate && m.rate !== 1 ? `${m.rate}x` : ""].filter(Boolean).join(" ");
+    const g = gameScore(x.d);
+    const src = x.d ? (st.stateNum === 7 && x.d.resultsScreen ? x.d.resultsScreen : x.d.play) : null;
+    const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
+    const dd = st.dan && st.dan.data;
+    let dan = null, skill = null;
+    if (dd && dd.dan) {
+      const img = (y) => (settings.danBadges !== false ? danImage(y, dd.keys || x.keys) : null);
+      dan = { name: danName(dd.dan), ln: dd.dan.ln, img: img(dd.dan), other: dd.other ? { name: danName(dd.other), ln: dd.other.ln } : null };
+      const known = (dd.tiles || []).filter((t) => SKILLS[t.id]);
+      if (known.length) {
+        const ln = known.every((t) => t.id.startsWith("ln"));
+        const name = known.map((t) => (SKILL_TAGS[t.tags && t.tags[0]] ? `${SKILLS[t.id][0]} (${SKILL_TAGS[t.tags[0]]})` : SKILLS[t.id][0])).join("/");
+        skill = { name: `${ln ? "LN " : ""}${name}`, color: SKILLS[known[0].id][1] };
+      }
+    }
+    const k = Math.round((dd && dd.keys) || x.keys);
+    const hands = [];
+    if (x.L) hands.push({ label: "Left", acc: x.L.acc });
+    if (x.R) hands.push({ label: "Right", acc: x.R.acc });
+    const fingers = x.rows.map((r) => {
+      const z = x.snap[r.col];
+      let early = null, late = null;
+      if (z.el) {
+        const e = z.el.reduce((a, y) => a + y[0], 0), l = z.el.reduce((a, y) => a + y[1], 0);
+        if (e + l) {
+          early = Math.round((e / (e + l)) * 100);
+          late = 100 - early;
+        }
+      }
+      return {
+        label: settings.names === "columns" ? `Col ${r.col + 1}` : `${r.hand === "T" ? "" : r.hand + " "}${r.finger}`,
+        hand: r.hand,
+        acc: z.acc,
+        counts: z.counts,
+        ratio: ratioText(z),
+        early,
+        late,
+        rel: z.release ? { abs: z.release.abs, side: sideText(z.release.mean) } : null,
+      };
+    });
+    const now = new Date();
+    return {
+      names,
+      title: bm.title || "osu!mania",
+      artist: bm.artist || "",
+      mapper: bm.mapper || "",
+      version: bm.version || "",
+      keys: x.keys,
+      mods,
+      rate: m.rate || 1,
+      bg: st.checksum && st.checksum !== "demo" ? `http://${HOST}/files/beatmap/background?cs=${encodeURIComponent(st.checksum)}` : window.__demoBg || null,
+      dan,
+      skill,
+      msd: dd && dd.msd != null ? dd.msd : null,
+      msdName: `${dd && dd.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`,
+      overall: g,
+      grade: g && rank ? rank.replace(/^XH$/, "SS").replace(/^X$/, "SS").replace(/^SH$/, "S") : null,
+      hands,
+      fingers,
+      fillFrom: settings.fillFrom,
+      density: st.density ? st.density.values : null,
+      player: playerName(x.d),
+      pp: st.pp && settings.showPP !== false ? { now: st.pp.counted ? st.pp.pp : null, fc: st.pp.counted ? st.pp.fc : null, ss: st.pp.ss, stars: st.pp.stars } : null,
+      date: now.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }),
+    };
+  }
+
+  // ---- start ----
+  window.MF = {
+    summaryText,
+    bannerData,
+    discordText,
+    discordPreview,
+    defaultTemplate: DEFAULT_TEMPLATE,
+    lastAcc() {
+      const x = st.lastDrawn;
+      const g = x && gameScore(x.d);
+      return g ? g.acc : null;
+    },
+    applySettings(v) {
+      applySettings(v);
+    },
+    setTosuState(t) {
+      tosuState = { ...tosuState, ...t };
+      st.dirty = true;
+    },
+    setDownload(p) {
+      tosuState = { ...tosuState, code: "downloading", progress: p };
+      st.dirty = true;
+    },
+    start(host) {
+      HOST = host || HOST;
+      if (demo) return runDemo();
+      connect("/websocket/v2", onV2, null, () => {
+        st.connected = false;
+        st.dirty = true;
+      });
+      connect("/websocket/v2/precise", onPrecise);
+      draw();
+    },
+    isDemo: demo,
+  };
+  requestAnimationFrame(frame);
+})();

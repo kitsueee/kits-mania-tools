@@ -1,0 +1,375 @@
+// The app around the display: map background, toolbar, settings panel, tosu status.
+(() => {
+  "use strict";
+  const desk = window.desk || fakeDesk();
+  const settingsOnly = new URLSearchParams(location.search).has("settingsOnly");
+  if (settingsOnly) document.body.classList.add("settings-only");
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+  let settings = {};
+  let tosu = { code: "checking", label: "tosu: checking…" };
+
+  // ---------- background ----------
+  const imgs = $$("#bg img");
+  let front = 0;
+  let lastBg = null;
+  function setBackground(url) {
+    if (url === lastBg) return;
+    lastBg = url;
+    if (!url) {
+      imgs.forEach((i) => i.classList.remove("on"));
+      return;
+    }
+    const next = imgs[1 - front];
+    next.onload = () => {
+      if (lastBg !== url) return;
+      next.classList.add("on");
+      imgs[front].classList.remove("on");
+      front = 1 - front;
+    };
+    next.onerror = () => {
+      if (lastBg === url) imgs.forEach((i) => i.classList.remove("on"));
+    };
+    next.src = url;
+  }
+  window.MFShell = {
+    onMap(cs, host) {
+      const demoBg = new URLSearchParams(location.search).get("demoBg");
+      if (cs === "demo") return setBackground(demoBg || null);
+      setBackground(`http://${host}/files/beatmap/background?cs=${encodeURIComponent(cs)}`);
+    },
+  };
+
+  function applyLook() {
+    const root = document.documentElement;
+    const overlay = settings.mode === "overlay" && !settingsOnly;
+    document.body.classList.toggle("overlay", overlay);
+    document.body.classList.toggle("nobg", !settings.bgShow);
+    root.style.setProperty("--bg-dim", (settings.bgDim ?? 65) / 100);
+    root.style.setProperty("--blur", `${settings.bgBlur ?? 10}px`);
+    root.style.setProperty("--frame-alpha", overlay ? (settings.overlayOpacity ?? 85) / 100 : 1);
+  }
+
+  // ---------- settings panel ----------
+  function fillForm() {
+    for (const el of $$("#settings [data-key]")) {
+      const k = el.dataset.key;
+      const v = settings[k];
+      if (el.classList.contains("seg")) {
+        el.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.val === v));
+      } else if (el.type === "checkbox") el.checked = !!v;
+      else if (el.type === "range") {
+        el.value = v;
+        showRange(el);
+      } else if (document.activeElement !== el) el.value = v ?? "";
+    }
+    $("#tosuPath").textContent = settings.tosuPath || "Not set";
+    buildTags();
+    const ta = $("#tpl");
+    if (ta && document.activeElement !== ta) ta.value = settings.discordTemplate || window.MF.defaultTemplate;
+    tplPreview();
+  }
+
+  // the Discord message editor: insert fields where the cursor is, preview as you type
+  const TAGS = [
+    ["title", "Song title"], ["artist", "Artist"], ["diff", "Difficulty"], ["mapper", "Mapper"], ["keys", "Keys"], ["mods", "Mods"], ["rate", "Rate"],
+    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"],
+    ["dan", "Dan"], ["msd", "MSD"], ["judgements", "All judgements"], ["marv", "MARV"], ["perf", "PERF"], ["great", "GREAT"], ["good", "GOOD"],
+    ["bad", "BAD"], ["miss", "MISS"], ["ratio", "MARV:PERF"], ["left", "Left hand"], ["right", "Right hand"],
+    ["ping", "Ping the people set below"], ["datetime", "Date and time"], ["date", "Date"], ["time", "Time"], ["ago", "Time ago"],
+  ];
+  function buildTags() {
+    const box = $("#tplTags");
+    if (!box || box.childElementCount) return;
+    box.innerHTML = TAGS.map(([k, label]) => `<button data-tag="${k}" title="${label}">{${k}}</button>`).join("");
+  }
+  function tplPreview() {
+    const ta = $("#tpl");
+    if (!ta) return;
+    // Discord turns <t:…> into a date in the reader's time zone; show that here too
+    const shown = (window.MF.discordPreview(ta.value) || "(empty message)").replace(/<@&(\d+)>/g, "@role").replace(/<@!?(\d+)>/g, (all, id) => (id === "123456789012345678" ? "@someone" : `@user ${id.slice(-4)}`)).replace(/<t:(\d+):([FDtR])>/g, (all, sec, style) => {
+      const d = new Date(+sec * 1000);
+      if (style === "R") return "just now";
+      if (style === "t") return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      if (style === "D") return d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+      return d.toLocaleString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+    });
+    $("#tplPreview").textContent = shown;
+  }
+  let tplTimer = 0;
+  function tplSave() {
+    clearTimeout(tplTimer);
+    tplTimer = setTimeout(() => {
+      const v = $("#tpl").value;
+      set({ discordTemplate: v.trim() ? v : "" });
+    }, 400);
+  }
+
+  function showRange(el) {
+    const out = el.parentElement.querySelector("output");
+    if (out) out.textContent = `${el.value}%`;
+    if (el.dataset.key === "bgBlur") out.textContent = `${el.value}px`;
+  }
+
+  function set(patch) {
+    Object.assign(settings, patch);
+    desk.setSettings(patch);
+    window.MF.applySettings(settings);
+    applyLook();
+  }
+
+  $("#settings").addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.id === "tpl") {
+      tplPreview();
+      return tplSave();
+    }
+    const k = el.dataset && el.dataset.key;
+    if (!k) return;
+    if (el.type === "checkbox") set({ [k]: el.checked });
+    else if (el.type === "range") {
+      showRange(el);
+      set({ [k]: +el.value });
+    } else if (el.tagName === "SELECT") set({ [k]: el.value });
+  });
+  $("#settings").addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.dataset && el.dataset.key === "discordWebhook") return set({ discordWebhook: el.value.trim() });
+    if (el.dataset && el.dataset.key === "discordPing") {
+      set({ discordPing: el.value.trim() });
+      return tplPreview();
+    }
+    if (el.dataset && el.dataset.key === "discordMinAcc") return set({ discordMinAcc: Math.max(0, Math.min(100, +el.value || 0)) });
+    if (el.dataset && el.dataset.key === "tosuHost") {
+      const v = el.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      if (v && v !== settings.tosuHost) {
+        set({ tosuHost: v });
+        setTimeout(() => location.reload(), 200);
+      }
+    }
+  });
+  $$("#settings .seg button").forEach((b) =>
+    b.addEventListener("click", () => {
+      const k = b.parentElement.dataset.key;
+      set({ [k]: b.dataset.val });
+    })
+  );
+
+  function openSettings() {
+    fillForm();
+    $("#settings").hidden = false;
+    document.body.classList.add("settings-open");
+  }
+  function closeSettings() {
+    if (settingsOnly) return desk.windowCmd("closeSettingsWindow");
+    $("#settings").hidden = true;
+    document.body.classList.remove("settings-open");
+  }
+
+  // ---------- buttons ----------
+  async function act(name) {
+    if (name === "pick") {
+      const p = await desk.pickTosu();
+      if (p) {
+        settings.tosuPath = p;
+        fillForm();
+      }
+    } else if (name === "download") {
+      window.MF.setDownload(0);
+      const r = await desk.downloadTosu();
+      if (!r.ok) {
+        window.MF.setTosuState({ code: "error", label: `Couldn't download tosu (${r.error}). Get it from tosu.app and use Find tosu.exe.` });
+        setTosuDot();
+      }
+    } else if (name === "start") desk.startTosu();
+    else if (name === "tplReset") {
+      $("#tpl").value = window.MF.defaultTemplate;
+      set({ discordTemplate: "" });
+      tplPreview();
+    } else if (name === "discordTest") settingsOnly ? desk.windowCmd("postDiscordMain") : postDiscord(false);
+    else if (name === "discordHelp") desk.openExternal("https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks");
+  }
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.tag) {
+      const ta = $("#tpl");
+      const ins = `{${b.dataset.tag}}`;
+      const at = ta.selectionStart ?? ta.value.length, end = ta.selectionEnd ?? at;
+      ta.value = ta.value.slice(0, at) + ins + ta.value.slice(end);
+      ta.focus();
+      ta.selectionStart = ta.selectionEnd = at + ins.length;
+      tplPreview();
+      return tplSave();
+    }
+    if (b.dataset.act) return act(b.dataset.act);
+    const cmd = b.dataset.cmd;
+    if (!cmd) return;
+    if (cmd === "settings") return $("#settings").hidden ? openSettings() : closeSettings();
+    if (cmd === "closeSettings") return closeSettings();
+    if (cmd === "copy") return copyScore();
+    if (cmd === "discord") return postDiscord(false);
+    desk.windowCmd(cmd);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeSettings();
+  });
+
+  let copying = false;
+  async function copyScore() {
+    if (copying || !desk.copyScore) return;
+    const bannerData = window.MF.bannerData();
+    if (!bannerData) return toast("Play a map first");
+    copying = true;
+    const wasOpen = !$("#settings").hidden;
+    if (wasOpen) closeSettings();
+    document.body.classList.add("capturing");
+    // let the toolbar go before the picture is taken
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) => setTimeout(r, 60));
+    let what = "failed";
+    try {
+      const banner = settings.discordImage === false ? false : bannerData;
+      what = await desk.copyScore(window.MF.discordText(), banner);
+    } catch {}
+    document.body.classList.remove("capturing");
+    if (wasOpen) openSettings();
+    toast(
+      what === "both" || what === true
+        ? "Score copied: paste it as a picture or as text"
+        : what === "image"
+          ? "Score copied as a picture"
+          : what === "text"
+            ? "Score copied as text (the picture couldn't be copied)"
+            : "Couldn't copy the score"
+    );
+    copying = false;
+  }
+
+  let posting = false;
+  async function postDiscord(auto) {
+    if (posting || !desk.postDiscord) return;
+    if (!settings.discordWebhook) {
+      if (!auto) toast("Add a Discord webhook link in Settings first");
+      return;
+    }
+    if (auto) {
+      const acc = window.MF.lastAcc();
+      if (acc == null || acc < (+settings.discordMinAcc || 0)) return;
+    }
+    const banner = window.MF.bannerData();
+    if (!banner) {
+      if (!auto) toast("Play a map first");
+      return;
+    }
+    posting = true;
+    if (!auto) toast("Sending to Discord…");
+    const r = await desk.postDiscord(banner, window.MF.discordText());
+    posting = false;
+    toast(r.ok ? "Score sent to Discord" : r.error === "no-webhook" ? "Add a Discord webhook link in Settings first" : r.error);
+  }
+  window.MFShell.onPlayEnd = () => {
+    if (settings.discordAuto) postDiscord(true);
+  };
+
+  let toastTimer = 0;
+  function toast(text) {
+    const t = $("#toast");
+    t.textContent = text;
+    t.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
+  }
+
+  // ---------- moving and resizing the overlay ----------
+  let drag = null;
+  document.addEventListener("pointerdown", (e) => {
+    if (!document.body.classList.contains("overlay") || e.button !== 0 || !desk.moveWindow) return;
+    const resize = e.target.closest("#resize");
+    if (!resize && e.target.closest("button, #settings, input, select, a, label")) return;
+    drag = { x: e.screenX, y: e.screenY, mode: resize ? "resize" : "move", id: e.pointerId };
+    try {
+      e.target.setPointerCapture(e.pointerId);
+    } catch {}
+    document.body.classList.add("dragging");
+    desk.moveWindow("start", 0, 0, drag.mode);
+    e.preventDefault();
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    desk.moveWindow("move", e.screenX - drag.x, e.screenY - drag.y, drag.mode);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    document.body.classList.remove("dragging");
+    desk.moveWindow("end", 0, 0);
+  };
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
+
+  // the toolbar shows while the mouse is on the window, and for a few seconds after the overlay
+  // opens so it's easy to find
+  let barTimer = 0;
+  function showBar(ms) {
+    document.body.classList.add("bar-on");
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => document.body.classList.remove("bar-on"), ms);
+  }
+  document.addEventListener("pointermove", () => showBar(2500));
+
+  function setTosuDot() {
+    $("#tosuLabel").textContent = tosu.label.replace(/^tosu: /, "").replace(/^./, (c) => c.toUpperCase());
+    $("#tosuDot").className = tosu.code;
+  }
+
+  // ---------- start ----------
+  (async () => {
+    settings = await desk.getSettings();
+    tosu = await desk.getTosuState();
+    if (desk.getVersion) desk.getVersion().then((v) => ($("#ver").textContent = `v${v}`));
+    applyLook();
+    if (settings.mode === "overlay" && !settingsOnly) showBar(5000);
+    window.MF.applySettings(settings);
+    window.MF.setTosuState(tosu);
+    setTosuDot();
+    fillForm();
+    if (settingsOnly) openSettings();
+    else window.MF.start(settings.tosuHost);
+    desk.on("settings", (s) => {
+      settings = s;
+      applyLook();
+      window.MF.applySettings(settings);
+      if (!$("#settings").hidden) fillForm();
+    });
+    desk.on("tosuState", (t) => {
+      tosu = t;
+      window.MF.setTosuState(t);
+      setTosuDot();
+    });
+    desk.on("tosuDownload", (p) => window.MF.setDownload(p));
+    desk.on("openSettings", openSettings);
+    desk.on("copyScore", copyScore);
+    desk.on("postDiscord", () => postDiscord(false));
+    desk.on("clickThrough", (on) => {
+      document.body.classList.toggle("locked", on);
+      settings.clickThrough = on;
+      if (!$("#settings").hidden) fillForm();
+    });
+  })();
+
+  // lets the page run in a plain browser for previews
+  function fakeDesk() {
+    const q = new URLSearchParams(location.search);
+    const s = {
+      tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
+      mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
+    };
+    return {
+      getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),
+      pickTosu: async () => null, copyScore: async () => "both", downloadTosu: async () => ({ ok: false, error: "preview" }), startTosu() {}, openExternal() {}, windowCmd() {}, on() {},
+    };
+  }
+})();
