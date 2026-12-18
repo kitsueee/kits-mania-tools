@@ -5,3 +5,11 @@
 2. App: `cd app && npm install && npm start` to run it, or
    `npx @electron/packager . "Kits Mania Tools" --platform=win32 --arch=x64 --icon=assets/icon.ico --ignore=^/bin --extra-resource=bin/dancalc.exe --asar`
    to build it, then copy THIRD_PARTY_NOTICES.txt next to the exe.
+
+## Releases
+
+Pushing a tag like `v1.6.7` (matching `version` in `app/package.json`) runs `.github/workflows/release.yml`,
+which builds the helper and the app on Windows and publishes the release with
+`Kits-Mania-Tools-Windows-<version>.zip` and `Kits-Mania-Tools-source-<version>.zip`.
+Put the release notes in `release-notes/v<version>.md` before tagging, or GitHub writes them from the commits.
+The workflow can also be run by hand from the Actions tab for an existing tag.

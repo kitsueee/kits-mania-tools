@@ -1,0 +1,91 @@
+# Builds the Windows app and publishes a GitHub release whenever a version tag (v1.2.3) is pushed.
+# Release notes come from release-notes/<tag>.md if that file exists, otherwise GitHub writes them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build, e.g. v1.6.6"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Check version matches tag
+        shell: pwsh
+        run: |
+          $version = (Get-Content app/package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:TAG) { throw "Tag $env:TAG doesn't match app/package.json version $version" }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dancalc
+
+      - name: Build dan/pp helper
+        working-directory: dancalc
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Build app
+        working-directory: app
+        shell: pwsh
+        run: |
+          npm ci
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Copy-Item ../dancalc/target/release/dancalc.exe bin/dancalc.exe
+          npx @electron/packager . "Kits Mania Tools" --platform=win32 --arch=x64 --out=../out --overwrite `
+            --icon=assets/icon.ico --app-version=$env:VERSION --asar `
+            --win32metadata.CompanyName=kitsueee --win32metadata.ProductName="Kits Mania Tools" --win32metadata.FileDescription="Kits Mania Tools" `
+            --ignore="^/bin" --ignore="^/node_modules" --extra-resource=bin/dancalc.exe
+          if ($LASTEXITCODE -ne 0) { throw "packager failed" }
+          Copy-Item THIRD_PARTY_NOTICES.txt "../out/Kits Mania Tools-win32-x64/"
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          $dir = "out/Kits Mania Tools-win32-x64"
+          if (!(Test-Path "$dir/Kits Mania Tools.exe")) { throw "app exe missing" }
+          if (!(Test-Path "$dir/resources/dancalc.exe")) { throw "dancalc.exe missing" }
+          # files at the top of the zip, no folder around them (the in-app updater expects either)
+          Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Mania-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
+          git archive --format=zip --prefix="kits-mania-tools-$env:VERSION/" -o "Kits-Mania-Tools-source-$env:VERSION.zip" HEAD
+
+      - name: Publish release
+        shell: pwsh
+        run: |
+          $files = @("Kits-Mania-Tools-Windows-$env:VERSION.zip", "Kits-Mania-Tools-source-$env:VERSION.zip")
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+          } else {
+            $notes = "release-notes/$env:TAG.md"
+            if (Test-Path $notes) {
+              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --notes-file $notes --verify-tag
+            } else {
+              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --generate-notes --verify-tag
+            }
+          }
+          if ($LASTEXITCODE -ne 0) { throw "release failed" }
