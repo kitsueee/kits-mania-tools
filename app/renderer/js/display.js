@@ -725,11 +725,25 @@
     return `<div class="overall"><span class="label">OVERALL</span><b>${fmtAcc(g.acc)}%</b><div class="split">${cells}${r}</div></div>`;
   }
 
+  // the map's ranked status from tosu (osu!'s numbers: 4 ranked, 5 approved, 6 qualified, 7 loved)
+  function mapStatus(d) {
+    const x = d && d.beatmap && d.beatmap.status;
+    if (!x) return "";
+    const name = String((typeof x === "object" ? x.name : x) || "").toLowerCase();
+    const num = typeof x === "object" ? x.number : typeof x === "number" ? x : null;
+    if (name.includes("loved") || num === 7) return "loved";
+    if (name.includes("qualified") || num === 6) return "qualified";
+    if (name.includes("approved") || num === 5) return "approved";
+    if (name.includes("ranked") || num === 4) return "ranked";
+    return name;
+  }
+
   function songLine(d) {
     const bm = (d && d.beatmap) || {};
     const mods = settings.showMods !== false && st.danMods && st.danMods.list && st.danMods.list.length ? `<span class="mods">+${esc(st.danMods.list.join(" "))}</span>` : "";
-    if (!settings.title || !bm.title) return mods ? `<div class="song">${mods}</div>` : "";
-    return `<div class="song">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${mods}</div>`;
+    const loved = mapStatus(d) === "loved" ? `<span class="loved">♥ Loved</span>` : "";
+    if (!settings.title || !bm.title) return mods || loved ? `<div class="song">${loved}${mods}</div>` : "";
+    return `<div class="song">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${loved}${mods}</div>`;
   }
 
   let tosuState = { code: "checking" };
@@ -956,7 +970,7 @@
 
   // the message that goes with the banner on Discord: the song, who played it, and when it was set
   // ---- the Discord message, from the player's own template ----
-  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nPaused: {pauses}\nSet {datetime} ({ago})";
+  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods} {loved}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nPaused: {pauses}\nSet {datetime} ({ago})";
   // earlier versions' default; people who never changed it get the new one
   const OLD_DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns} · LN ratio: {lnratio}\nSet {datetime} ({ago})";
   const userTemplate = () => (settings.discordTemplate && settings.discordTemplate.trim() !== OLD_DEFAULT_TEMPLATE ? settings.discordTemplate : DEFAULT_TEMPLATE);
@@ -998,6 +1012,8 @@
       title: md(bm.title || ""),
       artist: md(bm.artist || ""),
       diff: md(bm.version || ""),
+      status: mapStatus(x.d),
+      loved: mapStatus(x.d) === "loved" ? "♥ Loved" : "",
       mapper: md(bm.mapper || ""),
       keys: k ? `${k}K` : "",
       mods: modList ? `+${modList}` : "",
@@ -1081,6 +1097,8 @@
     let tpl = userTemplate();
     // a message written before pauses existed has no {pauses}: add the line anyway
     if (settings.showPauses !== false && !/\{pauses\}/.test(tpl)) tpl += "\nPaused: {pauses}";
+    // loved maps are marked even in a message written before {loved} existed
+    if (f.loved && !/\{(loved|status)\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {loved}");
     return fillTemplate(tpl, f);
   }
 
@@ -1094,7 +1112,7 @@
         title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };
@@ -1157,6 +1175,7 @@
       artist: bm.artist || "",
       mapper: bm.mapper || "",
       version: bm.version || "",
+      loved: mapStatus(x.d) === "loved",
       keys: x.keys,
       mods,
       rate: m.rate || 1,
