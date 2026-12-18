@@ -1,7 +1,7 @@
 {
   "name": "kits-mania-tools",
   "productName": "Kits Mania Tools",
-  "version": "1.7.6",
+  "version": "1.7.7",
   "description": "Per-finger accuracy and judgements for osu!mania, read live from tosu.",
   "main": "main.js",
   "license": "MIT",

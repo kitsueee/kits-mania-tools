@@ -463,3 +463,4 @@ body.grad .pp .ppnow { background-image: linear-gradient(180deg, #ffffff, #c9cbf
 .pauses.live { color: #ffb36b; }
 .song .mods { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(143, 147, 230, 0.3); color: var(--text); font-weight: 800; }
 .song .loved { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(255, 105, 180, 0.28); color: #ffc4de; font-weight: 800; }
+.mid .song.is-loved { color: #ff8fc8; }

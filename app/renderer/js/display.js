@@ -25,6 +25,7 @@
     showPP: true,
     showPauses: true,
     showMods: true,
+    lazerAcc: false,
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -713,7 +714,9 @@
     const counts = [h.geki || 0, h["300"] || 0, h.katu || 0, h["100"] || 0, h["50"] || 0, h["0"] || 0];
     const total = counts.reduce((a, b) => a + b, 0);
     if (!total || typeof src.accuracy !== "number") return null;
-    return { acc: src.accuracy, counts, ratio: counts[1] ? counts[0] / counts[1] : null };
+    // lazer's mania accuracy weighs a MAX at 305 against 300 (ScoreV2's way); stable's at 300
+    const acc = settings.lazerAcc ? ((305 * counts[0] + 300 * counts[1] + 200 * counts[2] + 100 * counts[3] + 50 * counts[4]) / (305 * total)) * 100 : src.accuracy;
+    return { acc, counts, ratio: counts[1] ? counts[0] / counts[1] : null, lazer: !!settings.lazerAcc };
   }
 
   function overallHTML(d, names) {
@@ -722,7 +725,7 @@
     if (!g) return "";
     const cells = g.counts.map((c, i) => `<span class="j${i}${c ? "" : " zero"}"><em>${names[i]}</em>${c}</span>`).join("");
     const r = g.ratio == null ? "" : `<span class="ratio">${g.ratio >= 100 ? g.ratio.toFixed(0) : g.ratio.toFixed(1)}:1</span>`;
-    return `<div class="overall"><span class="label">OVERALL</span><b>${fmtAcc(g.acc)}%</b><div class="split">${cells}${r}</div></div>`;
+    return `<div class="overall"><span class="label">OVERALL${g.lazer ? " · LAZER" : ""}</span><b>${fmtAcc(g.acc)}%</b><div class="split">${cells}${r}</div></div>`;
   }
 
   // the map's ranked status from tosu (osu!'s numbers: 4 ranked, 5 approved, 6 qualified, 7 loved)
@@ -743,7 +746,7 @@
     const mods = settings.showMods !== false && st.danMods && st.danMods.list && st.danMods.list.length ? `<span class="mods">+${esc(st.danMods.list.join(" "))}</span>` : "";
     const loved = mapStatus(d) === "loved" ? `<span class="loved">♥ Loved</span>` : "";
     if (!settings.title || !bm.title) return mods || loved ? `<div class="song">${loved}${mods}</div>` : "";
-    return `<div class="song">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${loved}${mods}</div>`;
+    return `<div class="song${loved ? " is-loved" : ""}">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${loved}${mods}</div>`;
   }
 
   let tosuState = { code: "checking" };
@@ -802,7 +805,7 @@
     }
     return snap.map((z, j) => {
       if (counts[j].every((v, i) => v === z.counts[i])) return z;
-      const r = E.summarize(counts[j], z._s, st.mods.v2, z.col);
+      const r = E.summarize(counts[j], z._s, st.mods.v2 || settings.lazerAcc, z.col);
       r._s = z._s ? { ...z._s, counts: counts[j] } : null;
       return r;
     });
@@ -810,14 +813,16 @@
 
   function render(snap, keys, v2Data) {
     snap = reconcileMisses(snap, v2Data);
+    // lazer accuracy for the fingers and hands too
+    if (settings.lazerAcc && !st.mods.v2) snap = snap.map((z) => { const r = E.summarize(z.counts, z._s, true, z.col); r._s = z._s; return r; });
     const names = LABELS[settings.labels] || LABELS.etterna;
     st.drawKeys = keys;
     const rows = layout(keys);
     const group = (h) => rows.filter((r) => r.hand === h).map((r) => snap[r.col]);
     const left = group("L");
     const right = group("R");
-    const L = left.length ? E.combine(left, st.mods.v2) : null;
-    const R = right.length ? E.combine(right, st.mods.v2) : null;
+    const L = left.length ? E.combine(left, st.mods.v2 || settings.lazerAcc) : null;
+    const R = right.length ? E.combine(right, st.mods.v2 || settings.lazerAcc) : null;
     if (!st.relInfo) st.relInfo = st.matcher ? st.matcher.releaseInfo() : null;
     st.lastDrawn = { snap, keys, d: v2Data, rows, L, R };
     const cols = rows.map((r) => colHTML(r, snap[r.col], names)).join("");

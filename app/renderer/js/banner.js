@@ -38,7 +38,7 @@
     }
     const o = d.overall;
     const score = o
-      ? `<div class="score"><div class="label">OVERALL</div><div class="accrow">${d.grade ? `<span class="grade">${esc(d.grade)}</span>` : ""}<span class="acc">${fmt(o.acc)}%</span></div>
+      ? `<div class="score"><div class="label">OVERALL${o.lazer ? " · LAZER" : ""}</div><div class="accrow">${d.grade ? `<span class="grade">${esc(d.grade)}</span>` : ""}<span class="acc">${fmt(o.acc)}%</span></div>
          ${d.pp ? `<div class="ppline">${d.pp.now != null ? `<b>${Math.round(d.pp.now).toLocaleString()}pp</b>` : ""}${[d.pp.fc != null ? `FC ${Math.round(d.pp.fc).toLocaleString()}` : "", d.pp.ss != null ? `SS ${Math.round(d.pp.ss).toLocaleString()}` : "", d.pp.stars != null ? `${d.pp.stars.toFixed(2)}★` : ""].filter(Boolean).map((x) => `<span>${x}</span>`).join("")}</div>` : ""}
          <div class="judges">${judges(o.counts, names)}${o.ratio != null ? `<span style="color:var(--dim)">${o.ratio.toFixed(1)}:1</span>` : ""}</div>
          <div class="hands">${d.hands.map((h) => `<span>${h.label} <b>${fmt(h.acc)}%</b></span>`).join("")}</div>${d.pauses ? `<div class="pauses">${d.pauses.count ? `Paused <b>${d.pauses.count}</b>× · <b>${esc(d.pauses.text.split(" · ")[1])}</b>` : "No pauses"}</div>` : ""}</div>`
@@ -65,7 +65,7 @@
     const density = d.density ? `<div class="density">${d.density.map((v) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%"></i>`).join("")}</div>` : "";
     root.innerHTML = `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
       <div class="inner${d.fingers.length >= 6 ? " many" : ""}">
-        <div class="top"><div class="map"><div class="title">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div>${dan}</div>${score}</div>
+        <div class="top"><div class="map"><div class="title${d.loved ? " is-loved" : ""}">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div>${dan}</div>${score}</div>
         <div class="fingers">${fingers}</div>
         ${lnRow}
         ${density}

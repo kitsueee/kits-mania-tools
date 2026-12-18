@@ -99,3 +99,4 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .score .pauses { margin-top: 5px; font-size: 13px; font-weight: 700; color: #ffb36b; }
 .score .pauses b { color: var(--text); }
 .chip.loved { background: rgba(255, 105, 180, 0.3); color: #ffd3e7; }
+.title.is-loved { color: #ff8fc8; }
