@@ -38,6 +38,7 @@ const DEFAULTS = {
   tosuPath: "",
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
+  replayVolume: 80,
   startTosu: true,
   closeTosuOnQuit: true,
   // window
@@ -709,6 +710,22 @@ ipcMain.handle("readBeatmapAsset", async (_e, beatmapFile, relativeName) => {
   const full = path.resolve(base, String(relativeName || ""));
   if (!full.startsWith(base + path.sep)) throw new Error("Beatmap asset is outside the beatmap folder.");
   return new Uint8Array(await fs.promises.readFile(full));
+});
+ipcMain.handle("readTosuSkinAsset", async (_e, name) => {
+  const parts = String(name || "").replace(/\\/g, "/").split("/").filter(Boolean);
+  if (!parts.length || parts.some(part => part === "." || part === "..")) throw new Error("Invalid skin asset path.");
+  const url = `http://${settings.tosuHost}/files/skin/${parts.map(encodeURIComponent).join("/")}`;
+  return new Promise((resolve, reject) => {
+    const req = http.get(url, { timeout: 5000 }, res => {
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`tosu could not find ${parts.at(-1)} (${res.statusCode}).`)); }
+      const chunks = []; let size = 0;
+      res.on("data", chunk => { size += chunk.length; if (size > 24 * 1024 * 1024) { req.destroy(new Error("Skin asset is larger than 24 MB.")); return; } chunks.push(chunk); });
+      res.on("end", () => resolve(new Uint8Array(Buffer.concat(chunks))));
+      res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("Timed out loading the skin from tosu.")));
+    req.on("error", reject);
+  });
 });
 ipcMain.handle("readReplayFile", async (_e, file) => {
   const dir = path.resolve(String(settings.replayFolder || ""));

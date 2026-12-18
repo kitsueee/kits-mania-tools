@@ -347,7 +347,7 @@
   (async () => {
     settings = await desk.getSettings();
     tosu = await desk.getTosuState();
-    if (desk.getVersion) desk.getVersion().then((v) => ($("#ver").textContent = `v${v}`));
+    if (desk.getVersion) desk.getVersion().then((v) => { $("#ver").textContent = "v" + v; $("#verSettings").textContent = "v" + v; });
     applyLook();
     if (settings.mode === "overlay" && !settingsOnly) showBar(5000);
     window.MF.applySettings(settings);

@@ -14,6 +14,7 @@ It runs independently; it does not require Hashi. On Windows, it can download an
 - Score banners and Discord webhook posting, including optional automatic posting
 - Overlay and regular window modes
 - Replay playback and video export using `.osr` replays, matching `.osu` beatmaps, and the active osu! skin
+- Replay audio volume control with a saved preference
 
 ## Download
 
