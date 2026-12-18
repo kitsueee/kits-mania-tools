@@ -277,6 +277,12 @@
     for(let i=lo;i<st.hitsounds.length&&st.hitsounds[i].time<=to;i++){const h=st.hitsounds[i];for(const b of h.sounds){const src=st.audio.createBufferSource(),gain=st.audio.createGain();src.buffer=b;gain.gain.value=g*h.volume*.8;src.connect(gain);gain.connect(st.audio.destination);src.start();}}
   }
 
+  // the replay's mods, from osu!'s mod bits, as osu! writes them
+  function modText(bits){
+    const names=[[1,"NF"],[2,"EZ"],[8,"HD"],[1024,"FL"],[1048576,"FI"],[256,"HT"],[16,"HR"],[512,"NC"],[64,"DT"],[16384,"PF"],[32,"SD"],[2097152,"RD"],[1073741824,"MR"],[33554432,"CO"],[536870912,"V2"]];
+    const out=[];for(const [b,n] of names){if(!(bits&b))continue;if(n==="DT"&&(bits&512))continue;if(n==="SD"&&(bits&16384))continue;out.push(n);}
+    return out.length?"+"+out.join(" "):"NM";
+  }
   function roundRect(x,y,w,h,r,fill){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}}
   function drawTexture(img,x,y,w,h){if(img&&img.complete&&img.naturalWidth>0)ctx.drawImage(img,x,y,w,h);}
   function skinColor(value,fallback){const nums=String(value||"").split(",").map(Number);if(nums.length<3||nums.slice(0,3).some(x=>!Number.isFinite(x)))return fallback;const alpha=Number.isFinite(nums[3])?clamp(nums[3]/255,0,1):1;return `rgba(${clamp(nums[0],0,255)},${clamp(nums[1],0,255)},${clamp(nums[2],0,255)},${alpha})`;}
@@ -382,7 +388,7 @@
           const imgs=digits.map(d=>skin.comboDigits[d]),h=dispH(imgs[0])*S*pop,ws=imgs.map(im=>dispW(im)*S*pop),ov=skin.comboOverlap*S*pop;
           const total=ws.reduce((a,b)=>a+b,0)-ov*(ws.length-1);let x=left+fieldW/2-total/2;
           imgs.forEach((im,j)=>{drawTexture(im,x,cy-h/2,ws[j],h);x+=ws[j]-ov;});
-        }else{ctx.save();ctx.font=`800 ${Math.round(42*S*1.6*pop)}px Segoe UI, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=skinColor(ini.ColourCombo,"rgba(255,255,255,.92)");ctx.shadowColor="rgba(0,0,0,.6)";ctx.shadowBlur=6;ctx.fillText(String(combo),left+fieldW/2,cy);ctx.restore();}
+        }else{ctx.save();ctx.font=`800 ${Math.round(30*S*1.6*pop)}px Segoe UI, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=skinColor(ini.ColourCombo,"rgba(255,255,255,.92)");ctx.shadowColor="rgba(0,0,0,.6)";ctx.shadowBlur=6;ctx.fillText(String(combo),left+fieldW/2,cy);ctx.restore();}
       }
     }
     for(let i=hitLo;i<st.hitEvents.length&&st.hitEvents[i].time<=st.t;i++){const ev=st.hitEvents[i],age=st.t-ev.time;
@@ -391,7 +397,7 @@
     ctx.save();
     ctx.restore();
     // replay HUD
-    if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${st.replay.rate===1?"NM":st.replay.rate+"x"}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
+    if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
     // timeline strip
     ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,H-7,W*clamp(st.t/st.end,0,1),7);
   }

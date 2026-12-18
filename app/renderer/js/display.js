@@ -24,6 +24,7 @@
     overall: true,
     showPP: true,
     showPauses: true,
+    showMods: true,
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -106,7 +107,14 @@
     if (Array.isArray(m.array)) for (const x of m.array) acr.add(typeof x === "string" ? x : x.acronym);
     const name = typeof m.name === "string" ? m.name : "";
     for (let i = 0; i + 1 < name.length; i += 2) acr.add(name.slice(i, i + 2));
+    // what to show: osu!'s mod acronyms in its order (NC already implies DT, PF implies SD), plus a custom rate
+    const order = ["EZ", "NF", "HD", "FI", "FL", "HT", "DC", "HR", "DT", "NC", "SD", "PF", "RD", "MR", "IN", "HO", "CO", "DS", "AU", "AT", "CN", "RX", "AP", "SO", "TP", "V2", "SV2", "SC"];
+    const shown = [...acr].filter((x) => x && x !== "NM" && x !== "NoMod").filter((x) => !(x === "DT" && acr.has("NC")) && !(x === "SD" && acr.has("PF")));
+    shown.sort((a, b) => (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)));
+    const r = m.rate || 1, stdRate = acr.has("DT") || acr.has("NC") ? 1.5 : acr.has("HT") || acr.has("DC") ? 0.75 : 1;
+    if (Math.abs(r - stdRate) > 0.001) shown.push(`${+r.toFixed(2)}x`);
     return {
+      list: shown,
       mirror: acr.has("MR"),
       hr: acr.has("HR"),
       ez: acr.has("EZ"),
@@ -718,8 +726,9 @@
 
   function songLine(d) {
     const bm = (d && d.beatmap) || {};
-    if (!settings.title || !bm.title) return "";
-    return `<div class="song">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}</div>`;
+    const mods = settings.showMods !== false && st.danMods && st.danMods.list && st.danMods.list.length ? `<span class="mods">+${esc(st.danMods.list.join(" "))}</span>` : "";
+    if (!settings.title || !bm.title) return mods ? `<div class="song">${mods}</div>` : "";
+    return `<div class="song">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${mods}</div>`;
   }
 
   let tosuState = { code: "checking" };
@@ -826,7 +835,13 @@
     if (!st.dirty || now - (frame.lastDraw || 0) < 90) return;
     st.dirty = false;
     frame.lastDraw = now;
-    draw();
+    try {
+      draw();
+    } catch (e) {
+      // never just go blank: say what broke, so it can be reported
+      console.error(e);
+      app.innerHTML = message("Something went wrong drawing this play", `${(e && e.message) || e} (${st.map ? st.map.keys + "K" : "no map"})`);
+    }
   }
 
   function draw() {
@@ -903,7 +918,7 @@
     const names = LABELS[settings.labels] || LABELS.etterna;
     const bm = (x.d && x.d.beatmap) || {};
     const m = st.danMods || {};
-    const mods = [m.rate && m.rate !== 1 ? `${m.rate}x` : "", m.hr ? "HR" : "", m.ez ? "EZ" : "", m.mirror ? "MR" : ""].filter(Boolean).join(" ");
+    const mods = (m.list || []).join(" ");
     const lines = [];
     lines.push(`${bm.artist ? bm.artist + " - " : ""}${bm.title || "osu!mania"}${bm.version ? ` [${bm.version}]` : ""}${mods ? ` +${mods}` : ""}`);
     const g = gameScore(x.d);
@@ -967,7 +982,7 @@
   function discordFields(x) {
     const bm = (x.d && x.d.beatmap) || {};
     const m = st.danMods || {};
-    const modList = [m.mirror ? "MR" : "", m.hr ? "HR" : "", m.ez ? "EZ" : "", m.rate && m.rate !== 1 ? `${m.rate}x` : ""].filter(Boolean).join(" ");
+    const modList = (m.list || []).join(" ");
     const g = gameScore(x.d);
     const dd = st.dan && st.dan.data;
     const at = Math.floor((st.playEndedAt || Date.now()) / 1000);
@@ -1089,7 +1104,7 @@
     const names = LABELS[settings.labels] || LABELS.etterna;
     const bm = (x.d && x.d.beatmap) || {};
     const m = st.danMods || {};
-    const mods = [m.mirror ? "MR" : "", m.hr ? "HR" : "", m.ez ? "EZ" : "", m.rate && m.rate !== 1 ? `${m.rate}x` : ""].filter(Boolean).join(" ");
+    const mods = (m.list || []).join(" ");
     const g = gameScore(x.d);
     const src = x.d ? (st.stateNum === 7 && x.d.resultsScreen ? x.d.resultsScreen : x.d.play) : null;
     const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
