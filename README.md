@@ -4,6 +4,24 @@ Kits Mania Tools is a desktop overlay and replay renderer for osu!mania. The liv
 
 It runs independently; it does not require Hashi. On Windows, it can download and start tosu automatically the first time it runs when **Start tosu when Kits Mania Tools opens** is enabled.
 
+## Screenshots
+
+**Live overlay:** per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, and the map's density along the bottom.
+
+![Live overlay](docs/screenshots/overlay.png)
+
+**Score image:** what **Copy score** puts on the clipboard and what's posted to Discord.
+
+![Score image](docs/screenshots/score-image.png)
+
+**Replay renderer:** plays an exported `.osr` with your skin, hitsounds and combo, and exports a video.
+
+![Replay renderer](docs/screenshots/replay-renderer.png)
+
+**Settings**
+
+<img src="docs/screenshots/settings.png" alt="Settings" width="600">
+
 ## Features
 
 - Per-finger and per-hand accuracy and judgement counts
@@ -15,6 +33,9 @@ It runs independently; it does not require Hashi. On Windows, it can download an
 - Overlay and regular window modes
 - Replay playback and video export using `.osr` replays, matching `.osu` beatmaps, and the active osu! skin
 - Replay audio volume control with a saved preference
+- Pause counter (how many pauses and how long), shown live, on the score image and in Discord
+- Replay combo numbers and hitsounds, and fast background video export
+- One-click updates from GitHub Releases
 
 ## Download
 
