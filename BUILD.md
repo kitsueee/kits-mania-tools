@@ -8,7 +8,7 @@
 
 ## Releases
 
-Pushing a tag like `v1.6.7` (matching `version` in `app/package.json`) runs `.github/workflows/release.yml`,
+Bumping `version` in `app/package.json` on main (or pushing a matching tag like `v1.6.7`) runs `.github/workflows/release.yml`,
 which builds the helper and the app on Windows and publishes the release with
 `Kits-Mania-Tools-Windows-<version>.zip` and `Kits-Mania-Tools-source-<version>.zip`.
 Put the release notes in `release-notes/v<version>.md` before tagging, or GitHub writes them from the commits.
