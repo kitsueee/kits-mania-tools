@@ -807,6 +807,27 @@ ipcMain.handle("readTosuSkinAsset", async (_e, name) => {
     req.on("error", reject);
   });
 });
+// the replay osu! just saved for this map (osu!/Data/r/<map checksum>-<time>.osr), for lazer accuracy
+ipcMain.handle("latestPlayReplay", async (_e, checksum, gameFolder) => {
+  const cs = String(checksum || "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(cs)) return null;
+  const roots = [gameFolder, settings.replayFolder && path.dirname(settings.replayFolder), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!")].filter(Boolean);
+  for (const root of [...new Set(roots.map((r) => path.resolve(String(r))))]) {
+    const dir = path.join(root, "Data", "r");
+    let names;
+    try { names = await fs.promises.readdir(dir); } catch { continue; }
+    let best = null;
+    for (const n of names) {
+      if (!n.toLowerCase().startsWith(cs) || !n.toLowerCase().endsWith(".osr")) continue;
+      try {
+        const st = await fs.promises.stat(path.join(dir, n));
+        if (!best || st.mtimeMs > best.t) best = { n, t: st.mtimeMs };
+      } catch {}
+    }
+    if (best && Date.now() - best.t < 10 * 60 * 1000) return new Uint8Array(await fs.promises.readFile(path.join(dir, best.n)));
+  }
+  return null;
+});
 ipcMain.handle("readReplayFile", async (_e, file) => {
   const dir = path.resolve(String(settings.replayFolder || ""));
   const full = path.resolve(String(file || ""));

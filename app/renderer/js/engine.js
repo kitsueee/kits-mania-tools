@@ -82,9 +82,24 @@
     return 4;
   }
 
+  // lazer judges a long note's release on its own, with windows 1.5x wider. Still holding when the
+  // end comes (released on time or late) is a perfect release.
+  // lazer judges a press by how far off it is (a very late hit is a 50, not a miss as in stable)
+  function lazerJudge(e, w) {
+    const a = Math.abs(e);
+    for (let i = 0; i < 5; i++) if (a <= w[i]) return i;
+    return MISS;
+  }
+  function judgeLazerTail(et, w) {
+    if (et >= 0) return 0;
+    const a = -et;
+    for (let i = 0; i < 5; i++) if (a <= w[i] * 1.5) return i;
+    return MISS;
+  }
+
   function emptyStats() {
     // el: for normal notes, each judgement's [early, late] hits
-    return { counts: [0, 0, 0, 0, 0, 0], n: 0, sum: 0, sumSq: 0, rel: { n: 0, sum: 0, sumSq: 0, abs: 0 }, el: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]] };
+    return { counts: [0, 0, 0, 0, 0, 0], lz: [0, 0, 0, 0, 0, 0], n: 0, sum: 0, sumSq: 0, rel: { n: 0, sum: 0, sumSq: 0, abs: 0 }, el: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]] };
   }
 
   // Follows a play by keeping the few most likely readings of it (which note or release each
@@ -96,6 +111,8 @@
       this.opts = opts || {};
       this.keys = map.keys;
       this.w = hitWindows(map.od, this.opts);
+      // lazer's windows: MAX as ScoreV2 has it, the rest as stable
+      this.wl = hitWindows(map.od, { ...(this.opts || {}), v2: true });
       this.v2 = !!this.opts.v2;
       const mirror = !!this.opts.mirror;
       this.list = map.notes.map((n) => ({ col: mirror ? this.keys - 1 - n.col : n.col, time: n.time, end: n.end }));
@@ -210,13 +227,25 @@
       S2.stats[c] = st;
       if (m.kind === 0) {
         // anything before it in its column was missed
-        for (let s = 0; s < m.s; s++) st.counts[MISS]++;
+        for (let s = 0; s < m.s; s++) {
+          st.counts[MISS]++;
+          // in lazer an unpressed long note misses its head and its end
+          st.lz[MISS] += this.list[this.byCol[c][S.ptr[c] + s]].end != null ? 2 : 1;
+        }
         S2.ptr[c] = S.ptr[c] + m.s + 1;
         st.n++;
         st.sum += e;
         st.sumSq += e * e;
         const j = judgeTap(e, this.w);
         st.counts[j]++;
+        const jl = lazerJudge(e, this.wl);
+        st.lz[jl]++;
+        if (n.end != null) {
+          // the end: missed with the head; otherwise judged on release (or, without release
+          // timing to go on, counted like the head)
+          if (jl === MISS) st.lz[MISS]++;
+          else if (!this.useTails || j === MISS) st.lz[jl]++;
+        }
         if (n.end == null && e !== 0) st.el[j][e < 0 ? 0 : 1]++;
         if (n.end != null && j !== MISS) {
           S2.busy[c] = n.end;
@@ -231,6 +260,7 @@
         st.rel.sum += e;
         st.rel.sumSq += e * e;
         st.rel.abs += Math.abs(e);
+        st.lz[judgeLazerTail(e, this.wl)]++;
         if (!this.v2) {
           st.counts[pd.j]--;
           st.counts[judgeHold(pd.eh, e, this.w)]++;
@@ -243,6 +273,7 @@
     // call often with the current song time to settle notes nobody pressed
     tick(now) {
       const t = now - Math.max(0, this.bias);
+      this.lastTick = t;
       const late = this.late;
       for (const S of this.beam) {
         for (let c = 0; c < this.keys; c++) {
@@ -256,6 +287,7 @@
           if (missed) {
             const st = cloneStats(S.stats[c]);
             st.counts[MISS] += missed;
+            for (let q = S.ptr[c]; q < k; q++) st.lz[MISS] += this.list[list[q]].end != null ? 2 : 1;
             S.stats = S.stats.slice();
             S.stats[c] = st;
             S.ptr = S.ptr.slice();
@@ -266,7 +298,20 @@
             S.busy[c] = -Infinity;
           }
         }
-        if (S.pend.length) S.pend = S.pend.filter((pd) => t - this.list[pd.ni].end <= late + 60);
+        if (S.pend.length) {
+          // no release seen by well after the end: held through it, a perfect release in lazer
+          const gone = S.pend.filter((pd) => t - this.list[pd.ni].end > late + 60);
+          if (gone.length) {
+            S.stats = S.stats.slice();
+            for (const pd of gone) {
+              const c = this.list[pd.ni].col;
+              const st = cloneStats(S.stats[c]);
+              st.lz[0]++;
+              S.stats[c] = st;
+            }
+            S.pend = S.pend.filter((pd) => t - this.list[pd.ni].end <= late + 60);
+          }
+        }
       }
     }
 
@@ -283,7 +328,11 @@
     }
 
     snapshot() {
+      // long notes still held whose end has already passed count as perfect releases in lazer
+      const held = new Array(this.keys).fill(0);
+      for (const pd of this.best.pend) if (this.lastTick != null && this.list[pd.ni].end <= this.lastTick) held[this.list[pd.ni].col]++;
       return this.best.stats.map((s, col) => {
+        if (held[col]) s = { ...s, lz: s.lz.slice() }, (s.lz[0] += held[col]);
         const r = summarize(s.counts, s, this.v2, col);
         r._s = s;
         return r;
@@ -294,6 +343,7 @@
   function cloneStats(s) {
     return {
       counts: s.counts.slice(),
+      lz: s.lz.slice(),
       n: s.n,
       sum: s.sum,
       sumSq: s.sumSq,
@@ -317,7 +367,7 @@
         ? { n: r.n, mean: r.sum / r.n, abs: r.abs / r.n, sd: r.n > 1 ? Math.sqrt(Math.max(0, r.sumSq / r.n - (r.sum / r.n) ** 2)) : null }
         : null;
     const el = s && s.el ? s.el.map((x) => x.slice()) : null;
-    return { col, counts: counts.slice(), total, acc, mean, ur, ratio, release, el };
+    return { col, counts: counts.slice(), total, acc, mean, ur, ratio, release, el, lz: s && s.lz ? s.lz.slice() : null };
   }
 
   // add several column summaries together (for hands)
@@ -416,7 +466,61 @@
     }
   }
 
-  const api = { parseOsu, hitWindows, judgeTap, judgeHold, Tracker, Matcher, summarize, combine, MISS };
+  // Judges a replay the way osu!lazer does, column by column: a press hits the earliest note still
+  // open in its column (early inside the miss window: a miss); a note nobody hits by the end of the
+  // 50 window is missed; a long note's start and release are judged separately, the release with
+  // windows 1.5x wider, holding past the end being a perfect release; a missed start misses the end
+  // too. frames: [{ time, keys }] in song time. Returns per-column [MAX, 300, 200, 100, 50, miss].
+  function lazerFromReplay(map, frames, w, mirror) {
+    const keys = map.keys;
+    const cols = Array.from({ length: keys }, () => []);
+    for (const n of map.notes) cols[mirror ? keys - 1 - n.col : n.col].push(n);
+    cols.forEach((l) => l.sort((a, b) => a.time - b.time));
+    const res = Array.from({ length: keys }, () => [0, 0, 0, 0, 0, 0]);
+    const ptr = new Array(keys).fill(0), hold = new Array(keys).fill(null);
+    const judge = (e) => { const a = Math.abs(e); for (let i = 0; i < 5; i++) if (a <= w[i]) return i; return MISS; };
+    const settle = (c, t) => {
+      if (hold[c] && t >= hold[c].end) { res[c][0]++; hold[c] = null; }
+      while (ptr[c] < cols[c].length && !hold[c] && t - cols[c][ptr[c]].time > w[4]) {
+        res[c][MISS] += cols[c][ptr[c]].end != null ? 2 : 1;
+        ptr[c]++;
+      }
+    };
+    let prev = 0;
+    for (const f of frames) {
+      const k = f.keys >>> 0;
+      for (let c = 0; c < keys; c++) {
+        const was = (prev >> c) & 1, now = (k >> c) & 1;
+        if (was === now) continue;
+        settle(c, f.time);
+        if (now) {
+          const n = cols[c][ptr[c]];
+          if (hold[c] || !n || n.time - f.time > w[5]) continue;
+          const j = judge(f.time - n.time);
+          res[c][j]++;
+          ptr[c]++;
+          if (n.end != null) {
+            if (j === MISS) res[c][MISS]++;
+            else hold[c] = n;
+          }
+        } else if (hold[c]) {
+          const et = f.time - hold[c].end;
+          if (et >= 0) res[c][0]++;
+          else {
+            let j = MISS;
+            for (let i = 0; i < 5; i++) if (-et <= w[i] * 1.5) { j = i; break; }
+            res[c][j]++;
+          }
+          hold[c] = null;
+        }
+      }
+      prev = k;
+    }
+    for (let c = 0; c < keys; c++) settle(c, Infinity);
+    return res;
+  }
+
+  const api = { lazerFromReplay, parseOsu, hitWindows, judgeTap, judgeHold, Tracker, Matcher, summarize, combine, MISS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.ManiaEngine = api;
 })(typeof window !== "undefined" ? window : globalThis);

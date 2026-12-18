@@ -127,7 +127,7 @@
             <button data-val="up">Upscroll</button>
           </div>
           <label class="field check"><input type="checkbox" data-key="overall" /> Show overall accuracy (osu!'s own number)</label>
-          <label class="field check"><input type="checkbox" data-key="lazerAcc" /> Use lazer accuracy (MAX counts 305, like ScoreV2). Close but not exact on LN maps, since lazer judges LN ends separately</label>
+          <label class="field check"><input type="checkbox" data-key="lazerAcc" /> Use lazer accuracy: judges the play the way lazer does (each long note's start and release judged separately, MAX worth 305)</label>
           <label class="field check"><input type="checkbox" data-key="showPP" /> Show pp (rosu-pp): now, if FC, SS, and stars</label>
           <label class="field check"><input type="checkbox" data-key="showMods" /> Show mods next to the map name</label>
           <label class="field check"><input type="checkbox" data-key="showPauses" /> Show pauses (how many, and how long you were paused)</label>
@@ -142,6 +142,7 @@
       </section>
     </div>
     <script src="js/engine.js"></script>
+    <script src="js/replay-core.js"></script>
     <script src="js/skinart.js"></script>
     <script src="js/display.js"></script>
     <script src="js/shell.js"></script>

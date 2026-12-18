@@ -175,6 +175,10 @@
       }
       st.paused = pausedNow;
     }
+    if (stateNum === 7 && settings.lazerAcc && st.checksum && st.lazerExactFor !== st.checksum + "|" + (st.playEndedAt || 0)) {
+      st.lazerExactFor = st.checksum + "|" + (st.playEndedAt || 0);
+      exactLazer(d);
+    }
 
     const live = d.beatmap && d.beatmap.time ? d.beatmap.time.live : 0;
     if (st.playing) {
@@ -486,6 +490,8 @@
     st.pauses = { count: 0, ms: 0, since: 0 };
     st.paused = false;
     st.playStartLive = null;
+    st.lazerExact = null;
+    st.lazerExactFor = null;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
@@ -704,7 +710,7 @@
   }
 
   // the play's accuracy as osu! itself has it (tosu reads it from the game), so it always matches
-  function gameScore(d) {
+  function gameScore(d, stableOnly) {
     if (!d) return null;
     // Don't carry the previous result over while the player is choosing another song.
     if (st.stateNum !== 2 && st.stateNum !== 7) return null;
@@ -714,9 +720,14 @@
     const counts = [h.geki || 0, h["300"] || 0, h.katu || 0, h["100"] || 0, h["50"] || 0, h["0"] || 0];
     const total = counts.reduce((a, b) => a + b, 0);
     if (!total || typeof src.accuracy !== "number") return null;
-    // lazer's mania accuracy weighs a MAX at 305 against 300 (ScoreV2's way); stable's at 300
-    const acc = settings.lazerAcc ? ((305 * counts[0] + 300 * counts[1] + 200 * counts[2] + 100 * counts[3] + 50 * counts[4]) / (305 * total)) * 100 : src.accuracy;
-    return { acc, counts, ratio: counts[1] ? counts[0] / counts[1] : null, lazer: !!settings.lazerAcc };
+    // lazer: its own judgements of this play (long notes judged at both ends), MAX worth 305
+    const lz = !stableOnly && settings.lazerAcc && st.lazerTotal && st.lazerTotal.some((v) => v) ? st.lazerTotal : null;
+    if (lz) {
+      const n = lz.reduce((a, b) => a + b, 0);
+      const acc = ((305 * lz[0] + 300 * lz[1] + 200 * lz[2] + 100 * lz[3] + 50 * lz[4]) / (305 * n)) * 100;
+      return { acc, counts: lz.slice(), ratio: lz[1] ? lz[0] / lz[1] : null, lazer: true, exact: !!(st.lazerExact && st.stateNum === 7) };
+    }
+    return { acc: src.accuracy, counts, ratio: counts[1] ? counts[0] / counts[1] : null, lazer: false };
   }
 
   function overallHTML(d, names) {
@@ -725,7 +736,7 @@
     if (!g) return "";
     const cells = g.counts.map((c, i) => `<span class="j${i}${c ? "" : " zero"}"><em>${names[i]}</em>${c}</span>`).join("");
     const r = g.ratio == null ? "" : `<span class="ratio">${g.ratio >= 100 ? g.ratio.toFixed(0) : g.ratio.toFixed(1)}:1</span>`;
-    return `<div class="overall"><span class="label">OVERALL${g.lazer ? " · LAZER" : ""}</span><b>${fmtAcc(g.acc)}%</b><div class="split">${cells}${r}</div></div>`;
+    return `<div class="overall"><span class="label">OVERALL${g.lazer ? (g.exact ? " · LAZER (FROM REPLAY)" : " · LAZER") : ""}</span><b>${fmtAcc(g.acc)}%</b><div class="split">${cells}${r}</div></div>`;
   }
 
   // the map's ranked status from tosu (osu!'s numbers: 4 ranked, 5 approved, 6 qualified, 7 loved)
@@ -739,6 +750,32 @@
     if (name.includes("approved") || num === 5) return "approved";
     if (name.includes("ranked") || num === 4) return "ranked";
     return name;
+  }
+
+  // On the results screen: judge the replay osu! just saved, note by note, the way lazer does.
+  // Exact, unlike the live estimate (which has to guess which column each hit was in).
+  async function exactLazer(d) {
+    if (!window.desk || !window.desk.latestPlayReplay || !window.MFReplayCore || !st.map) return;
+    const want = gameScore(d, true);
+    const key = st.lazerExactFor;
+    for (const wait of [700, 2000, 4000, 8000]) {
+      await new Promise((r) => setTimeout(r, wait));
+      if (st.lazerExactFor !== key || st.stateNum !== 7) return;
+      try {
+        const bytes = await window.desk.latestPlayReplay(st.checksum, d.folders && d.folders.game);
+        if (!bytes) continue;
+        const r = window.MFReplayCore.parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        // the replay of this play: same map, same judgement counts as osu! shows
+        const c = r.counts, same = want && [c.geki, c.n300, c.katu, c.n100, c.n50, c.miss].every((v, i) => v === want.counts[i]);
+        if (r.beatmapHash.toLowerCase() !== String(st.checksum).toLowerCase() || !same) continue;
+        const w = E.hitWindows(st.map.od, { v2: true, hr: !!(r.mods & 16), ez: !!(r.mods & 2), rate: r.rate || 1 });
+        st.lazerExact = E.lazerFromReplay(st.map, r.frames, w, !!(r.mods & (1 << 30)));
+        st.dirty = true;
+        return;
+      } catch (e) {
+        console.warn("lazer replay", e);
+      }
+    }
   }
 
   function songLine(d) {
@@ -785,7 +822,7 @@
   // were, so take those misses back off the fingers (the ones with the most misses first) and count
   // them as the judgements osu! has and the fingers are short of.
   function reconcileMisses(snap, d) {
-    const g = gameScore(d);
+    const g = gameScore(d, true);
     if (!g || !snap.length) return snap;
     const inf = [0, 0, 0, 0, 0, 0];
     snap.forEach((z) => z.counts.forEach((v, i) => (inf[i] += v)));
@@ -805,24 +842,45 @@
     }
     return snap.map((z, j) => {
       if (counts[j].every((v, i) => v === z.counts[i])) return z;
-      const r = E.summarize(counts[j], z._s, st.mods.v2 || settings.lazerAcc, z.col);
+      const r = E.summarize(counts[j], z._s, st.mods.v2, z.col);
       r._s = z._s ? { ...z._s, counts: counts[j] } : null;
       return r;
     });
   }
 
   function render(snap, keys, v2Data) {
+    const before = snap;
     snap = reconcileMisses(snap, v2Data);
-    // lazer accuracy for the fingers and hands too
-    if (settings.lazerAcc && !st.mods.v2) snap = snap.map((z) => { const r = E.summarize(z.counts, z._s, true, z.col); r._s = z._s; return r; });
+    // lazer: each finger's own lazer judgements (long notes judged at both ends), MAX worth 305.
+    // Hits the miss fix above put back are moved the same way here.
+    st.lazerTotal = null;
+    if (settings.lazerAcc) {
+      snap = snap.map((z, j) => {
+        if (st.lazerExact && st.stateNum === 7 && st.lazerExact[z.col]) {
+          const r = E.summarize(st.lazerExact[z.col], z._s, true, z.col);
+          r._s = z._s;
+          return r;
+        }
+        const b = before[j], lz = (b.lz || b.counts).slice();
+        z.counts.forEach((v, i) => (lz[i] = Math.max(0, lz[i] + v - b.counts[i])));
+        const r = E.summarize(lz, z._s, true, z.col);
+        r._s = z._s;
+        return r;
+      });
+      if (st.matcher) {
+        const tot = [0, 0, 0, 0, 0, 0];
+        snap.forEach((z) => z.counts.forEach((v, i) => (tot[i] += v)));
+        st.lazerTotal = tot;
+      }
+    }
     const names = LABELS[settings.labels] || LABELS.etterna;
     st.drawKeys = keys;
     const rows = layout(keys);
     const group = (h) => rows.filter((r) => r.hand === h).map((r) => snap[r.col]);
     const left = group("L");
     const right = group("R");
-    const L = left.length ? E.combine(left, st.mods.v2 || settings.lazerAcc) : null;
-    const R = right.length ? E.combine(right, st.mods.v2 || settings.lazerAcc) : null;
+    const L = left.length ? E.combine(left, st.mods.v2 || !!settings.lazerAcc) : null;
+    const R = right.length ? E.combine(right, st.mods.v2 || !!settings.lazerAcc) : null;
     if (!st.relInfo) st.relInfo = st.matcher ? st.matcher.releaseInfo() : null;
     st.lastDrawn = { snap, keys, d: v2Data, rows, L, R };
     const cols = rows.map((r) => colHTML(r, snap[r.col], names)).join("");
