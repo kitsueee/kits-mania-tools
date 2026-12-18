@@ -76,6 +76,7 @@ const DEFAULTS = {
   showPauses: true,
   showMods: true,
   lazerAcc: false,
+  showCleared: true,
   discordWebhook: "",
   discordAuto: false,
   discordMinAcc: 0,

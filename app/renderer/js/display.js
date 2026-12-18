@@ -26,6 +26,7 @@
     showPauses: true,
     showMods: true,
     lazerAcc: false,
+    showCleared: true,
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -146,6 +147,7 @@
       const failed = st.playFailed || (d.play && d.play.failed) || (d.resultsScreen && d.resultsScreen.failed);
       const end = st.density ? st.density.to : st.map && st.map.notes.length ? Math.max(...st.map.notes.map((n) => n.end || n.time)) : null;
       const completed = !failed && end != null && (st.maxLive || 0) >= end - 1000;
+      st.lastCompleted = completed;
       if (mine && completed && window.MFShell && window.MFShell.onPlayEnd) setTimeout(() => window.MFShell.onPlayEnd(), 1500);
     }
     st.stateNum = stateNum;
@@ -492,6 +494,7 @@
     st.playStartLive = null;
     st.lazerExact = null;
     st.lazerExactFor = null;
+    st.lastCompleted = false;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
@@ -778,12 +781,29 @@
     }
   }
 
+  // Dan course maps, by their names: "Dan ~ REFORM ~ [4th Dan]", "[Delta]", "LN Dan", 7K "Dan Course"…
+  const DAN_WORD = /\bdan\b|段/i;
+  const DAN_HINT = /reform|dan\s*course|ln\s*dan|dan\s*pack|dan\s*~|~\s*dan|\b\d+(st|nd|rd|th)\s*dan\b|\b(alpha|beta|gamma|delta|epsilon|emik|zeta|eta|theta|iota|kappa|azimuth|zenith|stellium)\b/i;
+  function isDanMap(d) {
+    const bm = (d && d.beatmap) || {};
+    const text = [bm.title, bm.titleUnicode, bm.version, bm.artist].filter(Boolean).join(" | ");
+    return DAN_WORD.test(text) && DAN_HINT.test(text);
+  }
+  // a dan clear: a dan map finished with no pauses at 96% or better (osu!'s accuracy)
+  function danCleared(d) {
+    if (settings.showCleared === false || st.stateNum !== 7 || !st.lastCompleted || !isDanMap(d)) return false;
+    const g = gameScore(d, true);
+    const p = st.pauses;
+    return !!g && g.acc >= 96 && !(p && p.count);
+  }
+
   function songLine(d) {
     const bm = (d && d.beatmap) || {};
     const mods = settings.showMods !== false && st.danMods && st.danMods.list && st.danMods.list.length ? `<span class="mods">+${esc(st.danMods.list.join(" "))}</span>` : "";
     const loved = mapStatus(d) === "loved" ? `<span class="loved">♥ Loved</span>` : "";
-    if (!settings.title || !bm.title) return mods || loved ? `<div class="song">${loved}${mods}</div>` : "";
-    return `<div class="song${loved ? " is-loved" : ""}">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${loved}${mods}</div>`;
+    const cleared = danCleared(d) ? `<span class="cleared">✓ CLEARED</span>` : "";
+    if (!settings.title || !bm.title) return mods || loved || cleared ? `<div class="song">${cleared}${loved}${mods}</div>` : "";
+    return `<div class="song${loved ? " is-loved" : ""}">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${cleared}${loved}${mods}</div>`;
   }
 
   let tosuState = { code: "checking" };
@@ -1033,7 +1053,7 @@
 
   // the message that goes with the banner on Discord: the song, who played it, and when it was set
   // ---- the Discord message, from the player's own template ----
-  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods} {loved}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nPaused: {pauses}\nSet {datetime} ({ago})";
+  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods} {loved} {cleared}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nPaused: {pauses}\nSet {datetime} ({ago})";
   // earlier versions' default; people who never changed it get the new one
   const OLD_DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns} · LN ratio: {lnratio}\nSet {datetime} ({ago})";
   const userTemplate = () => (settings.discordTemplate && settings.discordTemplate.trim() !== OLD_DEFAULT_TEMPLATE ? settings.discordTemplate : DEFAULT_TEMPLATE);
@@ -1077,6 +1097,7 @@
       diff: md(bm.version || ""),
       status: mapStatus(x.d),
       loved: mapStatus(x.d) === "loved" ? "♥ Loved" : "",
+      cleared: danCleared(x.d) ? "✅ CLEARED" : "",
       mapper: md(bm.mapper || ""),
       keys: k ? `${k}K` : "",
       mods: modList ? `+${modList}` : "",
@@ -1162,6 +1183,7 @@
     if (settings.showPauses !== false && !/\{pauses\}/.test(tpl)) tpl += "\nPaused: {pauses}";
     // loved maps are marked even in a message written before {loved} existed
     if (f.loved && !/\{(loved|status)\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {loved}");
+    if (f.cleared && !/\{cleared\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {cleared}");
     return fillTemplate(tpl, f);
   }
 
@@ -1175,7 +1197,7 @@
         title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };
@@ -1239,6 +1261,7 @@
       mapper: bm.mapper || "",
       version: bm.version || "",
       loved: mapStatus(x.d) === "loved",
+      cleared: danCleared(x.d),
       keys: x.keys,
       mods,
       rate: m.rate || 1,

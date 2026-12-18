@@ -100,3 +100,4 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .score .pauses b { color: var(--text); }
 .chip.loved { background: rgba(255, 105, 180, 0.3); color: #ffd3e7; }
 .title.is-loved { color: #ff8fc8; }
+.chip.cleared { background: rgba(80, 220, 140, 0.3); color: #c9ffd9; letter-spacing: 0.04em; }
