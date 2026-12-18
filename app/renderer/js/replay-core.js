@@ -93,7 +93,8 @@
       time += delta;
       if (skippedInit < 2 && x === 256 && y === -500) { skippedInit++; continue; }
       if (frames.length && time < frames[frames.length - 1].time) continue;
-      frames.push({ time, keys: keys >>> 0 });
+      // osu!mania stores the pressed columns as a bit mask in x (z is unused and always 0)
+      frames.push({ time, keys: Math.round(x) >>> 0 });
     }
     if (!frames.length) throw new Error("The replay contains no usable key frames");
     const rate = mods & ((1 << 6) | (1 << 9)) ? 1.5 : mods & (1 << 8) ? 0.75 : 1;

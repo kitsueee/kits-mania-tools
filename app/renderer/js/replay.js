@@ -85,7 +85,8 @@
     st.skin.cols=cols;
     st.skin.stage={left:stageLeft,right:stageRight,bottom:stageBottom,light:stageLight,hint:stageHint,lightPosition:Number(ini.LightPosition)||0};
     st.skin.hits={0:hit0,50:hit50,100:hit100,200:hit200,300:hit300,"300g":hit300g||hit300,"300k":hit300k};st.skin.comboBurst=comboBurst;
-    st.skin.upsideDown=ini.UpsideDown==="1"; st.up=st.skin.upsideDown; render();
+    // start from osu!'s scroll setting or the skin's UpsideDown; the checkbox decides after that
+    st.skin.upsideDown=ini.UpsideDown==="1"; st.up=!!st.gameUp||st.skin.upsideDown; $("#upscroll").checked=st.up; render();
   }
 
   async function useActiveSkin() {
@@ -95,7 +96,7 @@
       const response=await fetch(`http://${st.host}/json/v2`,{cache:"no-store"}); if(!response.ok) throw new Error("tosu is not responding");
       const data=await response.json(), name=data.settings?.skin?.name||data.directPath?.skinFolder||data.folders?.skin;
       if(!name) throw new Error("tosu has not reported an active skin yet");
-      st.up=!!(data.settings&&data.settings.mania&&data.settings.mania.scrollDirection&&/up/i.test(data.settings.mania.scrollDirection.name||""));
+      st.gameUp=!!(data.settings&&data.settings.mania&&data.settings.mania.scrollDirection&&/up/i.test(data.settings.mania.scrollDirection.name||""));
       st.remoteSkin=name; const iniBytes=await window.desk.readTosuSkinAsset("skin.ini");
       st.skin={name,ini:maniaIni(new TextDecoder().decode(iniBytes),st.map.keys),cols:[],keys:[]};
       $("#skinStatus").textContent=`Loading ${name} from osu!…`; $("#skinSlot").classList.add("ready");
@@ -201,17 +202,22 @@
   function drawTexture(img,x,y,w,h){if(img&&img.complete&&img.naturalWidth>0)ctx.drawImage(img,x,y,w,h);}
   function skinColor(value,fallback){const nums=String(value||"").split(",").map(Number);if(nums.length<3||nums.slice(0,3).some(x=>!Number.isFinite(x)))return fallback;const alpha=Number.isFinite(nums[3])?clamp(nums[3]/255,0,1):1;return `rgba(${clamp(nums[0],0,255)},${clamp(nums[1],0,255)},${clamp(nums[2],0,255)},${alpha})`;}
   function capHeight(img,w,fallback){return img&&img.naturalWidth?clamp(w*img.naturalHeight/img.naturalWidth,10,64):fallback;}
+  // osu! hold bodies: style 0 stretches, 1 repeats from the tail end (the default), 2 from the head end.
+  // On upscroll the picture is turned over (NoteFlipWhenUpsideDownL), so its top still faces the tail.
   function drawHoldBody(img,x,y0,y1,w,style,up=false,flip=true){
     const top=Math.min(y0,y1),bottom=Math.max(y0,y1),height=bottom-top;
     if(height<=0)return;
     if(!img||!img.naturalWidth){roundRect(x+w*.2,top,w*.6,height,Math.min(6,w*.12),"rgba(170,204,255,.56)");return;}
+    const turn=up&&flip;
     ctx.save();ctx.beginPath();ctx.rect(x,top,w,height);ctx.clip();
-    if(style===0)drawTexture(img,x,top,w,height);
+    const tileAt=(y,h)=>{if(!turn)return drawTexture(img,x,y,w,h);ctx.save();ctx.translate(0,2*y+h);ctx.scale(1,-1);drawTexture(img,x,y,w,h);ctx.restore();};
+    if(style===0)tileAt(top,height);
     else{
-      // repeat the picture down the hold at its own shape, starting from the head end (style 1) or the tail end (style 2)
       const tile=Math.max(2,w*img.naturalHeight/img.naturalWidth),count=Math.min(400,Math.ceil(height/tile)+1);
-      const fromHead=style!==2,headAtBottom=!up;
-      for(let i=0;i<count;i++){const y=(fromHead===headAtBottom)?bottom-tile*(i+1):top+tile*i;drawTexture(img,x,y,w,tile);}
+      // which screen end the tiling starts from: the tail end for style 1, the head end for style 2
+      const tailAtTop=!up,startTop=style===2?!tailAtTop:tailAtTop;
+      // the picture's top edge goes at the end the tiling starts from (turned over on upscroll)
+      for(let i=0;i<count;i++){const y=startTop?top+tile*i:bottom-tile*(i+1);tileAt(y,tile);}
     }
     ctx.restore();
   }
@@ -229,7 +235,7 @@
     const laneWidths=Array.from({length:keys},(_,i)=>Math.max(1,pick(widths,i))*U),laneX=[];let cur=0;
     for(let c=0;c<keys;c++){laneX[c]=cur;cur+=laneWidths[c]+(c<keys-1?Math.max(0,pick(gaps,c))*U:0);}
     const fieldW=cur,stageTop=0,stageBottom=H,stageH=H;
-    const up=$("#upscroll").checked||st.up;
+    const up=$("#upscroll").checked;
     const hitPos=(Number(ini.HitPosition)||402)*U,receptor=up?H-hitPos:hitPos;
     // times are song times; with a rate mod the song runs faster, the scroll on screen stays the same
     const speed=H*1000*Number($("#scrollSpeed").value)/11485/(st.replay.rate||1), visible=H/speed*1000+220;
@@ -497,7 +503,7 @@
   $("#speed").addEventListener("input",e=>{$("#speedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;st.playRate=Number(e.target.value);if(st.playing)startMusic();});
   $("#scrollSpeed").addEventListener("input",e=>{$("#scrollOut").textContent=String(e.target.value);render();});
   $("#volume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayVolume=value;$("#volumeOut").textContent=`${value}%`;if(st.musicGain)st.musicGain.gain.value=value/100;window.desk.setSettings({replayVolume:value});});
-  $("#upscroll").addEventListener("change",render);$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
+  $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
   window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
