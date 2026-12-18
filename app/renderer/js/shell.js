@@ -252,7 +252,7 @@
     if (p.version) $("#updVer").textContent = p.version;
     card.classList.toggle("failed", p.phase === "error");
     $("#updClose").hidden = p.phase !== "error";
-    bar.classList.toggle("busy", p.phase !== "error" && !(p.pct >= 0));
+    bar.classList.toggle("busy", p.phase !== "error" && !(p.pct >= 0) || p.finishing === true);
     $("#updFill").style.width = (p.pct >= 0 ? p.pct : 0) + "%";
     $("#updPct").textContent = p.pct >= 0 && p.phase !== "error" ? p.pct + "%" : "";
     $("#updPhase").textContent =
@@ -263,7 +263,13 @@
         : p.phase === "unpack"
         ? "Unpacking…"
         : p.phase === "install"
-        ? "Closing to install, the app will reopen by itself…"
+        ? p.finishing
+          ? "Finishing after the app closes, it will reopen by itself…"
+          : p.total > 1
+          ? `Installing… ${p.done} / ${p.total} files`
+          : "Installing…"
+        : p.phase === "restart"
+        ? "Restarting into the new version…"
         : p.phase === "error"
         ? `Update failed: ${p.message || "unknown error"}`
         : "Working…";

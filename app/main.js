@@ -9,6 +9,13 @@ const https = require("https");
 const { spawn } = require("child_process");
 const updater = require("./updater");
 
+// Started from an update's folder to finish installing it (see updater.js): do only that.
+const selfInstall = updater.selfInstallArgs(process.argv);
+if (selfInstall) {
+  updater.runSelfInstall(app, BrowserWindow, selfInstall);
+  return;
+}
+
 // One copy at a time. A newer version opened while an older one runs takes over: the older one
 // hears the newer version number and quits, and this one waits a few seconds for it to go.
 const MY_VERSION = app.getVersion();
@@ -40,6 +47,7 @@ const DEFAULTS = {
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
   replayVolume: 80,
+  replayHitsoundVolume: 60,
   startTosu: true,
   closeTosuOnQuit: true,
   // window
@@ -651,36 +659,48 @@ ipcMain.handle("updateApp", async (event) => {
       throw new Error("The release is missing the app's files (resources/app.asar).");
     }
 
-    const scriptPath = path.join(workDir, "apply-update.ps1");
-    await updater.fs.promises.writeFile(scriptPath, "\ufeff" + updater.INSTALLER_PS1.replace(/\r?\n/g, "\r\n"), "utf8");
     const resultPath = path.join(app.getPath("userData"), "update-result.json");
     await updater.fs.promises.rm(resultPath, { force: true }).catch(() => {});
-    progress("install", 0, 0, { version });
-    const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    const child = spawn(
-      updater.fs.existsSync(ps) ? ps : "powershell.exe",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-File", scriptPath,
-        "-WaitPid", String(process.pid), "-InstallDir", installDir, "-StageDir", stageDir, "-ExeName", exeName,
-        "-Version", version, "-WorkDir", workDir, "-ResultPath", resultPath],
-      // run from the temp folder: a process sitting in the app folder would keep it locked
-      { cwd: workDir, detached: true, windowsHide: true, stdio: "ignore" }
-    );
-    await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("spawn", resolve);
+    const logPath = path.join(workDir, "update.log");
+    const log = (m) => { try { updater.fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${m}\n`); } catch {} };
+    log(`installing ${version} over ${MY_VERSION} in ${installDir}`);
+    // the helper runs from the app's folder: stop it so its file can be replaced
+    try { if (helper) helper.kill(); } catch {}
+    helper = null;
+    progress("install", 0, 1, { version });
+    const r = await updater.installInPlace(stageDir, installDir, {
+      backupDir: path.join(workDir, "backup"),
+      log,
+      onProgress: (d, t) => progress("install", d, t, { version }),
     });
-    child.unref();
-    // close everything that runs from the app folder, then quit
+    const saveResult = (ok, message) => updater.fs.writeFileSync(resultPath, JSON.stringify({ ok, version, message, log: logPath, at: new Date().toISOString() }));
+    if (r.blocked.length) {
+      // something couldn't be replaced while running: let the new version finish once this one closes
+      log(`finishing after close (blocked: ${r.blocked.join(", ")})`);
+      const child = spawn(path.join(stageDir, exeName), [`--kmt-install=${installDir}`, `--kmt-wait=${process.pid}`, `--kmt-result=${resultPath}`, `--kmt-version=${version}`, `--kmt-work=${workDir}`], { cwd: workDir, detached: true, stdio: "ignore" });
+      await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("spawn", resolve);
+      });
+      child.unref();
+      progress("install", 1, 1, { version, finishing: true });
+      setTimeout(() => {
+        quitting = true;
+        app.quit();
+        setTimeout(() => app.exit(0), 4000).unref();
+      }, 600);
+      return { status: "installing", version };
+    }
+    log(`replaced ${r.changed.length} of ${r.total} files`);
+    saveResult(true, "");
+    progress("restart", 1, 1, { version });
+    // start the new version, then close this one
     setTimeout(() => {
       quitting = true;
-      try {
-        if (helper) helper.kill();
-      } catch {}
-      helper = null;
+      app.relaunch();
       app.quit();
-      // if something holds the quit up, don't leave the installer waiting
       setTimeout(() => app.exit(0), 4000).unref();
-    }, 900);
+    }, 700);
     return { status: "installing", version };
   } catch (error) {
     updating = false;
@@ -989,6 +1009,7 @@ function isTosuUrl(u) {
 
 app.whenReady().then(() => {
   pendingUpdateResult = takeUpdateResult();
+  if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
     if (isTosuUrl(details.url)) {

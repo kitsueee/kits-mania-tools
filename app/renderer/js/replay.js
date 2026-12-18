@@ -86,6 +86,12 @@
     st.skin.stage={left:stageLeft,right:stageRight,bottom:stageBottom,light:stageLight,hint:stageHint,lightPosition:Number(ini.LightPosition)||0};
     st.skin.hits={0:hit0,50:hit50,100:hit100,200:hit200,300:hit300,"300g":hit300g||hit300,"300k":hit300k};st.skin.comboBurst=comboBurst;
     // start from osu!'s scroll setting or the skin's UpsideDown; the checkbox decides after that
+    // combo digits from the skin's combo font ([Fonts] ComboPrefix, default "score")
+    const prefix=String((st.skin.fonts||{}).ComboPrefix||"score").replace(/\\/g,"/");
+    st.skin.comboDigits=await Promise.all([...Array(10).keys()].map(d=>skinImage(`${prefix}-${d}`,localFiles)));
+    if(st.skin.comboDigits.some(x=>!x))st.skin.comboDigits=null;
+    st.skin.comboOverlap=Number((st.skin.fonts||{}).ComboOverlap)||0;
+    prepareHitsounds().catch(()=>{});
     st.skin.upsideDown=ini.UpsideDown==="1"; st.up=!!st.gameUp||st.skin.upsideDown; $("#upscroll").checked=st.up; render();
   }
 
@@ -98,7 +104,7 @@
       if(!name) throw new Error("tosu has not reported an active skin yet");
       st.gameUp=!!(data.settings&&data.settings.mania&&data.settings.mania.scrollDirection&&/up/i.test(data.settings.mania.scrollDirection.name||""));
       st.remoteSkin=name; const iniBytes=await window.desk.readTosuSkinAsset("skin.ini");
-      st.skin={name,ini:maniaIni(new TextDecoder().decode(iniBytes),st.map.keys),cols:[],keys:[]};
+      const iniText=new TextDecoder().decode(iniBytes);st.skin={name,ini:maniaIni(iniText,st.map.keys),fonts:iniSections(iniText).fonts||{},cols:[],keys:[]};
       $("#skinStatus").textContent=`Loading ${name} from osu!…`; $("#skinSlot").classList.add("ready");
       await loadSkinTextures(); $("#skinStatus").textContent=`${name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
       const notes=st.skin.cols.filter(x=>x.head||x.body||x.tail).length, keyArt=st.skin.cols.filter(x=>x.keyUp||x.keyDown).length, stageArt=Object.values(st.skin.stage).filter(Boolean).length;
@@ -110,7 +116,7 @@
     $("#skinStatus").textContent="Loading selected skin…";
     await new Promise(requestAnimationFrame);
     const list=[...files], iniFile=list.find(f=>f.name.toLowerCase()==="skin.ini");
-    st.remoteSkin=""; st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniFile?maniaIni(await iniFile.text(),st.map.keys):{},cols:[],keys:[]};
+    st.remoteSkin=""; const iniText=iniFile?await iniFile.text():"";st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniText?maniaIni(iniText,st.map.keys):{},fonts:iniSections(iniText).fonts||{},cols:[],keys:[]};
     await loadSkinTextures(list); $("#skinStatus").textContent=`${st.skin.name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
     $("#skinSlot").classList.add("ready");
     const notes=st.skin.cols.filter(x=>x.head||x.body||x.tail).length, keyArt=st.skin.cols.filter(x=>x.keyUp||x.keyDown).length, stageArt=Object.values(st.skin.stage).filter(Boolean).length;
@@ -197,7 +203,78 @@
       hit.judgement=judgement;return{time:hit.hitAt,lane:note.lane,index,judgement,hit:judgement!==0};
     }).sort((a,b)=>a.time-b.time);
     let combo=0;for(const event of st.hitEvents){combo=event.hit?combo+1:0;event.combo=combo;}
+    st.hitsounds=null;prepareHitsounds().catch(()=>{});
   }
+  // ---------- hitsounds ----------
+  // Like osu!: each hit plays its note's sounds. A keysound file named on the note plays alone;
+  // otherwise hitnormal plus whistle/finish/clap from the note's bits, in the sample set and custom
+  // index the note or its timing point asks for. Files come from the map's folder (custom index),
+  // then the skin, then simple built-in sounds.
+  const SETS=["","normal","soft","drum"];
+  const sampleCache=new Map();
+  async function decodeBytes(bytes){if(!bytes)return null;const buf=bytes instanceof ArrayBuffer?bytes:bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength);try{st.audio ||= new AudioContext();return await st.audio.decodeAudioData(buf.slice(0));}catch{return null;}}
+  async function mapSample(name){
+    for(const ext of [".wav",".ogg",".mp3",""]){
+      const n=ext&&/\.(wav|ogg|mp3)$/i.test(name)?null:name+ext;if(!n)continue;
+      try{const f=assetFile(n);const bytes=f?await f.arrayBuffer():st.autoBeatmapPath?await window.desk.readBeatmapAsset(st.autoBeatmapPath,n):null;const b=await decodeBytes(bytes);if(b)return b;}catch{}
+    }
+    return null;
+  }
+  async function skinSample(name){
+    for(const ext of [".wav",".ogg",".mp3"]){
+      try{
+        let bytes=null;
+        if(st.localSkinFiles){const f=st.localSkinFiles.find(x=>filePath(x).split("/").pop().toLowerCase()===(name+ext).toLowerCase());if(f)bytes=await f.arrayBuffer();}
+        else if(st.remoteSkin)bytes=await window.desk.readTosuSkinAsset(name+ext);
+        const b=await decodeBytes(bytes);if(b)return b;
+      }catch{}
+    }
+    return null;
+  }
+  function builtinSample(type){
+    st.audio ||= new AudioContext();const rate=st.audio.sampleRate,len=Math.round(rate*(type==="finish"?.45:.09)),buf=st.audio.createBuffer(1,len,rate),d=buf.getChannelData(0);
+    let seed=7;const noise=()=>((seed=(seed*1103515245+12345)&0x7fffffff)/0x3fffffff-1);
+    for(let i=0;i<len;i++){const t=i/rate,env=Math.exp(-t*(type==="finish"?9:type==="clap"?45:60));
+      d[i]=env*(type==="normal"?.55*Math.sin(2*Math.PI*1900*t)+.25*noise():type==="whistle"?.4*Math.sin(2*Math.PI*(1200+2600*t)*t):type==="clap"?.6*noise():.35*noise()+.2*Math.sin(2*Math.PI*5200*t));}
+    return buf;
+  }
+  function getSample(key,loader){if(!sampleCache.has(key))sampleCache.set(key,loader());return sampleCache.get(key);}
+  async function soundFor(set,type,index){
+    const base=`${set}-hit${type}`;
+    if(index>0){const b=await getSample(`map:${base}${index>1?index:""}`,()=>mapSample(`${base}${index>1?index:""}`));if(b)return b;}
+    const sk=await getSample(`skin:${st.remoteSkin||st.skin.name}:${base}`,()=>skinSample(base));if(sk)return sk;
+    return getSample(`builtin:${type}`,async()=>builtinSample(type));
+  }
+  async function prepareHitsounds(){
+    if(!st.map||!st.replay)return;
+    const map=st.map,timing=map.timing||[],defSet=Math.max(1,SETS.indexOf(map.sampleSet));
+    const token=(st.hsToken=(st.hsToken||0)+1);
+    const plan=[];
+    for(const ev of st.hitEvents){
+      if(!ev.hit)continue;
+      const n=map.notes[ev.index],f=String(n.raw||"").split(","),bits=Number(f[4])||0;
+      let ex=String(f[5]||"").split(":");if(n.hold)ex=ex.slice(1);
+      const normalSet=Number(ex[0])||0,addSet=Number(ex[1])||0,idx=Number(ex[2])||0,vol=Number(ex[3])||0,file=ex[4]||"";
+      let tp=null;for(let lo=0,hi=timing.length-1;lo<=hi;){const mid=(lo+hi)>>1;if(timing[mid].time<=n.start+5){tp=timing[mid];lo=mid+1;}else hi=mid-1;}
+      const set=SETS[normalSet||(tp&&tp.set)||defSet]||"normal",aset=SETS[addSet||normalSet||(tp&&tp.set)||defSet]||set;
+      const index=idx||(tp?tp.index:0),volume=(vol||(tp?tp.volume:100)||100)/100;
+      const sounds=[];
+      if(file){const b=await getSample(`file:${file}`,()=>mapSample(file.replace(/\.(wav|ogg|mp3)$/i,"")).then(x=>x||mapSample(file)));if(b)sounds.push(b);}
+      else{sounds.push(await soundFor(set,"normal",index));if(bits&2)sounds.push(await soundFor(aset,"whistle",index));if(bits&4)sounds.push(await soundFor(aset,"finish",index));if(bits&8)sounds.push(await soundFor(aset,"clap",index));}
+      if(token!==st.hsToken)return;
+      plan.push({time:ev.time,volume,sounds:sounds.filter(Boolean)});
+    }
+    st.hitsounds=plan;st.soundAt=st.t;
+  }
+  function hitsoundGain(){const el=$("#hitsoundVolume");return clamp(Number(el?el.value:st.settings.replayHitsoundVolume??60)/100,0,1);}
+  // during playback: play what the clock just passed
+  function playHitsounds(from,to){
+    if(!st.hitsounds||!st.audio||to<=from||to-from>250)return;
+    const g=hitsoundGain();if(!g)return;
+    let lo=0,hi=st.hitsounds.length;while(lo<hi){const mid=(lo+hi)>>1;if(st.hitsounds[mid].time<=from)lo=mid+1;else hi=mid;}
+    for(let i=lo;i<st.hitsounds.length&&st.hitsounds[i].time<=to;i++){const h=st.hitsounds[i];for(const b of h.sounds){const src=st.audio.createBufferSource(),gain=st.audio.createGain();src.buffer=b;gain.gain.value=g*h.volume*.8;src.connect(gain);gain.connect(st.audio.destination);src.start();}}
+  }
+
   function roundRect(x,y,w,h,r,fill){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}}
   function drawTexture(img,x,y,w,h){if(img&&img.complete&&img.naturalWidth>0)ctx.drawImage(img,x,y,w,h);}
   function skinColor(value,fallback){const nums=String(value||"").split(",").map(Number);if(nums.length<3||nums.slice(0,3).some(x=>!Number.isFinite(x)))return fallback;const alpha=Number.isFinite(nums[3])?clamp(nums[3]/255,0,1):1;return `rgba(${clamp(nums[0],0,255)},${clamp(nums[1],0,255)},${clamp(nums[2],0,255)},${alpha})`;}
@@ -294,6 +371,18 @@
       const ev=shown,age=st.t-ev.time,img=skin.hits?.[ev.judgement]||(ev.judgement==="300g"?skin.hits?.[300]:null);
       if(img&&img.naturalWidth>1&&age<300){const pop=age<60?1.1-age/600:1,jw=dispW(img)*S*pop,jh=dispH(img)*S*pop,sp=(Number(ini.ScorePosition)||(up?768-325:325)/1.6)*U;ctx.globalAlpha=age>220?1-(age-220)/80:1;drawTexture(img,left+(fieldW-jw)/2,sp-jh/2,jw,jh);ctx.globalAlpha=1;}
     }
+    // combo, with the skin's combo font when it has one, at ComboPosition
+    if($("#showCombo")?.checked!==false){
+      const last=shown,combo=last?last.combo:0;
+      if(combo>0){
+        const age=st.t-last.time,pop=age<80?1.18-age/80*.18:1,cy=(Number(ini.ComboPosition)||111)*U,digits=String(combo).split("").map(Number);
+        if(skin.comboDigits){
+          const imgs=digits.map(d=>skin.comboDigits[d]),h=dispH(imgs[0])*S*pop,ws=imgs.map(im=>dispW(im)*S*pop),ov=skin.comboOverlap*S*pop;
+          const total=ws.reduce((a,b)=>a+b,0)-ov*(ws.length-1);let x=left+fieldW/2-total/2;
+          imgs.forEach((im,j)=>{drawTexture(im,x,cy-h/2,ws[j],h);x+=ws[j]-ov;});
+        }else{ctx.save();ctx.font=`800 ${Math.round(42*S*1.6*pop)}px Segoe UI, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillStyle=skinColor(ini.ColourCombo,"rgba(255,255,255,.92)");ctx.shadowColor="rgba(0,0,0,.6)";ctx.shadowBlur=6;ctx.fillText(String(combo),left+fieldW/2,cy);ctx.restore();}
+      }
+    }
     for(let i=hitLo;i<st.hitEvents.length&&st.hitEvents[i].time<=st.t;i++){const ev=st.hitEvents[i],age=st.t-ev.time;
       if(skin.comboBurst&&ev.hit&&ev.combo>=50&&ev.combo%50===0&&age<450){const burstW=Math.min(fieldW*.55,620),burstH=burstW*skin.comboBurst.naturalHeight/skin.comboBurst.naturalWidth,y=H/2-burstH/2,style=Number(ini.ComboBurstStyle??1);if(style===0||style===2)drawTexture(skin.comboBurst,stageX-burstW-12,y,burstW,burstH);if(style===1||style===2)drawTexture(skin.comboBurst,left+fieldW+rightWidth+12,y,burstW,burstH);}
     }
@@ -366,7 +455,7 @@
     catch(e){setLog(e.message,true);}
   }
   function setTime(value){if(st.exporting)return;st.t=clamp(value,-1500,st.end);$("#seek").value=String(Math.max(0,Math.round(st.t)));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();}
-  function frame(now){requestAnimationFrame(frame);if(st.playing&&!st.exporting){const delta=Math.min(80,now-st.startedAt);st.startedAt=now;st.t+=delta*st.playRate*(st.replay?st.replay.rate:1);if(st.t>=st.end){st.t=st.end;pause();}$("#seek").value=String(Math.round(st.t));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();} }
+  function frame(now){requestAnimationFrame(frame);if(st.playing&&!st.exporting){const delta=Math.min(80,now-st.startedAt);st.startedAt=now;const before=st.t;st.t+=delta*st.playRate*(st.replay?st.replay.rate:1);playHitsounds(before,st.t);if(st.t>=st.end){st.t=st.end;pause();}$("#seek").value=String(Math.round(st.t));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();} }
   function stopMusic(){if(st.source){try{st.source.stop();}catch{}st.source.disconnect();st.source=null;}st.musicGain=null;}
   async function startMusic(){if(!st.music)return;st.audio ||= new AudioContext();if(st.audio.state==="suspended")await st.audio.resume();stopMusic();const source=st.audio.createBufferSource();source.buffer=st.music;source.playbackRate.value=st.playRate*(st.replay?st.replay.rate:1);const gain=st.audio.createGain();gain.gain.value=clamp(Number(st.settings.replayVolume??80)/100,0,1);source.connect(gain);gain.connect(st.audio.destination);if(st.recordDest)gain.connect(st.recordDest);const when=st.audio.currentTime+Math.max(0,-st.t/(1000*source.playbackRate.value)),offset=Math.max(0,st.t/1000);if(offset<st.music.duration)source.start(when,offset);st.source=source;st.musicGain=gain;}
   function play(){if(!st.replay||!st.map)return;st.playing=true;st.startedAt=performance.now();$("#play").textContent="Ⅱ";startMusic().catch(()=>{});}
@@ -420,15 +509,25 @@
       if(!vid)throw new Error("No video encoder is available on this PC.");
       // the song, sped up like playback, mixed off screen
       let audioBuf=null,aud=null;
-      if(st.music&&window.AudioEncoder&&window.OfflineAudioContext){
+      if(!st.hitsounds)await prepareHitsounds().catch(()=>{});
+      const hs=hitsoundGain()>0&&st.hitsounds&&st.hitsounds.length?st.hitsounds:null;
+      if((st.music||hs)&&window.AudioEncoder&&window.OfflineAudioContext){
         setExportProgress(0,"Preparing audio…");
-        const rate=48000,ch=Math.min(2,st.music.numberOfChannels)||2,k=Number($("#speed").value)*(st.replay.rate||1);
+        const rate=48000,ch=st.music?Math.min(2,st.music.numberOfChannels)||2:2,k=Number($("#speed").value)*(st.replay.rate||1);
         aud=await pickAudioCodec(vid.container,rate,ch);
         if(aud){
           const oc=new OfflineAudioContext(ch,Math.ceil(duration*rate),rate);
-          const src=oc.createBufferSource();src.buffer=st.music;src.playbackRate.value=k;
-          const gain=oc.createGain();gain.gain.value=clamp(Number(st.settings.replayVolume??80)/100,0,1);
-          src.connect(gain);gain.connect(oc.destination);src.start(-startT/1000/k,0);
+          if(st.music){
+            const src=oc.createBufferSource();src.buffer=st.music;src.playbackRate.value=k;
+            const gain=oc.createGain();gain.gain.value=clamp(Number(st.settings.replayVolume??80)/100,0,1);
+            src.connect(gain);gain.connect(oc.destination);src.start(-startT/1000/k,0);
+          }
+          if(hs){
+            // each hit's sounds at the moment of the hit in the video (hitsounds aren't sped up)
+            const g=hitsoundGain();
+            for(const h of hs){const at=(h.time-startT)/1000/k;if(at<0||at>duration)continue;
+              for(const b of h.sounds){const src=oc.createBufferSource(),gain=oc.createGain();src.buffer=b;gain.gain.value=g*h.volume*.8;src.connect(gain);gain.connect(oc.destination);src.start(at);}}
+          }
           audioBuf=await oc.startRendering();
         }
       }
@@ -502,11 +601,12 @@
   $("#seek").addEventListener("input",e=>{setTime(Number(e.target.value));if(st.playing)startMusic();});
   $("#speed").addEventListener("input",e=>{$("#speedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;st.playRate=Number(e.target.value);if(st.playing)startMusic();});
   $("#scrollSpeed").addEventListener("input",e=>{$("#scrollOut").textContent=String(e.target.value);render();});
+  $("#hitsoundVolume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayHitsoundVolume=value;$("#hitsoundVolumeOut").textContent=`${value}%`;window.desk.setSettings({replayHitsoundVolume:value});});$("#showCombo").addEventListener("change",render);
   $("#volume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayVolume=value;$("#volumeOut").textContent=`${value}%`;if(st.musicGain)st.musicGain.gain.value=value/100;window.desk.setSettings({replayVolume:value});});
   $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);

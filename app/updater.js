@@ -178,182 +178,155 @@ function canWrite(dir) {
   }
 }
 
-// ---------- installer ----------
-// Runs after the app exits. Shows its own little progress window, waits for every
-// process running from the install folder to close, copies the new files over the
-// old ones (keeping a backup of each one it replaces), then starts the app again.
-// If anything goes wrong it puts the old files back and starts the old version,
-// and leaves a note the app shows on its next start.
-const INSTALLER_PS1 = String.raw`param(
-  [int]$WaitPid,
-  [string]$InstallDir,
-  [string]$StageDir,
-  [string]$ExeName,
-  [string]$Version,
-  [string]$WorkDir,
-  [string]$ResultPath
-)
-$ErrorActionPreference = 'Stop'
-$LogPath = Join-Path $WorkDir 'update.log'
-function Log([string]$m) {
-  try { Add-Content -LiteralPath $LogPath -Value ('[' + (Get-Date -Format 'HH:mm:ss.fff') + '] ' + $m) } catch {}
+// ---------- installing ----------
+function walk(dir, base = dir, out = []) {
+  for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, d.name);
+    if (d.isDirectory()) walk(p, base, out);
+    else if (d.isFile()) out.push(path.relative(base, p));
+  }
+  return out;
 }
-function Save-Result([bool]$ok, [string]$msg) {
+function sameFile(a, b) {
   try {
-    $o = @{ ok = $ok; version = $Version; message = $msg; log = $LogPath; at = (Get-Date).ToString('o') }
-    [IO.File]::WriteAllText($ResultPath, (ConvertTo-Json $o -Compress), (New-Object Text.UTF8Encoding $false))
-  } catch { Log ('could not save result: ' + $_) }
+    const sa = fs.statSync(a), sb = fs.statSync(b);
+    if (sa.size !== sb.size) return false;
+    const crypto = require("crypto");
+    const h = (f) => crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex");
+    return h(a) === h(b);
+  } catch {
+    return false;
+  }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function retry(fn, tries = 1, waitMs = 250) {
+  for (let i = 1; ; i++) {
+    try {
+      return fn();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await sleep(waitMs);
+    }
+  }
 }
 
-# ---- progress window ----
-$form = $null; $label = $null; $bar = $null
-try {
-  Add-Type -AssemblyName System.Windows.Forms
-  Add-Type -AssemblyName System.Drawing
-  [System.Windows.Forms.Application]::EnableVisualStyles()
-  $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'Kits Mania Tools'
-  $form.ClientSize = New-Object System.Drawing.Size(420, 96)
-  $form.StartPosition = 'CenterScreen'
-  $form.FormBorderStyle = 'FixedDialog'
-  $form.MaximizeBox = $false
-  $form.MinimizeBox = $false
-  $form.ControlBox = $false
-  $form.TopMost = $true
-  $form.ShowInTaskbar = $true
-  $form.BackColor = [System.Drawing.Color]::FromArgb(18, 18, 24)
-  $label = New-Object System.Windows.Forms.Label
-  $label.ForeColor = [System.Drawing.Color]::White
-  $label.Font = New-Object System.Drawing.Font('Segoe UI', 10)
-  $label.Location = New-Object System.Drawing.Point(16, 16)
-  $label.Size = New-Object System.Drawing.Size(388, 24)
-  $label.Text = 'Updating to ' + $Version + '...'
-  $bar = New-Object System.Windows.Forms.ProgressBar
-  $bar.Location = New-Object System.Drawing.Point(16, 52)
-  $bar.Size = New-Object System.Drawing.Size(388, 22)
-  $bar.Minimum = 0
-  $bar.Maximum = 100
-  $bar.Style = 'Marquee'
-  $bar.MarqueeAnimationSpeed = 30
-  $form.Controls.Add($label)
-  $form.Controls.Add($bar)
-  $form.Show()
-  [System.Windows.Forms.Application]::DoEvents()
-} catch { $form = $null; Log ('no progress window: ' + $_) }
-
-function Ui([string]$text, [int]$pct) {
-  if (-not $form) { return }
+// Copies every file of the new version over the app's folder. A file in use (the running .exe,
+// its DLLs) can still be renamed on Windows, so the old one is moved aside as *.kmt-old and the new
+// one written in its place; failing that it's written over in place. Files that are already the
+// same are skipped (Electron's own files rarely change). If something can't be replaced, everything
+// already changed is put back and that file is reported in `blocked`.
+async function installInPlace(stageDir, installDir, { onProgress = () => {}, log = () => {}, tries = 1, backupDir } = {}) {
+  const files = walk(stageDir);
+  const changed = [];
+  const blocked = [];
+  let i = 0;
+  for (const rel of files) {
+    i++;
+    if (i % 4 === 0 || i === files.length) onProgress(i, files.length);
+    const src = path.join(stageDir, rel), dest = path.join(installDir, rel);
+    if (fs.existsSync(dest) && sameFile(src, dest)) continue;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    if (!fs.existsSync(dest)) {
+      await retry(() => fs.copyFileSync(src, dest), tries);
+      changed.push({ rel, how: "new" });
+      continue;
+    }
+    const old = dest + ".kmt-old";
+    try {
+      try { fs.unlinkSync(old); } catch {}
+      await retry(() => fs.renameSync(dest, old), tries);
+      try {
+        await retry(() => fs.copyFileSync(src, dest), tries);
+      } catch (e) {
+        try { fs.renameSync(old, dest); } catch {}
+        throw e;
+      }
+      changed.push({ rel, how: "renamed", old });
+      log(`replaced ${rel} (old one moved aside)`);
+      continue;
+    } catch (e) {
+      log(`couldn't move ${rel} aside: ${e.code || e.message}`);
+    }
+    // write over it, keeping a copy to put back
+    const bak = path.join(backupDir, rel);
+    try {
+      fs.mkdirSync(path.dirname(bak), { recursive: true });
+      fs.copyFileSync(dest, bak);
+      await retry(() => fs.writeFileSync(dest, fs.readFileSync(src)), tries);
+      changed.push({ rel, how: "overwritten", bak });
+      log(`replaced ${rel} (written over)`);
+    } catch (e) {
+      log(`couldn't replace ${rel}: ${e.code || e.message}`);
+      blocked.push(rel);
+      break;
+    }
+  }
+  if (blocked.length) undo(changed, installDir, log);
+  return { changed, blocked, total: files.length };
+}
+function undo(changed, installDir, log = () => {}) {
+  for (const c of changed.slice().reverse()) {
+    const dest = path.join(installDir, c.rel);
+    try {
+      if (c.how === "new") fs.unlinkSync(dest);
+      else if (c.how === "renamed") {
+        try { fs.unlinkSync(dest); } catch {}
+        fs.renameSync(c.old, dest);
+      } else if (c.how === "overwritten") fs.writeFileSync(dest, fs.readFileSync(c.bak));
+    } catch (e) {
+      log(`couldn't put back ${c.rel}: ${e.code || e.message}`);
+    }
+  }
+}
+// old files moved aside by the last update; gone once nothing has them open any more
+function cleanOld(dir) {
   try {
-    if ($text) { $label.Text = $text }
-    if ($pct -lt 0) { $bar.Style = 'Marquee' } else { $bar.Style = 'Continuous'; $bar.Value = [Math]::Max(0, [Math]::Min(100, $pct)) }
-    [System.Windows.Forms.Application]::DoEvents()
+    for (const rel of walk(dir)) if (rel.endsWith(".kmt-old")) try { fs.unlinkSync(path.join(dir, rel)); } catch {}
   } catch {}
 }
-function Pause-Ui([int]$ms) {
-  $end = (Get-Date).AddMilliseconds($ms)
-  do { if ($form) { try { [System.Windows.Forms.Application]::DoEvents() } catch {} }; Start-Sleep -Milliseconds 40 } while ((Get-Date) -lt $end)
+
+// Fallback when a file couldn't be replaced while the app was running: the downloaded copy of the
+// new version is started from the update folder with --kmt-install. It waits for the old app to
+// close, copies itself into the app's folder, and opens it.
+function selfInstallArgs(argv) {
+  const get = (k) => { const a = argv.find((x) => x.startsWith(`--kmt-${k}=`)); return a ? a.slice(k.length + 7) : ""; };
+  return get("install") ? { installDir: get("install"), waitPid: Number(get("wait")) || 0, resultPath: get("result"), version: get("version"), workDir: get("work") } : null;
 }
-
-function App-Processes {
-  $prefix = $InstallDir.TrimEnd('\') + '\'
-  @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
-    $p = $null
-    try { $p = $_.Path } catch {}
-    $p -and $p.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)
-  })
-}
-
-function Copy-WithRetry([string]$from, [string]$to) {
-  for ($try = 1; $try -le 20; $try++) {
-    try { [IO.File]::Copy($from, $to, $true); return }
-    catch {
-      if ($try -eq 20) { throw }
-      Pause-Ui 250
-    }
-  }
-}
-
-$backupDir = Join-Path $WorkDir 'backup'
-$replaced = New-Object System.Collections.ArrayList
-$created = New-Object System.Collections.ArrayList
-$exePath = Join-Path $InstallDir $ExeName
-try {
-  Log ('updating ' + $InstallDir + ' to ' + $Version)
-  Ui 'Waiting for Kits Mania Tools to close...' -1
-  # wait for the app and all of its helper processes to exit (up to 20 s, then close them)
-  $deadline = (Get-Date).AddSeconds(20)
-  while ($true) {
-    $left = App-Processes
-    if ($left.Count -eq 0) { break }
-    if ((Get-Date) -gt $deadline) {
-      Log ('closing leftover processes: ' + (($left | ForEach-Object { $_.ProcessName + ':' + $_.Id }) -join ', '))
-      $left | ForEach-Object { try { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue } catch {} }
-      Pause-Ui 1500
-      if ((App-Processes).Count -gt 0) { throw 'Kits Mania Tools is still running and could not be closed.' }
-      break
-    }
-    Pause-Ui 200
-  }
-  Pause-Ui 400
-
-  $stageRoot = (Resolve-Path -LiteralPath $StageDir).ProviderPath.TrimEnd('\')
-  $files = @(Get-ChildItem -LiteralPath $stageRoot -Recurse -Force -File)
-  if ($files.Count -eq 0) { throw 'The update folder is empty.' }
-  New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-  $i = 0
-  foreach ($f in $files) {
-    $i++
-    $rel = $f.FullName.Substring($stageRoot.Length + 1)
-    $dest = Join-Path $InstallDir $rel
-    $destDir = Split-Path -Parent $dest
-    if (-not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
-    if (Test-Path -LiteralPath $dest) {
-      $bak = Join-Path $backupDir $rel
-      $bakDir = Split-Path -Parent $bak
-      if (-not (Test-Path -LiteralPath $bakDir)) { New-Item -ItemType Directory -Path $bakDir -Force | Out-Null }
-      Copy-WithRetry $dest $bak
-      [void]$replaced.Add($rel)
-    } else {
-      [void]$created.Add($rel)
-    }
-    Copy-WithRetry $f.FullName $dest
-    if (($i % 3) -eq 0 -or $i -eq $files.Count) {
-      Ui ('Installing ' + $Version + '...  ' + $i + ' / ' + $files.Count + ' files') ([int](100 * $i / $files.Count))
-    }
-  }
-  if (-not (Test-Path -LiteralPath $exePath)) { throw 'The new app file is missing after copying.' }
-  Log ('copied ' + $files.Count + ' files')
-  Save-Result $true ''
-  Ui ('Starting Kits Mania Tools ' + $Version + '...') 100
-  Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
-  Pause-Ui 1200
-  try { Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue } catch {}
-  try { Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue } catch {}
-  try { Remove-Item -LiteralPath (Join-Path $WorkDir 'update.zip') -Force -ErrorAction SilentlyContinue } catch {}
-  Log 'done'
-} catch {
-  $err = [string]$_
-  Log ('FAILED: ' + $err)
-  Ui 'Update failed, restoring the previous version...' -1
-  foreach ($rel in $replaced) {
-    try { Copy-WithRetry (Join-Path $backupDir $rel) (Join-Path $InstallDir $rel) } catch { Log ('restore failed for ' + $rel + ': ' + $_) }
-  }
-  foreach ($rel in $created) {
-    try { Remove-Item -LiteralPath (Join-Path $InstallDir $rel) -Force -ErrorAction SilentlyContinue } catch {}
-  }
-  Save-Result $false $err
-  if ($form) {
+function runSelfInstall(app, BrowserWindow, opts) {
+  const { spawn } = require("child_process");
+  const logPath = path.join(opts.workDir || path.dirname(process.execPath), "update.log");
+  const log = (m) => { try { fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${m}\n`); } catch {} };
+  const save = (ok, message) => { try { fs.writeFileSync(opts.resultPath, JSON.stringify({ ok, version: opts.version, message, log: logPath, at: new Date().toISOString() })); } catch {} };
+  const exeName = path.basename(process.execPath);
+  app.whenReady().then(async () => {
+    const w = new BrowserWindow({ width: 440, height: 130, frame: false, resizable: false, alwaysOnTop: true, backgroundColor: "#16161e", show: true, webPreferences: { sandbox: true } });
+    await w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(`<body style="margin:0;padding:18px 20px;background:#16161e;color:#f4f4f7;font:600 14px Segoe UI,sans-serif"><div id=t>Installing Kits Mania Tools ${opts.version}…</div><div style="height:10px;margin-top:14px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden"><i id=b style="display:block;height:100%;width:0;background:linear-gradient(90deg,#7dd3fc,#c084fc)"></i></div><div id=s style="margin-top:8px;opacity:.7;font-size:12px">Waiting for the app to close…</div></body>`)).catch(() => {});
+    const ui = (pct, text) => w.webContents.executeJavaScript(`document.getElementById("b").style.width="${pct}%";${text ? `document.getElementById("s").textContent=${JSON.stringify(text)};` : ""}`).catch(() => {});
+    log(`self-install ${opts.version} into ${opts.installDir}`);
     try {
-      $form.TopMost = $false
-      $nl = [Environment]::NewLine
-      [void][System.Windows.Forms.MessageBox]::Show(('The update to ' + $Version + " didn't install:" + $nl + $nl + $err + $nl + $nl + 'Your previous version will open again. Details: ' + $LogPath), 'Kits Mania Tools', 'OK', 'Warning')
-    } catch {}
-  }
-  if (Test-Path -LiteralPath $exePath) { try { Start-Process -FilePath $exePath -WorkingDirectory $InstallDir } catch { Log ('could not reopen: ' + $_) } }
-  exit 1
-} finally {
-  if ($form) { try { $form.Close() } catch {} }
+      for (let i = 0; i < 150 && opts.waitPid; i++) {
+        try { process.kill(opts.waitPid, 0); } catch { break; }
+        await sleep(200);
+      }
+      await sleep(500);
+      const r = await installInPlace(path.dirname(process.execPath), opts.installDir, {
+        tries: 40,
+        backupDir: path.join(opts.workDir || path.dirname(process.execPath), "backup"),
+        log,
+        onProgress: (d, t) => ui(Math.round((100 * d) / t), `Copying files… ${d} / ${t}`),
+      });
+      if (r.blocked.length) throw new Error(`${r.blocked[0]} is still in use`);
+      save(true, "");
+      log("done");
+      ui(100, "Starting the new version…");
+      spawn(path.join(opts.installDir, exeName), [], { detached: true, stdio: "ignore", cwd: opts.installDir }).unref();
+    } catch (e) {
+      log(`FAILED: ${e.message}`);
+      save(false, e.message);
+      try { spawn(path.join(opts.installDir, exeName), [], { detached: true, stdio: "ignore", cwd: opts.installDir }).unref(); } catch {}
+    }
+    setTimeout(() => app.exit(0), 800);
+  });
 }
-`;
 
-module.exports = { download, extractZip, findAppRoot, canWrite, INSTALLER_PS1, fs };
+module.exports = { download, extractZip, findAppRoot, canWrite, installInPlace, cleanOld, selfInstallArgs, runSelfInstall, fs };

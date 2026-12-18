@@ -140,7 +140,11 @@
     const bgLine = (sections["events"] || []).find(x => /^0\s*,\s*0\s*,/.test(x));
     const bg = bgLine && /"([^"]+)"/.exec(bgLine);
     const length=notes.reduce((end,n)=>Math.max(end,n.end),0);
-    return { hash: md5Hex(bytes), keys, notes, length, title: metadata.TitleUnicode || metadata.Title || "Untitled", artist: metadata.ArtistUnicode || metadata.Artist || "Unknown artist", creator: metadata.Creator || "", version: metadata.Version || "", audio: general.AudioFilename || "", background: bg && bg[1] || "" };
+    // timing points, for hitsounds: time, sample set (1 normal, 2 soft, 3 drum), custom sample index, volume
+    const timing = (sections["timingpoints"] || []).map(x => x.split(",").map(Number)).filter(f => Number.isFinite(f[0]))
+      .map(f => ({ time: f[0], set: f[3] || 0, index: f[4] || 0, volume: Number.isFinite(f[5]) ? f[5] : 100 })).sort((a, b) => a.time - b.time);
+    const sampleSet = String(general.SampleSet || "Normal").toLowerCase();
+    return { hash: md5Hex(bytes), keys, notes, length, timing, sampleSet, title: metadata.TitleUnicode || metadata.Title || "Untitled", artist: metadata.ArtistUnicode || metadata.Artist || "Unknown artist", creator: metadata.Creator || "", version: metadata.Version || "", audio: general.AudioFilename || "", background: bg && bg[1] || "" };
   }
 
   window.MFReplayCore = { parseOsr, parseMap, md5Hex };
