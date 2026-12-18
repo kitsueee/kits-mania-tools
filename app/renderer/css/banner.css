@@ -96,3 +96,5 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .lnrow .e { color: #6cc4ff; }
 .lnrow .l { color: #ffad6b; }
 .lnrow .dimmed { font-weight: 600; }
+.score .pauses { margin-top: 5px; font-size: 13px; font-weight: 700; color: #ffb36b; }
+.score .pauses b { color: var(--text); }

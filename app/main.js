@@ -64,6 +64,7 @@ const DEFAULTS = {
   earlyLate: true,
   overall: true,
   showPP: true,
+  showPauses: true,
   discordWebhook: "",
   discordAuto: false,
   discordMinAcc: 0,

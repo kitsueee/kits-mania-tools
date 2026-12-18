@@ -23,6 +23,7 @@
     earlyLate: true,
     overall: true,
     showPP: true,
+    showPauses: true,
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -49,6 +50,7 @@
     liveAt: 0,
     rate: 1,
     paused: false,
+    pauses: { count: 0, ms: 0, since: 0 },
     stateNum: -1,
     mods: { mirror: false, hr: false, ez: false, v2: false, random: false, coop: false },
     playing: false,
@@ -137,8 +139,26 @@
       const completed = !failed && end != null && (st.maxLive || 0) >= end - 1000;
       if (mine && completed && window.MFShell && window.MFShell.onPlayEnd) setTimeout(() => window.MFShell.onPlayEnd(), 1500);
     }
-    st.paused = !!(d.game && d.game.paused);
     st.stateNum = stateNum;
+    // pauses: osu! says so (game.paused), or the song clock stops moving mid-play
+    {
+      const liveNow = d.beatmap && d.beatmap.time ? d.beatmap.time.live : 0, now = performance.now();
+      if (liveNow !== st.pauseLive) {
+        st.pauseLive = liveNow;
+        st.pauseLiveAt = now;
+      }
+      const stalled = st.playing && wasPlaying && st.hasData && now - (st.pauseLiveAt || now) > 450;
+      const pausedNow = st.playing && (!!(d.game && d.game.paused) || stalled);
+      const P = st.pauses;
+      if (pausedNow && !st.paused) {
+        P.count++;
+        P.since = Date.now() - (stalled && !(d.game && d.game.paused) ? now - st.pauseLiveAt : 0);
+      } else if (!pausedNow && st.paused && P.since) {
+        P.ms += Date.now() - P.since;
+        P.since = 0;
+      }
+      st.paused = pausedNow;
+    }
 
     const live = d.beatmap && d.beatmap.time ? d.beatmap.time.live : 0;
     if (st.playing) {
@@ -363,6 +383,26 @@
     });
   }
 
+  // how many times the play was paused and for how long altogether
+  function pauseInfo() {
+    const P = st.pauses;
+    if (!P || !P.count) return null;
+    const ms = P.ms + (P.since ? Date.now() - P.since : 0);
+    return { count: P.count, ms, text: `${P.count} pause${P.count === 1 ? "" : "s"} · ${fmtPause(ms)}` };
+  }
+  function fmtPause(ms) {
+    const s = Math.round(ms / 1000);
+    return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+  }
+  function pausesHTML() {
+    if (settings.showPauses === false) return "";
+    if (st.stateNum !== 2 && st.stateNum !== 7) return "";
+    const p = pauseInfo();
+    const live = st.paused;
+    if (!p) return "";
+    return `<div class="pauses${live ? " live" : ""}">${live ? "PAUSED · " : ""}<span class="v">${p.count}</span> pause${p.count === 1 ? "" : "s"} · <span class="v">${fmtPause(p.ms)}</span> paused</div>`;
+  }
+
   function ppHTML() {
     if (settings.showPP === false || !st.pp) return "";
     const p = st.pp;
@@ -426,6 +466,8 @@
 
   function newPlay() {
     st.maxLive = 0;
+    st.pauses = { count: 0, ms: 0, since: 0 };
+    st.paused = false;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
@@ -754,7 +796,7 @@
         : "";
     app.innerHTML = `<div class="hands">
         ${handHTML("left", "LEFT HAND", L, names)}
-        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${ppHTML()}${danHTML(keys)}</div>
+        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${ppHTML()}${pausesHTML()}${danHTML(keys)}</div>
         ${handHTML("right", "RIGHT HAND", R, names)}
       </div>
       <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`;
@@ -772,6 +814,7 @@
         st.dirty = true;
       }
     }
+    if (st.paused && now - (frame.lastDraw || 0) > 500) st.dirty = true;
     if (!st.dirty || now - (frame.lastDraw || 0) < 90) return;
     st.dirty = false;
     frame.lastDraw = now;
@@ -889,7 +932,7 @@
 
   // the message that goes with the banner on Discord: the song, who played it, and when it was set
   // ---- the Discord message, from the player's own template ----
-  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nSet {datetime} ({ago})";
+  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nPaused: {pauses}\nSet {datetime} ({ago})";
   // earlier versions' default; people who never changed it get the new one
   const OLD_DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns} · LN ratio: {lnratio}\nSet {datetime} ({ago})";
   const userTemplate = () => (settings.discordTemplate && settings.discordTemplate.trim() !== OLD_DEFAULT_TEMPLATE ? settings.discordTemplate : DEFAULT_TEMPLATE);
@@ -945,6 +988,7 @@
       dan: dd && dd.dan ? md(danName(dd.dan)) : "",
       lns: lnStats ? `${lnStats.count} (${lnStats.ratio.toFixed(1)}%)` : "",
       lnratio: lnStats ? `${lnStats.ratio.toFixed(1)}%` : "",
+      pauses: settings.showPauses !== false && pauseInfo() ? pauseInfo().text : "",
       lnrelease: relText(rel && rel.all),
       lnleft: relText(rel && rel.L),
       lnright: relText(rel && rel.R),
@@ -1092,6 +1136,7 @@
       dan,
       lns: mapLnStats(),
       lnRelease: releaseSummary(x),
+      pauses: settings.showPauses !== false ? pauseInfo() : null,
       skill,
       msd: dd && dd.msd != null ? dd.msd : null,
       msdName: `${dd && dd.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`,
