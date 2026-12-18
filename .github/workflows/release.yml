@@ -77,7 +77,7 @@ jobs:
           New-Item -ItemType Directory -Force bin | Out-Null
           Copy-Item ../dancalc/target/release/dancalc.exe bin/dancalc.exe
           npx @electron/packager . "Kits Mania Tools" --platform=win32 --arch=x64 --out=../out --overwrite `
-            --icon=assets/icon.ico --app-version=$env:VERSION `
+            --icon=assets/icon.ico --app-version=$env:VERSION --asar `
             --win32metadata.CompanyName=kitsueee --win32metadata.ProductName="Kits Mania Tools" --win32metadata.FileDescription="Kits Mania Tools" `
             --ignore="^/bin" --ignore="^/node_modules" --extra-resource=bin/dancalc.exe
           if ($LASTEXITCODE -ne 0) { throw "packager failed" }
@@ -90,10 +90,7 @@ jobs:
           $dir = "out/Kits Mania Tools-win32-x64"
           if (!(Test-Path "$dir/Kits Mania Tools.exe")) { throw "app exe missing" }
           if (!(Test-Path "$dir/resources/dancalc.exe")) { throw "dancalc.exe missing" }
-          # shipped unpacked (resources/app, no app.asar): Electron loads resources/app first, and the
-          # updaters in 1.6.6 and 1.6.7 can't unpack a file named *.asar
-          if (!(Test-Path "$dir/resources/app/main.js")) { throw "resources/app missing" }
-          if (Test-Path "$dir/resources/app.asar") { throw "app.asar should not be in the package" }
+          if (!(Test-Path "$dir/resources/app.asar")) { throw "app.asar missing" }
           # files at the top of the zip, no folder around them (the in-app updater expects either)
           Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Mania-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
           git archive --format=zip --prefix="kits-mania-tools-$env:VERSION/" -o "Kits-Mania-Tools-source-$env:VERSION.zip" HEAD
