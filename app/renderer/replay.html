@@ -46,7 +46,7 @@
           <section class="panel compact">
             <h2>Video export</h2>
             <div class="twoFields"><label>Resolution<select id="resolution"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p</option></select></label><label>Frame rate<select id="fps"><option>30</option><option selected>60</option><option>120</option></select></label></div>
-            <button id="exportVideo" class="primary export" disabled>Export video</button><div id="exportStatus" class="status"></div>
+            <button id="exportVideo" class="primary export" disabled>Export video</button><div id="exportBar" class="exportBar" hidden><i></i></div><div id="exportStatus" class="status"></div><button id="cancelExport" class="button export" hidden>Cancel export</button>
           </section>
           <div id="log" role="status"></div>
         </aside>
@@ -59,6 +59,8 @@
       </div>
     </div>
     <script src="js/skinart.js"></script>
+    <script src="js/vendor/mp4-muxer.js"></script>
+    <script src="js/vendor/webm-muxer.js"></script>
     <script src="js/replay-core.js"></script>
     <script src="js/replay.js"></script>
   </body>

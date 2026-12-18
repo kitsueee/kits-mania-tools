@@ -86,3 +86,13 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 
 .ppline { display: flex; justify-content: flex-end; align-items: baseline; gap: 12px; margin-top: 4px; font-size: 15px; font-weight: 700; color: var(--dim); }
 .ppline b { font-size: 26px; font-weight: 800; color: #fff; background-image: linear-gradient(180deg, #ffffff, #c9cbff); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+
+/* long notes: count and release timing */
+.lnrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 10px; padding: 9px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.32); border-left: 3px solid #46c7b8; font-size: 14px; font-weight: 700; color: var(--dim); }
+.lnrow .lt, .lnrow .lt2 { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: #6fded0; }
+.lnrow .lt2 { margin-left: 4px; }
+.lnrow .rp em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--dim); margin-right: 5px; }
+.lnrow b { color: var(--text); }
+.lnrow .e { color: #6cc4ff; }
+.lnrow .l { color: #ffad6b; }
+.lnrow .dimmed { font-weight: 600; }

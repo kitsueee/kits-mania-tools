@@ -73,7 +73,7 @@
   // the Discord message editor: insert fields where the cursor is, preview as you type
   const TAGS = [
     ["title", "Song title"], ["artist", "Artist"], ["diff", "Difficulty"], ["mapper", "Mapper"], ["keys", "Keys"], ["mods", "Mods"], ["rate", "Rate"],
-    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"],
+    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"], ["lnrelease", "LN release timing"], ["lnleft", "LN release, left hand"], ["lnright", "LN release, right hand"], ["lnfingers", "LN release per finger"],
     ["dan", "Dan"], ["msd", "MSD"], ["judgements", "All judgements"], ["marv", "MARV"], ["perf", "PERF"], ["great", "GREAT"], ["good", "GOOD"],
     ["bad", "BAD"], ["miss", "MISS"], ["ratio", "MARV:PERF"], ["left", "Left hand"], ["right", "Right hand"],
     ["ping", "Ping the people set below"], ["datetime", "Date and time"], ["date", "Date"], ["time", "Time"], ["ago", "Time ago"],

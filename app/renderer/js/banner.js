@@ -34,7 +34,7 @@
         .join(" · ");
       dan = `<div class="danline">${d.dan.img ? `<img src="${d.dan.img}" alt="">` : ""}<span class="dan${d.dan.ln ? " ln" : ""}">${esc(d.dan.name)}</span>${
         d.dan.other ? `<span class="dan${d.dan.other.ln ? " ln" : ""}" style="font-size:16px">${esc(d.dan.other.name)}</span>` : ""
-      }<span class="meta">${meta}${d.lns ? `${meta ? " · " : ""}<b>${d.lns.count}</b> LNs (${d.lns.ratio.toFixed(1)}%)` : ""}</span></div>`;
+      }<span class="meta">${meta}</span></div>`;
     }
     const o = d.overall;
     const score = o
@@ -47,7 +47,7 @@
       .map((f) => {
         const x = [];
         if (f.early != null) x.push(`<span class="e">early ${f.early}%</span> · <span class="l">late ${f.late}%</span>`);
-        if (f.rel) x.push(`<span class="r">rel</span> <b>${f.rel.abs.toFixed(1)}ms</b> · ${esc(f.rel.side)}`);
+        if (f.rel) x.push(`<span class="r">LN rel</span> <b>${f.rel.abs.toFixed(1)}ms</b> · ${esc(f.rel.side)}`);
         const fill = f.acc == null ? 0 : Math.max(0, Math.min(1, (f.acc - d.fillFrom) / (100 - d.fillFrom)));
         return `<div class="finger h${f.hand}"><div class="fh"><span class="fn">${esc(f.label)}</span><span class="fa">${f.acc == null ? "–" : f.acc.toFixed(1)}</span></div>
           <div class="bar"><i style="width:${(fill * 100).toFixed(1)}%"></i></div>
@@ -55,11 +55,19 @@
           <div class="fx">${f.ratio ? `${esc(f.ratio)}<br>` : ""}${x.join("<br>")}</div></div>`;
       })
       .join("");
+    const rel = d.lnRelease;
+    const relPart = (label, r) => (r ? `<span class="rp"><em>${label}</em><b>${r.abs.toFixed(1)}ms</b> off · <span class="${r.mean < 0 ? "e" : "l"}">${esc(r.side)}</span></span>` : "");
+    const lnRow = rel || (d.lns && d.lns.count)
+      ? `<div class="lnrow"><span class="lt">LONG NOTES</span>${d.lns && d.lns.count ? `<span class="rp"><b>${d.lns.count}</b> LNs · <b>${d.lns.ratio.toFixed(1)}%</b></span>` : ""}${
+          rel ? `<span class="lt2">RELEASE</span>${relPart("All", rel.all)}${relPart("Left", rel.L)}${relPart("Right", rel.R)}` : `<span class="rp dimmed">osu! didn't report release timing</span>`
+        }</div>`
+      : "";
     const density = d.density ? `<div class="density">${d.density.map((v) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%"></i>`).join("")}</div>` : "";
     root.innerHTML = `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
       <div class="inner${d.fingers.length >= 6 ? " many" : ""}">
         <div class="top"><div class="map"><div class="title">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div>${dan}</div>${score}</div>
         <div class="fingers">${fingers}</div>
+        ${lnRow}
         ${density}
         <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>
       </div>`;

@@ -857,7 +857,10 @@
 
   // the message that goes with the banner on Discord: the song, who played it, and when it was set
   // ---- the Discord message, from the player's own template ----
-  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns} · LN ratio: {lnratio}\nSet {datetime} ({ago})";
+  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns}\nLN release: {lnrelease}\nSet {datetime} ({ago})";
+  // earlier versions' default; people who never changed it get the new one
+  const OLD_DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns} · LN ratio: {lnratio}\nSet {datetime} ({ago})";
+  const userTemplate = () => (settings.discordTemplate && settings.discordTemplate.trim() !== OLD_DEFAULT_TEMPLATE ? settings.discordTemplate : DEFAULT_TEMPLATE);
   const md = (t) => String(t == null ? "" : t).replace(/[*_~`|<>\\@]/g, "\\$&");
   function mapLnStats() {
     const notes = st.map && st.map.notes;
@@ -865,6 +868,17 @@
     const count = notes.reduce((n, note) => n + (note.end != null ? 1 : 0), 0);
     return { count, ratio: notes.length ? count * 100 / notes.length : 0 };
   }
+
+  // LN release timing for the whole play and each hand (null when osu! didn't report any)
+  function releaseSummary(x) {
+    const ri = st.relInfo;
+    if (!x || !ri || !ri.holds || !ri.reported) return null;
+    const one = (s) => (s && s.release ? { abs: s.release.abs, mean: s.release.mean, n: s.release.n, side: sideText(s.release.mean) } : null);
+    const all = one(E.combine(x.rows.map((r) => x.snap[r.col]), st.mods.v2));
+    if (!all) return null;
+    return { all, L: one(x.L), R: one(x.R) };
+  }
+  const relText = (r) => (r ? `${r.abs.toFixed(1)}ms off on avg (${r.side})` : "");
 
   // what each {name} stands for. strings already safe for Discord's markdown
   function discordFields(x) {
@@ -880,6 +894,7 @@
     const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
     const k = Math.round((dd && dd.keys) || x.keys || 0);
     const lnStats = mapLnStats();
+    const rel = releaseSummary(x);
     const f = {
       title: md(bm.title || ""),
       artist: md(bm.artist || ""),
@@ -898,6 +913,10 @@
       dan: dd && dd.dan ? md(danName(dd.dan)) : "",
       lns: lnStats ? `${lnStats.count} (${lnStats.ratio.toFixed(1)}%)` : "",
       lnratio: lnStats ? `${lnStats.ratio.toFixed(1)}%` : "",
+      lnrelease: relText(rel && rel.all),
+      lnleft: relText(rel && rel.L),
+      lnright: relText(rel && rel.R),
+      lnfingers: rel ? x.rows.map((r) => { const z = x.snap[r.col]; return z.release ? `${settings.names === "columns" ? `Col ${r.col + 1}` : `${r.hand === "T" ? "" : r.hand + " "}${r.finger}`} ${z.release.abs.toFixed(1)}ms (${sideText(z.release.mean)})` : ""; }).filter(Boolean).join(" · ") : "",
       msd: dd && dd.msd != null ? dd.msd.toFixed(2) : "",
       ratio: g && g.ratio != null ? `${g.ratio.toFixed(1)}:1` : "",
       left: x.L && x.L.acc != null ? `${fmtAcc(x.L.acc)}%` : "",
@@ -958,7 +977,7 @@
   function discordText() {
     const x = st.lastDrawn;
     if (!x) return "";
-    return fillTemplate(settings.discordTemplate || DEFAULT_TEMPLATE, discordFields(x));
+    return fillTemplate(userTemplate(), discordFields(x));
   }
 
   // the preview in Settings: this play if there is one, else a made-up one
@@ -1040,6 +1059,7 @@
       bg: st.checksum && st.checksum !== "demo" ? `http://${HOST}/files/beatmap/background?cs=${encodeURIComponent(st.checksum)}` : window.__demoBg || null,
       dan,
       lns: mapLnStats(),
+      lnRelease: releaseSummary(x),
       skill,
       msd: dd && dd.msd != null ? dd.msd : null,
       msdName: `${dd && dd.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`,
