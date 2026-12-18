@@ -24,8 +24,13 @@
     next.onload = () => {
       if (lastBg !== url) return;
       next.classList.add("on");
-      imgs[front].classList.remove("on");
+      const old = imgs[front];
+      old.classList.remove("on");
       front = 1 - front;
+      // let go of the old picture once it has faded out
+      setTimeout(() => {
+        if (old !== imgs[front] && !old.classList.contains("on")) old.removeAttribute("src");
+      }, 900);
     };
     next.onerror = () => {
       if (lastBg === url) imgs.forEach((i) => i.classList.remove("on"));

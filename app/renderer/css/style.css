@@ -465,3 +465,8 @@ body.grad .pp .ppnow { background-image: linear-gradient(180deg, #ffffff, #c9cbf
 .song .loved { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(255, 105, 180, 0.28); color: #ffc4de; font-weight: 800; }
 .mid .song.is-loved { color: #ff8fc8; }
 .song .cleared { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(80, 220, 140, 0.3); color: #c9ffd9; font-weight: 800; letter-spacing: 0.04em; }
+.lnslot { display: contents; }
+/* the LN picture: the skin's long note with the release lines drawn over it */
+.lnkeep { display: grid; justify-items: center; }
+.lnlayer { grid-area: 1 / 1; }
+canvas.lnart { width: 144px; height: 200px; }

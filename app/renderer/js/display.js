@@ -352,15 +352,21 @@
       lab1 = lab0 + dir * 12;
     }
     const sign = r.mean > 0.05 ? "+" : r.mean < -0.05 ? "−" : "";
-    return `<svg class="lnart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
-      <g ${up ? `transform="translate(0 ${H}) scale(1 -1)"` : ""}>${ln}
+    // two layers: the skin's long note, drawn once onto a canvas (only changes with the skin), and
+    // the release lines on top
+    const g = up ? `transform="translate(0 ${H}) scale(1 -1)"` : "";
+    return {
+      art: `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><g ${g}>${ln}</g></svg>`,
+      marks: `<svg class="lnart lnmarks" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+      <g ${g}>
         <rect x="-3" y="${Math.min(b1, b2)}" width="${lnW + 6}" height="${Math.abs(b2 - b1)}" fill="#6fded0" fill-opacity="0.16"/>
         <line x1="-3" x2="${lnW + 3}" y1="${yEnd}" y2="${yEnd}" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/>
         <line x1="-3" x2="${lnW + 3}" y1="${yYou}" y2="${yYou}" stroke="#6fded0" stroke-width="3"/>
       </g>
       <text x="${lnW + 8}" y="${lab0 + 4}" class="t0">release</text>
       <text x="${lnW + 8}" y="${lab1 + 4}" class="t1">${off ? (r.mean > 0 ? (up ? "▼ " : "▲ ") : up ? "▲ " : "▼ ") : ""}you ${sign}${Math.abs(r.mean).toFixed(1)}ms</text>
-    </svg>`;
+    </svg>`,
+    };
   }
 
   // ---- pp, with rosu-pp ----
@@ -708,7 +714,7 @@
     const r = s.release;
     if (!r) return `<div class="rel"><em>REL</em> –</div>`;
     return `<div class="rel"><em>REL</em> <span class="v">${r.abs.toFixed(1)}ms</span> off · <span class="v">${sideText(r.mean)}</span></div>${
-      settings.releaseArt ? lnArt(s.col, r) : ""
+      settings.releaseArt ? lnSlot(s.col, lnArt(s.col, r)) : ""
     }`;
   }
 
@@ -909,16 +915,17 @@
       settings.showReleases && ri && ri.holds && !ri.reported && st.matcher && st.matcher.hitCount > 40
         ? `<div class="relnote">osu! isn't reporting LN release timing here, so releases can't be shown.</div>`
         : "";
-    app.innerHTML = `<div class="hands">
+    setHTML(`<div class="hands">
         ${handHTML("left", "LEFT HAND", L, names)}
         <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${ppHTML()}${pausesHTML()}${danHTML(keys)}</div>
         ${handHTML("right", "RIGHT HAND", R, names)}
       </div>
-      <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`;
+      <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`);
   }
 
+  // runs 20 times a second while playing, 4 times a second otherwise (no loop at the screen's refresh rate)
   function frame() {
-    requestAnimationFrame(frame);
+    setTimeout(frame, st.playing ? 50 : 250);
     if (demo) return;
     updatePlaybar();
     const now = performance.now();
@@ -930,7 +937,8 @@
       }
     }
     if (st.paused && now - (frame.lastDraw || 0) > 500) st.dirty = true;
-    if (!st.dirty || now - (frame.lastDraw || 0) < 90) return;
+    // counters redraw up to 5 times a second during a play
+    if (!st.dirty || now - (frame.lastDraw || 0) < (st.playing ? 200 : 90)) return;
     st.dirty = false;
     frame.lastDraw = now;
     try {
@@ -938,7 +946,113 @@
     } catch (e) {
       // never just go blank: say what broke, so it can be reported
       console.error(e);
-      app.innerHTML = message("Something went wrong drawing this play", `${(e && e.message) || e} (${st.map ? st.map.keys + "K" : "no map"})`);
+      setHTML(message("Something went wrong drawing this play", `${(e && e.message) || e} (${st.map ? st.map.keys + "K" : "no map"})`));
+    }
+  }
+
+  // rebuilding the page is the expensive part (style, layout, paint), so skip it when nothing changed
+  let lastHTML = "";
+  // Each finger's LN picture (skin images, tiled body) is kept as its own element, set again only
+  // when that picture changes, and moved into the page after each rebuild instead of being redrawn.
+  const lnKeep = new Map();
+  function lnSlot(col, pic) {
+    if (!pic) return "";
+    let k = lnKeep.get(col);
+    if (!k) {
+      const el = document.createElement("div");
+      el.className = "lnkeep";
+      el.innerHTML = `<div class="lnlayer art"></div><div class="lnlayer marks"></div>`;
+      lnKeep.set(col, (k = { el, art: null, marks: null }));
+    }
+    if (k.art !== pic.art) {
+      k.art = pic.art;
+      paintArt(k.el.firstChild, pic.art);
+    }
+    if (k.marks !== pic.marks) k.el.lastChild.innerHTML = k.marks = pic.marks;
+    return `<div class="lnslot" data-col="${col}"></div>`;
+  }
+  // Draws the skin part of an LN picture into a canvas once. Skins can have huge body images
+  // (tens of thousands of pixels tall); as SVG they were scaled down again on every repaint.
+  const artImages = new Map();
+  function artImage(url) {
+    let im = artImages.get(url);
+    if (!im) {
+      im = new Image();
+      im.decoding = "async";
+      im.src = url;
+      artImages.set(url, im);
+    }
+    return im;
+  }
+  function paintArt(holder, svg) {
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const root = doc.documentElement, W = +root.getAttribute("width"), H = +root.getAttribute("height");
+    let cv = holder.querySelector("canvas");
+    if (!cv) {
+      holder.innerHTML = "";
+      cv = document.createElement("canvas");
+      cv.className = "lnart";
+      holder.appendChild(cv);
+    }
+    const dpr = Math.min(2, window.devicePixelRatio || 1) * Math.max(0.4, Math.min(3, (+settings.scale || 100) / 100));
+    cv.width = Math.round(W * dpr);
+    cv.height = Math.round(H * dpr);
+    const items = [...root.querySelectorAll("rect, image, clipPath, g")];
+    const images = [...root.querySelectorAll("image")].map((el) => artImage(el.getAttribute("href")));
+    const draw = () => {
+      if (holder.dataset.svg !== svg) return;
+      const ctx = cv.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      const top = root.querySelector("g");
+      const flip = top && /scale\(1 -1\)/.test(top.getAttribute("transform") || "");
+      if (flip) ctx.transform(1, 0, 0, -1, 0, H);
+      const num = (el, a) => +(el.getAttribute(a) || 0);
+      for (const el of items) {
+        if (el.tagName === "clipPath" || el.closest("clipPath")) continue;
+        if (el.tagName === "g") continue;
+        ctx.save();
+        const clipG = el.parentNode && el.parentNode.getAttribute && el.parentNode.getAttribute("clip-path");
+        if (clipG) {
+          const cr = doc.getElementById(clipG.replace(/^url\(#|\)$/g, "")).querySelector("rect");
+          ctx.beginPath();
+          ctx.rect(num(cr, "x"), num(cr, "y"), num(cr, "width"), num(cr, "height"));
+          ctx.clip();
+        }
+        const t = el.getAttribute("transform");
+        if (t) {
+          const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)\s*scale\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(t);
+          if (m) ctx.transform(+m[3], 0, 0, +m[4], +m[1], +m[2]);
+        }
+        if (el.tagName === "rect") {
+          ctx.globalAlpha = +(el.getAttribute("fill-opacity") || 1);
+          ctx.fillStyle = el.getAttribute("fill") || "#000";
+          const r = num(el, "rx");
+          ctx.beginPath();
+          if (ctx.roundRect && r) ctx.roundRect(num(el, "x"), num(el, "y"), num(el, "width"), num(el, "height"), r);
+          else ctx.rect(num(el, "x"), num(el, "y"), num(el, "width"), num(el, "height"));
+          ctx.fill();
+        } else {
+          const im = artImage(el.getAttribute("href"));
+          if (im.complete && im.naturalWidth) ctx.drawImage(im, num(el, "x"), num(el, "y"), num(el, "width"), num(el, "height"));
+        }
+        ctx.restore();
+      }
+    };
+    holder.dataset.svg = svg;
+    draw();
+    // draw again once the skin's pictures have loaded
+    Promise.all(images.map((im) => (im.complete ? null : new Promise((r) => { im.addEventListener("load", r, { once: true }); im.addEventListener("error", r, { once: true }); })))).then(draw);
+  }
+
+  function setHTML(html) {
+    if (html !== lastHTML) {
+      lastHTML = html;
+      app.innerHTML = html;
+    }
+    for (const slot of app.querySelectorAll(".lnslot")) {
+      const k = lnKeep.get(+slot.dataset.col);
+      if (k && k.el.parentNode !== slot) slot.appendChild(k.el);
     }
   }
 
@@ -946,13 +1060,13 @@
     const d = st.v2;
     const isMania = d && ((d.play && d.play.mode && d.play.mode.number === 3) || (d.beatmap && d.beatmap.mode && d.beatmap.mode.number === 3));
     const keys = st.map && st.map.mode === 3 ? st.map.keys : null;
-    if (!d || !st.connected) return (app.innerHTML = tosuMessage());
-    if (!isMania && !st.hasData) return (app.innerHTML = message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
-    if (st.v2.beatmap && st.v2.beatmap.isConvert) return (app.innerHTML = message("Converted map", "Only maps made for osu!mania are supported."));
-    if (st.mapError) return (app.innerHTML = message(st.mapError, ""));
-    if (!st.map) return (app.innerHTML = message("Loading map…", ""));
-    if (st.mods.random) return (app.innerHTML = message("Random mod is on", "Columns are shuffled, so fingers can't be followed."));
-    if (st.mods.coop) return (app.innerHTML = message("Co-op mod is on", "Dual stages aren't supported."));
+    if (!d || !st.connected) return setHTML(tosuMessage());
+    if (!isMania && !st.hasData) return setHTML(message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
+    if (st.v2.beatmap && st.v2.beatmap.isConvert) return setHTML(message("Converted map", "Only maps made for osu!mania are supported."));
+    if (st.mapError) return setHTML(message(st.mapError, ""));
+    if (!st.map) return setHTML(message("Loading map…", ""));
+    if (st.mods.random) return setHTML(message("Random mod is on", "Columns are shuffled, so fingers can't be followed."));
+    if (st.mods.coop) return setHTML(message("Co-op mod is on", "Dual stages aren't supported."));
     if (!st.matcher) {
       st.relInfo = null;
       const empty = Array.from({ length: keys }, (_, c) => E.summarize([0, 0, 0, 0, 0, 0], null, false, c));
@@ -1320,5 +1434,5 @@
     },
     isDemo: demo,
   };
-  requestAnimationFrame(frame);
+  frame();
 })();
