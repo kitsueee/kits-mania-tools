@@ -401,7 +401,8 @@
   // how many times the play was paused and for how long altogether
   function pauseInfo() {
     const P = st.pauses;
-    if (!P || !P.count) return null;
+    if (!P) return null;
+    if (!P.count) return { count: 0, ms: 0, text: "none" };
     const ms = P.ms + (P.since ? Date.now() - P.since : 0);
     return { count: P.count, ms, text: `${P.count} pause${P.count === 1 ? "" : "s"} · ${fmtPause(ms)}` };
   }
@@ -414,7 +415,7 @@
     if (st.stateNum !== 2 && st.stateNum !== 7) return "";
     const p = pauseInfo();
     const live = st.paused;
-    if (!p) return "";
+    if (!p || !p.count) return "";
     return `<div class="pauses${live ? " live" : ""}">${live ? "PAUSED · " : ""}<span class="v">${p.count}</span> pause${p.count === 1 ? "" : "s"} · <span class="v">${fmtPause(p.ms)}</span> paused</div>`;
   }
 
@@ -1076,7 +1077,11 @@
   function discordText() {
     const x = st.lastDrawn;
     if (!x) return "";
-    return fillTemplate(userTemplate(), discordFields(x));
+    const f = discordFields(x);
+    let tpl = userTemplate();
+    // a message written before pauses existed has no {pauses}: add the line anyway
+    if (settings.showPauses !== false && !/\{pauses\}/.test(tpl)) tpl += "\nPaused: {pauses}";
+    return fillTemplate(tpl, f);
   }
 
   // the preview in Settings: this play if there is one, else a made-up one
@@ -1089,7 +1094,7 @@
         title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };

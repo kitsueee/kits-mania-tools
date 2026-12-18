@@ -41,7 +41,7 @@
       ? `<div class="score"><div class="label">OVERALL</div><div class="accrow">${d.grade ? `<span class="grade">${esc(d.grade)}</span>` : ""}<span class="acc">${fmt(o.acc)}%</span></div>
          ${d.pp ? `<div class="ppline">${d.pp.now != null ? `<b>${Math.round(d.pp.now).toLocaleString()}pp</b>` : ""}${[d.pp.fc != null ? `FC ${Math.round(d.pp.fc).toLocaleString()}` : "", d.pp.ss != null ? `SS ${Math.round(d.pp.ss).toLocaleString()}` : "", d.pp.stars != null ? `${d.pp.stars.toFixed(2)}★` : ""].filter(Boolean).map((x) => `<span>${x}</span>`).join("")}</div>` : ""}
          <div class="judges">${judges(o.counts, names)}${o.ratio != null ? `<span style="color:var(--dim)">${o.ratio.toFixed(1)}:1</span>` : ""}</div>
-         <div class="hands">${d.hands.map((h) => `<span>${h.label} <b>${fmt(h.acc)}%</b></span>`).join("")}</div>${d.pauses ? `<div class="pauses">Paused <b>${d.pauses.count}</b>× · <b>${esc(d.pauses.text.split(" · ")[1])}</b></div>` : ""}</div>`
+         <div class="hands">${d.hands.map((h) => `<span>${h.label} <b>${fmt(h.acc)}%</b></span>`).join("")}</div>${d.pauses ? `<div class="pauses">${d.pauses.count ? `Paused <b>${d.pauses.count}</b>× · <b>${esc(d.pauses.text.split(" · ")[1])}</b>` : "No pauses"}</div>` : ""}</div>`
       : `<div class="score"><div class="hands">${d.hands.map((h) => `<span>${h.label} <b>${fmt(h.acc)}%</b></span>`).join("")}</div></div>`;
     const fingers = d.fingers
       .map((f) => {
