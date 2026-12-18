@@ -257,9 +257,11 @@
       const normalSet=Number(ex[0])||0,addSet=Number(ex[1])||0,idx=Number(ex[2])||0,vol=Number(ex[3])||0,file=ex[4]||"";
       let tp=null;for(let lo=0,hi=timing.length-1;lo<=hi;){const mid=(lo+hi)>>1;if(timing[mid].time<=n.start+5){tp=timing[mid];lo=mid+1;}else hi=mid-1;}
       const set=SETS[normalSet||(tp&&tp.set)||defSet]||"normal",aset=SETS[addSet||normalSet||(tp&&tp.set)||defSet]||set;
-      const index=idx||(tp?tp.index:0),volume=(vol||(tp?tp.volume:100)||100)/100;
+      // "Skin only": no custom sample index and no keysound files, so every sound comes from the skin
+      const skinOnly=($("#hitsoundSource")?.value||st.settings.replayHitsoundSource)==="skin";
+      const index=skinOnly?0:idx||(tp?tp.index:0),volume=(vol||(tp?tp.volume:100)||100)/100;
       const sounds=[];
-      if(file){const b=await getSample(`file:${file}`,()=>mapSample(file.replace(/\.(wav|ogg|mp3)$/i,"")).then(x=>x||mapSample(file)));if(b)sounds.push(b);}
+      if(file&&!skinOnly){const b=await getSample(`file:${file}`,()=>mapSample(file.replace(/\.(wav|ogg|mp3)$/i,"")).then(x=>x||mapSample(file)));if(b)sounds.push(b);}
       else{sounds.push(await soundFor(set,"normal",index));if(bits&2)sounds.push(await soundFor(aset,"whistle",index));if(bits&4)sounds.push(await soundFor(aset,"finish",index));if(bits&8)sounds.push(await soundFor(aset,"clap",index));}
       if(token!==st.hsToken)return;
       plan.push({time:ev.time,volume,sounds:sounds.filter(Boolean)});
@@ -601,12 +603,13 @@
   $("#seek").addEventListener("input",e=>{setTime(Number(e.target.value));if(st.playing)startMusic();});
   $("#speed").addEventListener("input",e=>{$("#speedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;st.playRate=Number(e.target.value);if(st.playing)startMusic();});
   $("#scrollSpeed").addEventListener("input",e=>{$("#scrollOut").textContent=String(e.target.value);render();});
+  $("#hitsoundSource").addEventListener("change",e=>{st.settings.replayHitsoundSource=e.target.value;window.desk.setSettings({replayHitsoundSource:e.target.value});st.hitsounds=null;prepareHitsounds().catch(()=>{});});
   $("#hitsoundVolume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayHitsoundVolume=value;$("#hitsoundVolumeOut").textContent=`${value}%`;window.desk.setSettings({replayHitsoundVolume:value});});$("#showCombo").addEventListener("change",render);
   $("#volume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayVolume=value;$("#volumeOut").textContent=`${value}%`;if(st.musicGain)st.musicGain.gain.value=value/100;window.desk.setSettings({replayVolume:value});});
   $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);

@@ -48,6 +48,7 @@ const DEFAULTS = {
   replayFolder: "",
   replayVolume: 80,
   replayHitsoundVolume: 60,
+  replayHitsoundSource: "map",
   startTosu: true,
   closeTosuOnQuit: true,
   // window
