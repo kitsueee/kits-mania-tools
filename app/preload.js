@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld("desk", {
   getSettings: () => ipcRenderer.invoke("getSettings"),
   getVersion: () => ipcRenderer.invoke("getVersion"),
   updateApp: () => ipcRenderer.invoke("updateApp"),
+  hashiStatus: () => ipcRenderer.invoke("hashiStatus"),
+  pickHashi: () => ipcRenderer.invoke("pickHashi"),
   getUpdateResult: () => ipcRenderer.invoke("getUpdateResult"),
   setSettings: (patch) => ipcRenderer.send("setSettings", patch),
   getTosuState: () => ipcRenderer.invoke("getTosuState"),

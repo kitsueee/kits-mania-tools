@@ -77,6 +77,8 @@ const DEFAULTS = {
   showMods: true,
   lazerAcc: false,
   showCleared: true,
+  openHashi: false,
+  hashiPath: "",
   discordWebhook: "",
   discordAuto: false,
   discordMinAcc: 0,
@@ -845,8 +847,40 @@ ipcMain.on("setSettings", (_e, patch) => {
   }
   if ("clickThrough" in patch && patch.clickThrough !== before.clickThrough) setClickThrough(patch.clickThrough);
   if (patch.tosuHost && patch.tosuHost !== before.tosuHost) check();
+  if (patch.openHashi === true) startHashi();
   send("settings", settings);
 });
+// ---------- Hashi ----------
+// Hashi (Mania Tracker's app) started in its background mode (--hidden): just its score submitter
+// and a tray icon, no window. It reads osu! itself, so it doesn't share or fight over tosu, and a
+// second start is ignored by Hashi when it's already running.
+function findHashi() {
+  const la = process.env.LOCALAPPDATA || "", pf = process.env.ProgramFiles || "C:\\Program Files", pf86 = process.env["ProgramFiles(x86)"] || "";
+  const list = [settings.hashiPath, la && path.join(la, "Hashi", "Hashi.exe"), path.join(pf, "Hashi", "Hashi.exe"), pf86 && path.join(pf86, "Hashi", "Hashi.exe"), la && path.join(la, "Programs", "Hashi", "Hashi.exe")];
+  return list.filter(Boolean).find((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } }) || null;
+}
+function startHashi() {
+  if (process.platform !== "win32" || !settings.openHashi) return { started: false };
+  const exe = findHashi();
+  if (!exe) return { started: false, reason: "not-found" };
+  try {
+    spawn(exe, ["--hidden"], { cwd: path.dirname(exe), detached: true, stdio: "ignore", windowsHide: false }).unref();
+    return { started: true, path: exe };
+  } catch (e) {
+    return { started: false, reason: e.message };
+  }
+}
+ipcMain.handle("hashiStatus", () => ({ path: findHashi() }));
+ipcMain.handle("pickHashi", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Find Hashi.exe", properties: ["openFile"], filters: [{ name: "Hashi", extensions: ["exe"] }] });
+  if (r.canceled || !r.filePaths[0]) return { path: findHashi() };
+  settings.hashiPath = r.filePaths[0];
+  saveSettings();
+  send("settings", settings);
+  if (settings.openHashi) startHashi();
+  return { path: findHashi() };
+});
+
 ipcMain.handle("pickTosu", async () => {
   const r = await dialog.showOpenDialog(win, {
     title: "Find tosu.exe",
@@ -1034,6 +1068,7 @@ function isTosuUrl(u) {
 
 app.whenReady().then(() => {
   pendingUpdateResult = takeUpdateResult();
+  setTimeout(startHashi, 1500);
   if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
