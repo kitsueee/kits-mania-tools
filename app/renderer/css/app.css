@@ -93,7 +93,7 @@ body.overlay #bar .overlay-only { display: grid; }
 /* messages with buttons */
 .msg-b { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 button, select, input { font-family: "Outfit", "Segoe UI", sans-serif; }
-.msg-b button, #settings .btns button, #settings .done {
+.msg-b button, #settings .btns button, #settings .done, #updClose {
     border: 0;
   border-radius: 9px;
   padding: 8px 14px;
@@ -227,6 +227,44 @@ body.capturing #bar { display: none !important; }
   z-index: 20;
 }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+/* app update progress */
+#updatePanel {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(6, 6, 10, 0.72);
+  z-index: 60;
+  -webkit-app-region: no-drag;
+}
+#updatePanel[hidden] { display: none; }
+.upd-card {
+  width: min(380px, calc(100vw - 32px));
+  padding: 16px 18px 14px;
+  border-radius: 14px;
+  background: #16161e;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  color: var(--text);
+  font: 600 13px "Outfit", sans-serif;
+}
+.upd-title { font-size: 15px; font-weight: 800; margin-bottom: 12px; }
+.upd-bar { height: 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.upd-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #7dd3fc, #c084fc);
+  transition: width 0.15s linear;
+}
+.upd-bar.busy i { width: 35% !important; animation: upd-slide 1.1s ease-in-out infinite; }
+@keyframes upd-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.upd-row { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; opacity: 0.85; }
+#updPhase { overflow-wrap: anywhere; }
+.upd-card.failed .upd-bar i { background: #f87171; width: 100% !important; animation: none; }
+#updClose { margin-top: 12px; }
 
 .field.seg .seg-label { margin-right: 8px; color: var(--text); }
 

@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("desk", {
   getSettings: () => ipcRenderer.invoke("getSettings"),
   getVersion: () => ipcRenderer.invoke("getVersion"),
   updateApp: () => ipcRenderer.invoke("updateApp"),
+  getUpdateResult: () => ipcRenderer.invoke("getUpdateResult"),
   setSettings: (patch) => ipcRenderer.send("setSettings", patch),
   getTosuState: () => ipcRenderer.invoke("getTosuState"),
   pickTosu: () => ipcRenderer.invoke("pickTosu"),
@@ -24,7 +25,7 @@ contextBridge.exposeInMainWorld("desk", {
   windowCmd: (cmd) => ipcRenderer.send("windowCmd", cmd),
   moveWindow: (phase, dx, dy, mode) => ipcRenderer.send("moveWindow", phase, dx, dy, mode),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

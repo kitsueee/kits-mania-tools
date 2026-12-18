@@ -226,13 +226,56 @@
     try {
       const result = await desk.updateApp();
       if (result.status === "current") toast(`You're up to date (${result.version})`);
-      else if (result.status === "installing") toast(`Updating to ${result.version}…`);
+      else if (result.status === "installing") showUpdate({ phase: "install", pct: -1, version: result.version });
       else if (result.status === "cancelled") toast("Update postponed");
+      else if (result.status === "busy") toast("An update is already running");
       else if (result.status === "unsupported") toast("Updates need the installed Windows app");
       else if (result.status === "no-asset") toast(`Version ${result.version} has no Windows download yet`);
-      else toast(`Update check failed: ${result.message || "No compatible download found"}`);
-    } catch (error) { toast(`Update check failed: ${error.message || error}`); }
-    finally { button.disabled = false; button.textContent = oldText; }
+      else showUpdate({ phase: "error", message: result.message || "No compatible download found" });
+    } catch (error) {
+      showUpdate({ phase: "error", message: error.message || String(error) });
+    } finally {
+      button.disabled = false;
+      button.textContent = oldText;
+    }
+  }
+
+  // progress panel while an update downloads, unpacks and installs
+  function showUpdate(p) {
+    const panel = $("#updatePanel");
+    if (!panel) return;
+    if (!settingsOnly && !$("#settings").hidden) closeSettings();
+    panel.hidden = false;
+    const card = panel.querySelector(".upd-card");
+    const bar = panel.querySelector(".upd-bar");
+    const mb = (n) => (n / 1048576).toFixed(1);
+    if (p.version) $("#updVer").textContent = p.version;
+    card.classList.toggle("failed", p.phase === "error");
+    $("#updClose").hidden = p.phase !== "error";
+    bar.classList.toggle("busy", p.phase !== "error" && !(p.pct >= 0));
+    $("#updFill").style.width = (p.pct >= 0 ? p.pct : 0) + "%";
+    $("#updPct").textContent = p.pct >= 0 && p.phase !== "error" ? p.pct + "%" : "";
+    $("#updPhase").textContent =
+      p.phase === "download"
+        ? p.total
+          ? `Downloading… ${mb(p.done)} / ${mb(p.total)} MB`
+          : `Downloading… ${mb(p.done)} MB`
+        : p.phase === "unpack"
+        ? "Unpacking…"
+        : p.phase === "install"
+        ? "Closing to install, the app will reopen by itself…"
+        : p.phase === "error"
+        ? `Update failed: ${p.message || "unknown error"}`
+        : "Working…";
+  }
+  if (desk.on) desk.on("updateProgress", showUpdate);
+  $("#updClose") && $("#updClose").addEventListener("click", () => ($("#updatePanel").hidden = true));
+  if (desk.getUpdateResult) {
+    desk.getUpdateResult().then((r) => {
+      if (!r) return;
+      if (r.ok) setTimeout(() => toast(`Updated to ${r.version}`), 600);
+      else showUpdate({ phase: "error", message: `${r.message || "the installer stopped"} (your previous version was kept)` });
+    });
   }
 
   let copying = false;
