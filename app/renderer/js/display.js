@@ -147,8 +147,15 @@
         st.pauseLive = liveNow;
         st.pauseLiveAt = now;
       }
-      const stalled = st.playing && wasPlaying && st.hasData && now - (st.pauseLiveAt || now) > 450;
-      const pausedNow = st.playing && (!!(d.game && d.game.paused) || stalled);
+      // Only once the song is really going: osu! holds the clock still while a map loads in, and
+      // that isn't a pause. So the clock must have run for 1.5s since the play started, and
+      // reached the first note (less a second).
+      if (st.playing && st.playStartLive == null) st.playStartLive = liveNow;
+      if (st.map && st.map.notes && st.map.firstTime === undefined) st.map.firstTime = st.map.notes.length ? st.map.notes.reduce((m, n) => Math.min(m, n.time), Infinity) : null;
+      const firstNote = st.map ? st.map.firstTime : null;
+      const running = st.playing && wasPlaying && st.playStartLive != null && liveNow - st.playStartLive > 1500 && (firstNote == null || liveNow > firstNote - 1000);
+      const stalled = running && st.hasData && now - (st.pauseLiveAt || now) > 450;
+      const pausedNow = running && (!!(d.game && d.game.paused) || stalled);
       const P = st.pauses;
       if (pausedNow && !st.paused) {
         P.count++;
@@ -468,6 +475,7 @@
     st.maxLive = 0;
     st.pauses = { count: 0, ms: 0, since: 0 };
     st.paused = false;
+    st.playStartLive = null;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
