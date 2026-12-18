@@ -1,6 +1,6 @@
 // Kits Mania Tools: the desktop side. Owns the window (normal or overlay), the tray,
 // hotkeys, saved settings, and starting tosu.
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, globalShortcut, shell, nativeImage, screen, session, clipboard, ClipboardItem } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, globalShortcut, shell, nativeImage, screen, session, clipboard, ClipboardItem, net } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
@@ -600,6 +600,56 @@ function songsFoldersForReplayFolder(folder) {
 
 ipcMain.handle("getSettings", () => settings);
 ipcMain.handle("getVersion", () => MY_VERSION);
+ipcMain.handle("updateApp", async () => {
+  if (process.platform !== "win32" || !app.isPackaged) return { status: "unsupported" };
+  try {
+    const response = await net.fetch("https://api.github.com/repos/kitsueee/kits-mania-tools/releases/latest", { headers: { "User-Agent": "Kits-Mania-Tools-Updater", Accept: "application/vnd.github+json" } });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    const release = await response.json();
+    const version = String(release.tag_name || "").replace(/^v/i, "");
+    if (!newer(version, MY_VERSION)) return { status: "current", version: MY_VERSION };
+    const asset = (release.assets || []).find(x => /^Kits-Mania-Tools-Windows-.*\.zip$/i.test(x.name));
+    if (!asset || !asset.browser_download_url) return { status: "no-asset", version };
+    const parent = win && !win.isDestroyed() ? win : undefined;
+    const choice = await dialog.showMessageBox(parent, { type: "info", buttons: ["Update now", "Later"], defaultId: 0, cancelId: 1, title: "Kits Mania Tools update", message: `Version ${version} is available.`, detail: "The update will replace the app files and reopen Kits Mania Tools. Your settings and replay files will stay in place." });
+    if (choice.response !== 0) return { status: "cancelled", version };
+    const download = await net.fetch(asset.browser_download_url);
+    if (!download.ok) throw new Error(`Release download returned ${download.status}`);
+    const bytes = Buffer.from(await download.arrayBuffer());
+    if (bytes.length < 1024 * 1024) throw new Error("The downloaded update file looks incomplete.");
+    const tempRoot = path.join(app.getPath("temp"), `kits-mania-update-${version}-${process.pid}`);
+    const stageDir = path.join(tempRoot, "app");
+    await fs.promises.mkdir(stageDir, { recursive: true });
+    const zipPath = path.join(tempRoot, "update.zip");
+    await fs.promises.writeFile(zipPath, bytes);
+    const psQuote = value => `'${String(value).replace(/'/g, "''")}'`;
+    await new Promise((resolve, reject) => {
+      const command = `Expand-Archive -LiteralPath ${psQuote(zipPath)} -DestinationPath ${psQuote(stageDir)} -Force`;
+      const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command], { windowsHide: true, stdio: "ignore" });
+      child.once("error", reject); child.once("exit", code => code === 0 ? resolve() : reject(new Error("Could not unpack the update.")));
+    });
+    const exeName = path.basename(process.execPath);
+    if (!fs.existsSync(path.join(stageDir, exeName))) throw new Error("The release did not contain the expected app executable.");
+    const installDir = path.dirname(process.execPath);
+    const scriptPath = path.join(tempRoot, "apply-update.ps1");
+    const script = [
+      "param([int]$WaitPid,[string]$InstallDir,[string]$StageDir,[string]$ExeName)",
+      "try { Wait-Process -Id $WaitPid -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 700",
+      "$Backup = $InstallDir + '.update-backup'; if (Test-Path -LiteralPath $Backup) { Remove-Item -LiteralPath $Backup -Recurse -Force }",
+      "Move-Item -LiteralPath $InstallDir -Destination $Backup -Force",
+      "try { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null; Copy-Item -Path (Join-Path $StageDir '*') -Destination $InstallDir -Recurse -Force; if (!(Test-Path -LiteralPath (Join-Path $InstallDir $ExeName))) { throw 'New executable missing' }; Start-Process -FilePath (Join-Path $InstallDir $ExeName); Remove-Item -LiteralPath $Backup -Recurse -Force }",
+      "catch { if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }; Move-Item -LiteralPath $Backup -Destination $InstallDir -Force; throw $_ }",
+      "} catch { Start-Sleep -Seconds 3; exit 1 }",
+    ].join("\r\n");
+    await fs.promises.writeFile(scriptPath, script, "utf8");
+    const updater = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-WaitPid", String(process.pid), "-InstallDir", installDir, "-StageDir", stageDir, "-ExeName", exeName], { detached: true, windowsHide: true, stdio: "ignore" });
+    updater.unref();
+    setTimeout(() => app.quit(), 250);
+    return { status: "installing", version };
+  } catch (error) {
+    return { status: "error", message: error && error.message || String(error) };
+  }
+});
 ipcMain.handle("getTosuState", () => tosuState);
 ipcMain.handle("pickReplayFolder", async () => {
   const parent = replayWin && !replayWin.isDestroyed() ? replayWin : win;

@@ -2,7 +2,7 @@
   "use strict";
   const $ = s => document.querySelector(s), core = window.MFReplayCore;
   const canvas = $("#canvas"), ctx = canvas.getContext("2d", { alpha: false });
-  const st = { replay:null, map:null, mapFiles:[], selectedMapFile:null, autoBeatmapPath:"", skin:{ name:"Default skin", cols:[], keys:[] }, bg:null, music:null, audio:null, source:null, t:-1500, end:0, playing:false, exporting:false, frameAt:0, startedAt:0, playRate:1, up:false, remoteSkin:"", host:"127.0.0.1:24050", settings:{} };
+  const st = { replay:null, map:null, mapFiles:[], selectedMapFile:null, autoBeatmapPath:"", noteHits:[], hitEvents:[], skin:{ name:"Default skin", cols:[], keys:[], stage:{}, hits:{} }, bg:null, music:null, audio:null, source:null, t:-1500, end:0, playing:false, exporting:false, frameAt:0, startedAt:0, playRate:1, up:false, remoteSkin:"", host:"127.0.0.1:24050", settings:{} };
   const JUDGEMENTS = ["MAX", "300", "200", "100", "50", "MISS"];
   const fmtTime = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2,"0")}`; };
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
@@ -19,20 +19,30 @@
   function imageFromUrl(url) { return new Promise(resolve => { if (!url) return resolve(null); const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => resolve(im); im.onerror = () => resolve(null); im.src = url; }); }
 
   function iniSections(text) {
-    const sections = {}; let section = "";
-    for (const raw of String(text || "").replace(/^\uFEFF/,"").split(/\r?\n/)) { const line=raw.replace(/\/\/.*$/,"" ).trim(); if(!line) continue; const m=/^\[(.+)]$/.exec(line); if(m){section=m[1].toLowerCase();sections[section] ||= {};continue;} const i=line.indexOf(":"); if(section&&i>0) sections[section][line.slice(0,i).trim()]=line.slice(i+1).trim(); }
+    const sections = {}; let section = "", current = null;
+    for (const raw of String(text || "").replace(/^\uFEFF/,"").split(/\r?\n/)) { const line=raw.replace(/\/\/.*$/,"" ).trim(); if(!line) continue; const m=/^\[(.+)]$/.exec(line); if(m){section=m[1].toLowerCase();current={};if(section==="mania"){sections.maniaSections ||= [];sections.maniaSections.push(current);sections.mania=current;}else sections[section] ||= current;continue;} const i=line.indexOf(":"); if(section&&current&&i>0) current[line.slice(0,i).trim()]=line.slice(i+1).trim(); }
     return sections;
   }
+  function maniaIni(text,keys){const sections=iniSections(text).maniaSections||[];return sections.findLast?.(x=>Number(x.Keys)===keys)||sections.find(x=>Number(x.Keys)===keys)||sections.findLast?.(x=>!x.Keys)||sections.at(-1)||{};}
   async function remoteSkinImage(base) {
+    base=String(base||"").replace(/\.(png|jpg|jpeg|gif|bmp|webp)$/i,"");
     const candidates=[`${base}@2x.png`,`${base}.png`,`${base}.jpg`,`${base}.jpeg`];
-    for(const n of candidates){ const url=`http://${st.host}/files/skin/${n.split("/").map(encodeURIComponent).join("/")}?s=${encodeURIComponent(st.remoteSkin)}`; const image=await imageFromUrl(url); if(image) return image; }
+    for(const n of candidates){ const url=`http://${st.host}/files/skin/${n.split("/").map(encodeURIComponent).join("/")}?s=${encodeURIComponent(st.remoteSkin)}`; const image=await imageFromUrl(url); if(image) return image; const converted=window.SkinArt?.loadImage?await window.SkinArt.loadImage(url):null;if(converted?.url&&converted.url!==url){const tiffImage=await imageFromUrl(converted.url);if(tiffImage)return tiffImage;} }
     return null;
   }
-  function localSkinImage(base, files) {
-    const candidates=[`${base}@2x.png`,`${base}.png`,`${base}.jpg`,`${base}.jpeg`].map(x=>x.toLowerCase());
+  async function localSkinImage(base, files) {
+    base=String(base||"").replace(/\.(png|jpg|jpeg|gif|bmp|webp)$/i,"");
+    const candidates=[`${base}@2x.png`,`${base}.png`,`${base}.jpg`,`${base}.jpeg`,`${base}.gif`,`${base}.bmp`,`${base}.webp`].map(x=>x.toLowerCase());
     const target=String(base).replace(/\\/g,"/").toLowerCase();
     const file=files.find(x=>{const p=filePath(x).toLowerCase();return candidates.includes(p.split("/").pop())||candidates.some(n=>p.endsWith(`/${target}${n.slice(target.length)}`));});
+    if(!file)return null;
+    if(window.SkinArt?.loadImage){const url=URL.createObjectURL(file);const converted=await window.SkinArt.loadImage(url);URL.revokeObjectURL(url);if(converted?.url&&converted.url!==url)return imageFromUrl(converted.url);}
     return imageFromFile(file);
+  }
+  async function skinImage(base, files) {
+    if(!base)return null;
+    for(const name of [base,`${base}-0`]){const img=files?await localSkinImage(name,files):await remoteSkinImage(name);if(img)return img;}
+    return null;
   }
   const suffix = (keys,col) => keys%2===1&&col===(keys-1)/2 ? "S" : ((col<keys/2?col:keys-1-col)%2===0?"1":"2");
 
@@ -48,11 +58,22 @@
       const head=(art&&art.head?await imageFromUrl(art.head.url):null)||await get(names.head);
       const body=(art&&art.body?await imageFromUrl(art.body.url):null)||await get(names.body);
       let tail=(art&&art.tail?await imageFromUrl(art.tail.url):null)||await get(names.tail);const tailIsHead=art?art.tailIsHead:!tail;if(!tail)tail=head;
-      const keyUp=localFiles?await localSkinImage(`mania-key${c+1}`,localFiles):await remoteSkinImage(`mania-key${c+1}`);
-      const keyDown=localFiles?await localSkinImage(`mania-key${c+1}D`,localFiles):await remoteSkinImage(`mania-key${c+1}D`);
+      const keyBase=s==="S"?"mania-keyS":`mania-key${c+1}`;
+      const keyUp=(ini[`KeyImage${c}`]?await skinImage(ini[`KeyImage${c}`],localFiles):null)||(await skinImage(keyBase,localFiles))||(s==="S"?null:await skinImage("mania-key1",localFiles));
+      const keyDown=(ini[`KeyImage${c}D`]?await skinImage(ini[`KeyImage${c}D`],localFiles):null)||(await skinImage(`${keyBase}D`,localFiles))||(s==="S"?null:await skinImage("mania-key1D",localFiles));
       cols.push({head,body,tail,tailIsHead,keyUp,keyDown,bodyStyle:art?art.bodyStyle:Number(ini[`NoteBodyStyle${c}`]??ini.NoteBodyStyle??1)});
     }
-    st.skin.cols=cols; st.skin.upsideDown=ini.UpsideDown==="1"; st.up=st.skin.upsideDown; render();
+    const get=base=>skinImage(ini[base[0]]||base[1],localFiles);
+    const [stageLeft,stageRight,stageBottom,stageLight,stageHint,hit0,hit50,hit100,hit200,hit300,hit300g,hit300k,comboBurst]=await Promise.all([
+      get(["StageLeft","mania-stage-left"]),get(["StageRight","mania-stage-right"]),get(["StageBottom","mania-stage-bottom"]),
+      get(["StageLight","mania-stage-light"]),get(["StageHint","mania-stage-hint"]),get(["Hit0","mania-hit0"]),
+      get(["Hit50","mania-hit50"]),get(["Hit100","mania-hit100"]),get(["Hit200","mania-hit200"]),
+      get(["Hit300","mania-hit300"]),get(["Hit300g","mania-hit300g"]),get(["Hit300k","mania-hit300k"]),skinImage("comboburst-mania",localFiles),
+    ]);
+    st.skin.cols=cols;
+    st.skin.stage={left:stageLeft,right:stageRight,bottom:stageBottom,light:stageLight,hint:stageHint,lightPosition:Number(ini.LightPosition)||0};
+    st.skin.hits={0:hit0,50:hit50,100:hit100,200:hit200,"300g":hit300g,"300k":hit300k};st.skin.comboBurst=comboBurst;
+    st.skin.upsideDown=ini.UpsideDown==="1"; st.up=st.skin.upsideDown; render();
   }
 
   async function useActiveSkin() {
@@ -64,7 +85,7 @@
       if(!name) throw new Error("tosu has not reported an active skin yet");
       st.up=!!(data.settings&&data.settings.mania&&data.settings.mania.scrollDirection&&/up/i.test(data.settings.mania.scrollDirection.name||""));
       st.remoteSkin=name; const skinIni=await fetch(`http://${st.host}/files/skin/skin.ini?s=${encodeURIComponent(name)}`,{cache:"no-store"});
-      st.skin={name,ini:skinIni.ok?iniSections(await skinIni.text()).mania||{}:{},cols:[],keys:[]};
+      st.skin={name,ini:skinIni.ok?maniaIni(await skinIni.text(),st.map.keys):{},cols:[],keys:[]};
       $("#skinStatus").textContent=`Loading ${name} from osu!…`; $("#skinSlot").classList.add("ready");
       await loadSkinTextures(); $("#skinStatus").textContent=`${name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
     } catch(e) { st.remoteSkin=""; $("#skinStatus").textContent="tosu could not read the active skin. Choose its folder instead."; setLog(e.message,true); }
@@ -74,7 +95,7 @@
     $("#skinStatus").textContent="Loading selected skin…";
     await new Promise(requestAnimationFrame);
     const list=[...files], iniFile=list.find(f=>f.name.toLowerCase()==="skin.ini");
-    st.remoteSkin=""; st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniFile?iniSections(await iniFile.text()).mania||{}:{},cols:[],keys:[]};
+    st.remoteSkin=""; st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniFile?maniaIni(await iniFile.text(),st.map.keys):{},cols:[],keys:[]};
     await loadSkinTextures(list); $("#skinStatus").textContent=`${st.skin.name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
     $("#skinSlot").classList.add("ready");
   }
@@ -84,13 +105,23 @@
     await new Promise(requestAnimationFrame);
     const bytes=sourceBytes?new Uint8Array(sourceBytes):new Uint8Array(await file.arrayBuffer()), map=core.parseMap(bytes);
     st.mapFiles=files||[file]; st.selectedMapFile=file; st.map=map;
+    buildReplayHits();
     $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
     $("#mapSlot").classList.add("ready"); $("#title").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
     st.bg=null;
     st.end=st.replay?Math.max(map.length/st.replay.rate,st.replay.frames[st.replay.frames.length-1].time)+1800:map.length+1800;
     $("#seek").max=String(Math.ceil(st.end));
     const audioFile=assetFile(map.audio); st.music=null;
-    if(audioFile||st.autoBeatmapPath){try{$("#mapStatus").textContent="Loading beatmap audio…";await new Promise(requestAnimationFrame);const audioBytes=audioFile?await audioFile.arrayBuffer():await window.desk.readBeatmapAsset(st.autoBeatmapPath,map.audio);st.audio ||= new AudioContext();st.music=await st.audio.decodeAudioData(audioBytes);}catch{st.music=null;}}
+    if(map.audio&&(audioFile||st.autoBeatmapPath)){
+      $("#audioStatus").textContent=`Loading ${map.audio}…`;
+      try{
+        await new Promise(requestAnimationFrame);
+        const audioBytes=audioFile?await audioFile.arrayBuffer():await window.desk.readBeatmapAsset(st.autoBeatmapPath,map.audio);
+        const audioBuffer=audioBytes instanceof ArrayBuffer?audioBytes:audioBytes.buffer.slice(audioBytes.byteOffset,audioBytes.byteOffset+audioBytes.byteLength);
+        st.audio ||= new AudioContext();st.music=await st.audio.decodeAudioData(audioBuffer);
+        $("#audioStatus").textContent=`Audio ready · ${map.audio}`;
+      }catch(e){st.music=null;$("#audioStatus").textContent=`Audio unavailable · ${e.message}`;setLog("Beatmap loaded, but its audio could not be decoded.",true);}
+    }else $("#audioStatus").textContent=map.audio?`Audio file not found · ${map.audio}`:"This beatmap has no audio file.";
     $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
     if(st.localSkinFiles) await loadSkinTextures(st.localSkinFiles); else await useActiveSkin(); updateReady(); render();
   }
@@ -118,33 +149,103 @@
     while(lo<=hi){const m=(lo+hi)>>1;if(frames[m].time<=t){found=m;lo=m+1;}else hi=m-1;}
     return found<0?0:frames[found].keys;
   }
+  function buildReplayHits(){
+    if(!st.map||!st.replay){st.noteHits=[];return;}
+    const notes=st.map.notes, rate=st.replay.rate||1, lanes=Array.from({length:st.map.keys},()=>[]), hits=notes.map(()=>({hitAt:null,releaseAt:null,judgement:null}));
+    notes.forEach((note,index)=>lanes[note.lane].push({index,start:note.start/rate,end:note.end/rate,note}));
+    const active=Array(st.map.keys).fill(null);let previous=0;
+    for(const frame of st.replay.frames){
+      const keys=frame.keys>>>0, time=frame.time;
+      for(let lane=0;lane<st.map.keys;lane++){
+        const mask=1<<lane, was=!!(previous&mask), now=!!(keys&mask);
+        if(!was&&now){
+          let best=null, distance=181;
+          for(const item of lanes[lane]){
+            if(hits[item.index].hitAt!==null)continue;
+            const d=Math.abs(item.start-time);if(d>180){if(item.start>time+180)break;continue;}
+            if(d<distance){best=item;distance=d;}
+          }
+          if(best){hits[best.index].hitAt=time;if(best.note.hold)active[lane]=best.index;}
+        }else if(was&&!now){
+          const index=active[lane];if(index!==null){hits[index].releaseAt=time;active[lane]=null;}
+        }
+      }
+      previous=keys;
+    }
+    st.noteHits=hits;
+    st.hitEvents=hits.map((hit,index)=>{
+      const note=notes[index],start=note.start/rate;
+      if(hit.hitAt===null)return{time:start+160,lane:note.lane,index,judgement:0,hit:false};
+      const delta=Math.abs(hit.hitAt-start),judgement=delta<=16?"300g":delta<=64?300:delta<=97?200:delta<=127?100:delta<=151?50:0;
+      hit.judgement=judgement;return{time:hit.hitAt,lane:note.lane,index,judgement,hit:judgement!==0};
+    }).sort((a,b)=>a.time-b.time);
+    let combo=0;for(const event of st.hitEvents){combo=event.hit?combo+1:0;event.combo=combo;}
+  }
   function roundRect(x,y,w,h,r,fill){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}}
   function drawTexture(img,x,y,w,h){if(img&&img.complete&&img.naturalWidth>0)ctx.drawImage(img,x,y,w,h);}
+  function skinColor(value,fallback){const nums=String(value||"").split(",").map(Number);if(nums.length<3||nums.slice(0,3).some(x=>!Number.isFinite(x)))return fallback;const alpha=Number.isFinite(nums[3])?clamp(nums[3]/255,0,1):1;return `rgba(${clamp(nums[0],0,255)},${clamp(nums[1],0,255)},${clamp(nums[2],0,255)},${alpha})`;}
+  function capHeight(img,w,fallback){return img&&img.naturalWidth?clamp(w*img.naturalHeight/img.naturalWidth,10,64):fallback;}
+  function drawHoldBody(img,x,y0,y1,w,style){
+    const top=Math.min(y0,y1),bottom=Math.max(y0,y1),height=bottom-top;
+    if(height<=0)return;
+    if(!img||!img.naturalWidth){ctx.fillStyle="rgba(170,204,255,.56)";roundRect(x+w*.25,top,w*.5,height,Math.min(6,w*.12),"rgba(170,204,255,.56)");return;}
+    ctx.save();ctx.beginPath();ctx.rect(x,top,w,height);ctx.clip();
+    if(style===0)drawTexture(img,x,top,w,height);
+    else{
+      const tile=clamp(w*img.naturalHeight/img.naturalWidth,8,128),count=Math.min(300,Math.ceil(height/tile)+1);
+      for(let i=0;i<count;i++){const y=style===2?bottom-tile*(i+1):top+tile*i;drawTexture(img,x,y,w,tile);}
+    }
+    ctx.restore();
+  }
   function render() {
     const W=canvas.width,H=canvas.height; ctx.clearRect(0,0,W,H); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,H);
     if(!st.map||!st.replay)return;
-    const map=st.map, keys=map.keys, laneW=Math.min(1500/keys,112), fieldW=laneW*keys, left=(W-fieldW)/2, up=$("#upscroll").checked||st.up, receptor=up?286:H-232, speed=H*1000*Number($("#scrollSpeed").value)/11485, visible=H/speed*1000+220;
-    // soft stage light and lane floor
-    const grad=ctx.createLinearGradient(0,80,0,H);grad.addColorStop(0,"rgba(15,18,28,.95)");grad.addColorStop(.5,"rgba(8,10,16,.93)");grad.addColorStop(1,"rgba(18,22,31,.98)");
-    roundRect(left-26,70,fieldW+52,H-140,18,grad);
-    ctx.save();ctx.beginPath();ctx.roundRect(left-26,70,fieldW+52,H-140,18);ctx.clip();
-    for(let c=0;c<keys;c++){const x=left+c*laneW;ctx.fillStyle=c%2?"rgba(125,145,180,.055)":"rgba(125,145,180,.09)";ctx.fillRect(x,70,laneW,H-140);if(c){ctx.strokeStyle="rgba(230,238,255,.15)";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,70);ctx.lineTo(x,H-70);ctx.stroke();}}
+    const map=st.map, keys=map.keys, ini=st.skin.ini||{}, baseLaneW=Math.min(1500/keys,112), fieldW=baseLaneW*keys, stageTop=70,stageBottom=H-70,stageH=stageBottom-stageTop;
+    const parseList=(value,fallback)=>{const v=String(value||fallback).split(",").map(Number).filter(Number.isFinite);return v.length?v:[Number(fallback)||0];};
+    const rawWidths=Array.from({length:keys},(_,i)=>Math.max(1,parseList(ini.ColumnWidth,"30")[i]??parseList(ini.ColumnWidth,"30").at(-1)));
+    const rawGaps=Array.from({length:keys-1},(_,i)=>Math.max(0,parseList(ini.ColumnSpacing,"0")[i]??parseList(ini.ColumnSpacing,"0").at(-1)));
+    const rawTotal=rawWidths.reduce((a,b)=>a+b,0)+rawGaps.reduce((a,b)=>a+b,0),columnScale=fieldW/rawTotal;
+    const laneWidths=rawWidths.map(w=>w*columnScale),laneX=[];let laneCursor=0;for(let c=0;c<keys;c++){laneX[c]=laneCursor;laneCursor+=laneWidths[c]+(rawGaps[c]||0)*columnScale;}
+    const skin=st.skin,stage=skin.stage||{},up=$("#upscroll").checked||st.up,hitPosition=Number(ini.HitPosition)||402,receptor=stageTop+(up?768-hitPosition:hitPosition)*stageH/768, speed=H*1000*Number($("#scrollSpeed").value)/11485, visible=H/speed*1000+220;
+    const leftWidth=stage.left?stageH*stage.left.naturalWidth/stage.left.naturalHeight:0,rightWidth=stage.right?stageH*stage.right.naturalWidth/stage.right.naturalHeight:0;
+    const left=(W-fieldW-leftWidth-rightWidth)/2+leftWidth,stageX=left-leftWidth;
+    const grad=ctx.createLinearGradient(0,stageTop,0,stageBottom);grad.addColorStop(0,"rgba(15,18,28,.95)");grad.addColorStop(.5,"rgba(8,10,16,.93)");grad.addColorStop(1,"rgba(18,22,31,.98)");
+    roundRect(stageX-12,stageTop,fieldW+leftWidth+rightWidth+24,stageH,18,grad);
+    drawTexture(stage.left,stageX,stageTop,leftWidth,stageH);drawTexture(stage.right,left+fieldW,stageTop,rightWidth,stageH);
+    ctx.save();ctx.beginPath();ctx.roundRect(stageX-12,stageTop,fieldW+leftWidth+rightWidth+24,stageH,18);ctx.clip();
+    for(let c=0;c<keys;c++){const x=left+laneX[c],w=laneWidths[c];ctx.fillStyle=ini[`Colour${c+1}`]?skinColor(ini[`Colour${c+1}`],"transparent"):(c%2?"rgba(125,145,180,.055)":"rgba(125,145,180,.09)");ctx.fillRect(x,stageTop,w,stageH);if(c){ctx.strokeStyle=skinColor(ini.ColourColumnLine,"rgba(230,238,255,.15)");ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x,stageTop);ctx.lineTo(x,stageBottom);ctx.stroke();}}
     const frameIndex=currentKeys(st.t), press=[];for(let c=0;c<keys;c++)press[c]=!!(frameIndex&(1<<c));
+    if(stage.light){for(let c=0;c<keys;c++)if(press[c]){ctx.save();ctx.globalAlpha=.55;ctx.globalCompositeOperation="screen";const lightH=Math.min(stageH,stage.light.naturalHeight*stageH/768),lightW=lightH*stage.light.naturalWidth/stage.light.naturalHeight,position=Number(ini.LightPosition)||413,lightY=stageTop+(up?768-position:position)*stageH/768;drawTexture(stage.light,left+laneX[c]+(laneWidths[c]-lightW)/2,up?lightY:lightY-lightH,lightW,lightH);ctx.restore();}}
+    else{for(let c=0;c<keys;c++)if(press[c]){ctx.fillStyle=skinColor(ini[`ColourLight${c+1}`],"rgba(143,147,230,.24)");ctx.globalAlpha=.5;ctx.fillRect(left+laneX[c],stageTop,laneWidths[c],stageH);ctx.globalAlpha=1;}}
     let low=0,high=map.notes.length;while(low<high){const mid=(low+high)>>1;const when=map.notes[mid].start/(st.replay.rate||1);if(when<st.t-visible)low=mid+1;else high=mid;}
     for(let i=low;i<map.notes.length;i++){
       const n=map.notes[i], start=n.start/(st.replay.rate||1), end=n.end/(st.replay.rate||1);if(start>st.t+visible)break;
-      const x=left+n.lane*laneW+laneW*.1,w=laneW*.8, y0=receptor+(start-st.t)*speed/1000*(up?1:-1), y1=receptor+(end-st.t)*speed/1000*(up?1:-1), top=Math.min(y0,y1),height=Math.max(8,Math.abs(y1-y0));
-      if(n.hold){const tex=st.skin.cols[n.lane]||{};if(tex.body&&tex.body.naturalWidth){if(tex.bodyStyle===0)drawTexture(tex.body,x,top+8,w,Math.max(0,height-16));else {const tile=Math.max(8,w*tex.body.naturalHeight/tex.body.naturalWidth);for(let yy=top+8;yy<top+height-8;yy+=tile)drawTexture(tex.body,x,yy,w,Math.min(tile,top+height-8-yy));}}else{ctx.fillStyle="rgba(170,204,255,.52)";roundRect(x+w*.25,top+4,w*.5,Math.max(8,height-8),6,"rgba(170,204,255,.52)");}}
-      const tex=st.skin.cols[n.lane]||{},head=tex.head,tail=tex.tail||head;
-      if(n.hold&&tail){ctx.save();if(tex.tailIsHead){ctx.translate(x+w/2,y1);ctx.scale(1,-1);drawTexture(tail,-w/2,-12,w,24);}else drawTexture(tail,x,y1-12,w,24);ctx.restore();}
-      if(head)drawTexture(head,x,y0-14,w,28);else{ctx.fillStyle="#d9e7ff";roundRect(x,y0-12,w,24,6,"#d9e7ff");}
+      const hit=st.noteHits[i]||{},matched=hit.hitAt!==null&&hit.hitAt!==undefined,activeHold=n.hold&&matched&&st.t>=hit.hitAt;
+      if(!n.hold&&matched&&st.t>=hit.hitAt)continue;
+      if(n.hold&&activeHold&&st.t>(hit.releaseAt??end)+100)continue;
+      const x=left+laneX[n.lane]+laneWidths[n.lane]*.04,w=laneWidths[n.lane]*.92,tex=skin.cols[n.lane]||{},head=tex.head,tail=tex.tail||head;
+      let y0=receptor+(start-st.t)*speed/1000*(up?1:-1), y1=receptor+(end-st.t)*speed/1000*(up?1:-1);
+      if(activeHold)y0=receptor;
+      const headH=capHeight(head,w,28),tailH=capHeight(tail,w,24);
+      if(n.hold){const bodyStart=y0+(y1>=y0?headH/2:-headH/2),bodyEnd=y1-(y1>=y0?tailH/2:-tailH/2);drawHoldBody(tex.body,x,bodyStart,bodyEnd,w,tex.bodyStyle);}
+      if(n.hold&&tail){const flip=tex.tailIsHead||(!up&&skin.ini?.NoteFlipWhenUpsideDownT!=="0");ctx.save();if(flip){ctx.translate(0,2*y1-tailH);ctx.scale(1,-1);}drawTexture(tail,x,y1-tailH,w,tailH);ctx.restore();}
+      if(!activeHold){if(head)drawTexture(head,x,y0-headH,w,headH);else{ctx.fillStyle="#d9e7ff";roundRect(x,y0-12,w,24,6,"#d9e7ff");}}
     }
-    // receptors use the active skin's mania-key images when available
-    for(let c=0;c<keys;c++){const x=left+c*laneW,tex=st.skin.cols[c]||{},pressed=press[c],key=pressed&&tex.keyDown?tex.keyDown:tex.keyUp;
-      if(key)drawTexture(key,x+laneW*.06,receptor-20,laneW*.88,40);else{ctx.lineWidth=3;ctx.strokeStyle=pressed?"#b6f3ff":"rgba(230,238,255,.72)";roundRect(x+laneW*.13,receptor-18,laneW*.74,36,7);ctx.stroke();if(pressed){ctx.fillStyle="rgba(90,209,255,.28)";roundRect(x+laneW*.13,receptor-18,laneW*.74,36,7,"rgba(90,209,255,.28)");}}
-      if(pressed&&$("#showHits").checked){ctx.fillStyle="rgba(90,209,255,.2)";ctx.fillRect(x+4,up?receptor:75,laneW-8,up?H-receptor-75:receptor-75);}
+    // Skin stage-bottom overlays notes; osu! places it at the far edge of the playfield.
+    if(stage.bottom){const scale=stageH/768,bw=stage.bottom.naturalWidth*scale,bh=stage.bottom.naturalHeight*scale;drawTexture(stage.bottom,left+(fieldW-bw)/2,up?stageTop:stageBottom-bh,bw,bh);}
+    // Receptors, pressed-key artwork, and the skin's stage hint.
+    for(let c=0;c<keys;c++){const x=left+laneX[c],w=laneWidths[c],tex=st.skin.cols[c]||{},pressed=press[c],key=pressed&&tex.keyDown?tex.keyDown:tex.keyUp;
+      if(key)drawTexture(key,x+w*.025,receptor-48,w*.95,48);else{ctx.lineWidth=3;ctx.strokeStyle=pressed?"#b6f3ff":"rgba(230,238,255,.72)";roundRect(x+w*.13,receptor-18,w*.74,36,7);ctx.stroke();}
+      if(pressed&&$("#showHits").checked&&!stage.light){ctx.fillStyle="rgba(143,147,230,.12)";ctx.fillRect(x+4,up?receptor:stageTop,w-8,up?stageBottom-receptor:receptor-stageTop);}
     }
-    ctx.strokeStyle="rgba(255,255,255,.62)";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(left-8,receptor);ctx.lineTo(left+fieldW+8,receptor);ctx.stroke();
+    if(stage.hint){const hh=clamp(fieldW*stage.hint.naturalHeight/stage.hint.naturalWidth,10,80);drawTexture(stage.hint,left,receptor-hh/2,fieldW,hh);}
+    if(!stage.hint||ini.JudgementLine==="1"){ctx.strokeStyle=skinColor(ini.ColourJudgementLine,"rgba(255,255,255,.62)");ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(left-8,receptor);ctx.lineTo(left+fieldW+8,receptor);ctx.stroke();}
+    let hitLo=0,hitHi=st.hitEvents.length;while(hitLo<hitHi){const mid=(hitLo+hitHi)>>1;if(st.hitEvents[mid].time<st.t-420)hitLo=mid+1;else hitHi=mid;}
+    for(let i=hitLo;i<st.hitEvents.length&&st.hitEvents[i].time<=st.t;i++){
+      const ev=st.hitEvents[i],img=skin.hits?.[ev.judgement]||skin.hits?.[300],w=laneWidths[ev.lane],age=st.t-ev.time;
+      if(img&&age<260){const size=clamp(w*1.5,48,145),scorePos=Number(ini.ScorePosition)||384,hitY=stageTop+(768-scorePos)*stageH/768;drawTexture(img,left+laneX[ev.lane]+(w-size)/2,hitY-size/2,size,size);}
+      if(skin.comboBurst&&ev.hit&&ev.combo>=50&&ev.combo%50===0&&age<450){const burstW=Math.min(fieldW*.55,620),burstH=burstW*skin.comboBurst.naturalHeight/skin.comboBurst.naturalWidth,y=stageTop+stageH/2-burstH/2,style=Number(ini.ComboBurstStyle??1);if(style===0||style===2)drawTexture(skin.comboBurst,stageX+12,y,burstW,burstH);if(style===1||style===2)drawTexture(skin.comboBurst,W-stageX-burstW-12,y,burstW,burstH);}
+    }
     ctx.restore();
     // replay HUD
     if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.min(700,W-96),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.min(650,W-140));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${st.replay.rate===1?"NM":st.replay.rate+"x"}`,72,119,640);ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
@@ -161,6 +262,7 @@
       setLog("Loading replay…");
       await new Promise(requestAnimationFrame);
       st.replay=core.parseOsr(buffer);
+      buildReplayHits();
       if(st.map&&st.map.hash.toLowerCase()!==st.replay.beatmapHash.toLowerCase()){st.map=null;st.autoBeatmapPath="";st.mapFiles=[];st.selectedMapFile=null;st.music=null;$("#title").textContent="Finding this replay’s beatmap…";}
       $("#replayStatus").textContent=`${st.replay.player} · ${st.replay.rate===1?"NM":st.replay.rate+"x"} · ${name}`;
       $("#replayStatus").classList.add("ready");

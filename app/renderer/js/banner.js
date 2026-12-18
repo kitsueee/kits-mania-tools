@@ -34,7 +34,7 @@
         .join(" · ");
       dan = `<div class="danline">${d.dan.img ? `<img src="${d.dan.img}" alt="">` : ""}<span class="dan${d.dan.ln ? " ln" : ""}">${esc(d.dan.name)}</span>${
         d.dan.other ? `<span class="dan${d.dan.other.ln ? " ln" : ""}" style="font-size:16px">${esc(d.dan.other.name)}</span>` : ""
-      }<span class="meta">${meta}</span></div>`;
+      }<span class="meta">${meta}${d.lns ? `${meta ? " · " : ""}<b>${d.lns.count}</b> LNs (${d.lns.ratio.toFixed(1)}%)` : ""}</span></div>`;
     }
     const o = d.overall;
     const score = o
@@ -61,7 +61,7 @@
         <div class="top"><div class="map"><div class="title">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div>${dan}</div>${score}</div>
         <div class="fingers">${fingers}</div>
         ${density}
-        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · MANIA FINGERS</span></div>
+        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>
       </div>`;
     if (d.fingers.length >= 8) root.style.width = "1200px";
     await document.fonts.ready;

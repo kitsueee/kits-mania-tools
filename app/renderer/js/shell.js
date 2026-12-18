@@ -73,7 +73,7 @@
   // the Discord message editor: insert fields where the cursor is, preview as you type
   const TAGS = [
     ["title", "Song title"], ["artist", "Artist"], ["diff", "Difficulty"], ["mapper", "Mapper"], ["keys", "Keys"], ["mods", "Mods"], ["rate", "Rate"],
-    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"],
+    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"],
     ["dan", "Dan"], ["msd", "MSD"], ["judgements", "All judgements"], ["marv", "MARV"], ["perf", "PERF"], ["great", "GREAT"], ["good", "GOOD"],
     ["bad", "BAD"], ["miss", "MISS"], ["ratio", "MARV:PERF"], ["left", "Left hand"], ["right", "Right hand"],
     ["ping", "Ping the people set below"], ["datetime", "Date and time"], ["date", "Date"], ["time", "Time"], ["ago", "Time ago"],
@@ -210,11 +210,30 @@
     if (cmd === "closeSettings") return closeSettings();
     if (cmd === "copy") return copyScore();
     if (cmd === "discord") return postDiscord(false);
+    if (cmd === "update") return checkAppUpdate(b);
     desk.windowCmd(cmd);
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeSettings();
   });
+
+  async function checkAppUpdate(button) {
+    if (!desk.updateApp) return toast("Updates are only available in the installed Windows app");
+    button.disabled = true;
+    const oldText = button.textContent;
+    button.textContent = "Checking…";
+    toast("Checking GitHub for updates…");
+    try {
+      const result = await desk.updateApp();
+      if (result.status === "current") toast(`You're up to date (${result.version})`);
+      else if (result.status === "installing") toast(`Updating to ${result.version}…`);
+      else if (result.status === "cancelled") toast("Update postponed");
+      else if (result.status === "unsupported") toast("Updates need the installed Windows app");
+      else if (result.status === "no-asset") toast(`Version ${result.version} has no Windows download yet`);
+      else toast(`Update check failed: ${result.message || "No compatible download found"}`);
+    } catch (error) { toast(`Update check failed: ${error.message || error}`); }
+    finally { button.disabled = false; button.textContent = oldText; }
+  }
 
   let copying = false;
   async function copyScore() {

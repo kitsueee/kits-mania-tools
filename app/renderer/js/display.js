@@ -825,6 +825,8 @@
     lines.push(`${bm.artist ? bm.artist + " - " : ""}${bm.title || "osu!mania"}${bm.version ? ` [${bm.version}]` : ""}${mods ? ` +${mods}` : ""}`);
     const g = gameScore(x.d);
     if (g) lines.push(`Overall ${fmtAcc(g.acc)}% · ${g.counts.map((c, i) => `${names[i]} ${c}`).join(" / ")}${g.ratio != null ? ` · ${g.ratio.toFixed(1)}:1` : ""}`);
+    const lnStats = mapLnStats();
+    if (lnStats) lines.push(`Long notes ${lnStats.count} · LN ratio ${lnStats.ratio.toFixed(1)}%`);
     if (st.pp) lines.push([st.pp.counted && st.pp.pp != null ? `${Math.round(st.pp.pp)}pp` : "", st.pp.counted && st.pp.fc != null ? `FC ${Math.round(st.pp.fc)}pp` : "", st.pp.ss != null ? `SS ${Math.round(st.pp.ss)}pp` : "", st.pp.stars != null ? `${st.pp.stars.toFixed(2)}★` : ""].filter(Boolean).join(" · ") + " (rosu-pp)");
     const dd = st.dan && st.dan.data;
     if (dd && dd.dan) lines.push(`Dan: ${danName(dd.dan)}${dd.other ? ` / ${danName(dd.other)} (hybrid)` : ""}${dd.msd != null ? ` · ${dd.msdLn ? "LN " : ""}${x.keys >= 6 && x.keys <= 8 ? "Prism" : "MSD"} ${dd.msd.toFixed(2)}` : ""}`);
@@ -855,8 +857,14 @@
 
   // the message that goes with the banner on Discord: the song, who played it, and when it was set
   // ---- the Discord message, from the player's own template ----
-  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nSet {datetime} ({ago})";
+  const DEFAULT_TEMPLATE = "**{artist} - {title}** [{diff}] {mods}\nPlayer: **{player}**\n{acc} · {pp} · {dan}\nLong notes: {lns} · LN ratio: {lnratio}\nSet {datetime} ({ago})";
   const md = (t) => String(t == null ? "" : t).replace(/[*_~`|<>\\@]/g, "\\$&");
+  function mapLnStats() {
+    const notes = st.map && st.map.notes;
+    if (!notes) return null;
+    const count = notes.reduce((n, note) => n + (note.end != null ? 1 : 0), 0);
+    return { count, ratio: notes.length ? count * 100 / notes.length : 0 };
+  }
 
   // what each {name} stands for. strings already safe for Discord's markdown
   function discordFields(x) {
@@ -871,6 +879,7 @@
     const src = x.d ? (st.stateNum === 7 && x.d.resultsScreen ? x.d.resultsScreen : x.d.play) : null;
     const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
     const k = Math.round((dd && dd.keys) || x.keys || 0);
+    const lnStats = mapLnStats();
     const f = {
       title: md(bm.title || ""),
       artist: md(bm.artist || ""),
@@ -887,6 +896,8 @@
       ss: st.pp && st.pp.ss != null ? `${Math.round(st.pp.ss)}pp` : "",
       stars: st.pp && st.pp.stars != null ? `${st.pp.stars.toFixed(2)}★` : "",
       dan: dd && dd.dan ? md(danName(dd.dan)) : "",
+      lns: lnStats ? `${lnStats.count} (${lnStats.ratio.toFixed(1)}%)` : "",
+      lnratio: lnStats ? `${lnStats.ratio.toFixed(1)}%` : "",
       msd: dd && dd.msd != null ? dd.msd.toFixed(2) : "",
       ratio: g && g.ratio != null ? `${g.ratio.toFixed(1)}:1` : "",
       left: x.L && x.L.acc != null ? `${fmtAcc(x.L.acc)}%` : "",
@@ -957,7 +968,7 @@
     else {
       const at = Math.floor(Date.now() / 1000);
       f = {
-        title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x",
+        title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
         judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13",
@@ -1028,6 +1039,7 @@
       rate: m.rate || 1,
       bg: st.checksum && st.checksum !== "demo" ? `http://${HOST}/files/beatmap/background?cs=${encodeURIComponent(st.checksum)}` : window.__demoBg || null,
       dan,
+      lns: mapLnStats(),
       skill,
       msd: dd && dd.msd != null ? dd.msd : null,
       msdName: `${dd && dd.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`,

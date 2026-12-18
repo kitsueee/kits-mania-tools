@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("desk", {
   getSettings: () => ipcRenderer.invoke("getSettings"),
   getVersion: () => ipcRenderer.invoke("getVersion"),
+  updateApp: () => ipcRenderer.invoke("updateApp"),
   setSettings: (patch) => ipcRenderer.send("setSettings", patch),
   getTosuState: () => ipcRenderer.invoke("getTosuState"),
   pickTosu: () => ipcRenderer.invoke("pickTosu"),

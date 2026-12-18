@@ -19,6 +19,8 @@ It runs independently; it does not require Hashi. On Windows, it can download an
 
 See [GitHub Releases](https://github.com/kitsueee/kits-mania-tools/releases) for versioned downloads. Releases include a ready-to-run Windows x64 ZIP and a source ZIP. Unzip the Windows download and run `Kits Mania Tools.exe`.
 
+In the Windows app, click **Update** in the top bar to check GitHub for a newer release and install it.
+
 ## Run from source
 
 You need Node.js and npm. From the repository folder, run:

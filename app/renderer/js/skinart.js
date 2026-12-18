@@ -253,6 +253,8 @@
   }
 
   window.SkinArt = {
+    // Load any skin image and convert TIFF data mislabeled as PNG for canvas use.
+    loadImage(url) { return load(url); },
     // resolves to per-column art, or null when tosu can't serve the skin (lazer, default skin)
     get(host, skin, keys) {
       const key = `${skin}|${keys}`;
