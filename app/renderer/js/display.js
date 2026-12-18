@@ -703,7 +703,39 @@
     return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   }
 
+  // tosu sometimes leaves a few hits out of its timing list. Those notes can't be put on a finger, so
+  // they'd show up as extra misses. osu!'s own totals say how many hits went missing and what they
+  // were, so take those misses back off the fingers (the ones with the most misses first) and count
+  // them as the judgements osu! has and the fingers are short of.
+  function reconcileMisses(snap, d) {
+    const g = gameScore(d);
+    if (!g || !snap.length) return snap;
+    const inf = [0, 0, 0, 0, 0, 0];
+    snap.forEach((z) => z.counts.forEach((v, i) => (inf[i] += v)));
+    let extra = inf[5] - g.counts[5];
+    if (extra <= 0) return snap;
+    const owed = [];
+    for (let i = 0; i < 5; i++) for (let k = Math.max(0, g.counts[i] - inf[i]); k > 0; k--) owed.push(i);
+    extra = Math.min(extra, owed.length);
+    if (extra <= 0) return snap;
+    const counts = snap.map((z) => z.counts.slice());
+    for (let k = 0; k < extra; k++) {
+      let c = -1;
+      counts.forEach((x, j) => { if (x[5] > 0 && (c < 0 || x[5] > counts[c][5])) c = j; });
+      if (c < 0) break;
+      counts[c][5]--;
+      counts[c][owed[k]]++;
+    }
+    return snap.map((z, j) => {
+      if (counts[j].every((v, i) => v === z.counts[i])) return z;
+      const r = E.summarize(counts[j], z._s, st.mods.v2, z.col);
+      r._s = z._s ? { ...z._s, counts: counts[j] } : null;
+      return r;
+    });
+  }
+
   function render(snap, keys, v2Data) {
+    snap = reconcileMisses(snap, v2Data);
     const names = LABELS[settings.labels] || LABELS.etterna;
     st.drawKeys = keys;
     const rows = layout(keys);
