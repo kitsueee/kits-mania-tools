@@ -633,12 +633,12 @@ ipcMain.handle("updateApp", async (event) => {
     updating = true;
 
     const workDir = path.join(app.getPath("temp"), `kits-mania-update-${version}`);
-    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
-    await fs.promises.mkdir(workDir, { recursive: true });
+    await updater.fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    await updater.fs.promises.mkdir(workDir, { recursive: true });
     const zipPath = path.join(workDir, "update.zip");
     progress("download", 0, asset.size || 0, { version });
     await updater.download(net.fetch, asset.browser_download_url, zipPath, (got, total) => progress("download", got, total || asset.size || 0, { version }));
-    const zipSize = (await fs.promises.stat(zipPath)).size;
+    const zipSize = (await updater.fs.promises.stat(zipPath)).size;
     if (zipSize < 1024 * 1024 || (asset.size && zipSize !== asset.size)) throw new Error("The downloaded update looks incomplete. Try again.");
 
     const unpackDir = path.join(workDir, "files");
@@ -646,18 +646,18 @@ ipcMain.handle("updateApp", async (event) => {
     await updater.extractZip(zipPath, unpackDir, (d, t) => progress("unpack", d, t, { version }));
     const stageDir = updater.findAppRoot(unpackDir, exeName);
     if (!stageDir) throw new Error(`The release didn't contain ${exeName}.`);
-    if (!fs.existsSync(path.join(stageDir, "resources", "app.asar")) && !fs.existsSync(path.join(stageDir, "resources", "app"))) {
+    if (!updater.fs.existsSync(path.join(stageDir, "resources", "app.asar")) && !updater.fs.existsSync(path.join(stageDir, "resources", "app"))) {
       throw new Error("The release is missing the app's files (resources/app.asar).");
     }
 
     const scriptPath = path.join(workDir, "apply-update.ps1");
-    await fs.promises.writeFile(scriptPath, "\ufeff" + updater.INSTALLER_PS1.replace(/\r?\n/g, "\r\n"), "utf8");
+    await updater.fs.promises.writeFile(scriptPath, "\ufeff" + updater.INSTALLER_PS1.replace(/\r?\n/g, "\r\n"), "utf8");
     const resultPath = path.join(app.getPath("userData"), "update-result.json");
-    await fs.promises.rm(resultPath, { force: true }).catch(() => {});
+    await updater.fs.promises.rm(resultPath, { force: true }).catch(() => {});
     progress("install", 0, 0, { version });
     const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     const child = spawn(
-      fs.existsSync(ps) ? ps : "powershell.exe",
+      updater.fs.existsSync(ps) ? ps : "powershell.exe",
       ["-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-File", scriptPath,
         "-WaitPid", String(process.pid), "-InstallDir", installDir, "-StageDir", stageDir, "-ExeName", exeName,
         "-Version", version, "-WorkDir", workDir, "-ResultPath", resultPath],
@@ -691,10 +691,10 @@ ipcMain.handle("updateApp", async (event) => {
 function takeUpdateResult() {
   const file = path.join(app.getPath("userData"), "update-result.json");
   try {
-    const r = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\ufeff/, ""));
-    fs.rmSync(file, { force: true });
+    const r = JSON.parse(updater.fs.readFileSync(file, "utf8").replace(/^\ufeff/, ""));
+    updater.fs.rmSync(file, { force: true });
     if (r.ok && r.version === MY_VERSION) {
-      fs.promises.rm(path.join(app.getPath("temp"), `kits-mania-update-${r.version}`), { recursive: true, force: true }).catch(() => {});
+      updater.fs.promises.rm(path.join(app.getPath("temp"), `kits-mania-update-${r.version}`), { recursive: true, force: true }).catch(() => {});
       return { ok: true, version: r.version };
     }
     if (!r.ok) return { ok: false, version: r.version, message: r.message, log: r.log };

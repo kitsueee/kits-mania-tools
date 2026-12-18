@@ -1,7 +1,15 @@
 // App updates: download the release zip with progress, unpack it with progress,
 // then hand over to a small PowerShell installer that runs after the app has closed.
 "use strict";
-const fs = require("fs");
+// Electron's own fs treats any *.asar file as an archive to read from, so writing the new app.asar
+// (or deleting an unpacked one) through it fails with "Invalid package". original-fs is plain fs.
+const fs = (() => {
+  try {
+    return require("original-fs");
+  } catch {
+    return require("fs");
+  }
+})();
 const path = require("path");
 const zlib = require("zlib");
 const { pipeline } = require("stream/promises");
@@ -348,4 +356,4 @@ try {
 }
 `;
 
-module.exports = { download, extractZip, findAppRoot, canWrite, INSTALLER_PS1 };
+module.exports = { download, extractZip, findAppRoot, canWrite, INSTALLER_PS1, fs };
