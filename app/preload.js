@@ -29,8 +29,11 @@ contextBridge.exposeInMainWorld("desk", {
   openExternal: (url) => ipcRenderer.send("openExternal", url),
   windowCmd: (cmd) => ipcRenderer.send("windowCmd", cmd),
   moveWindow: (phase, dx, dy, mode) => ipcRenderer.send("moveWindow", phase, dx, dy, mode),
+  lnBar: (data) => ipcRenderer.send("lnBar", data),
+  lnBarMove: (phase, dx, dy, mode) => ipcRenderer.send("lnBarMove", phase, dx, dy, mode),
+  lnBarSetMoving: (on) => ipcRenderer.send("lnBarSetMoving", on),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

@@ -99,7 +99,7 @@
 
   function emptyStats() {
     // el: for normal notes, each judgement's [early, late] hits
-    return { counts: [0, 0, 0, 0, 0, 0], lz: [0, 0, 0, 0, 0, 0], n: 0, sum: 0, sumSq: 0, rel: { n: 0, sum: 0, sumSq: 0, abs: 0 }, el: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]] };
+    return { counts: [0, 0, 0, 0, 0, 0], lz: [0, 0, 0, 0, 0, 0], n: 0, sum: 0, sumSq: 0, rel: { n: 0, sum: 0, sumSq: 0, abs: 0, recent: null }, el: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]] };
   }
 
   // Follows a play by keeping the few most likely readings of it (which note or release each
@@ -260,6 +260,8 @@
         st.rel.sum += e;
         st.rel.sumSq += e * e;
         st.rel.abs += Math.abs(e);
+        // the latest releases, newest first, as a shared list (copying a hypothesis copies one link)
+        st.rel.recent = { e, s: (this.relSeq = (this.relSeq || 0) + 1), next: st.rel.recent || null };
         st.lz[judgeLazerTail(e, this.wl)]++;
         if (!this.v2) {
           st.counts[pd.j]--;
@@ -347,7 +349,7 @@
       n: s.n,
       sum: s.sum,
       sumSq: s.sumSq,
-      rel: { n: s.rel.n, sum: s.rel.sum, sumSq: s.rel.sumSq, abs: s.rel.abs },
+      rel: { n: s.rel.n, sum: s.rel.sum, sumSq: s.rel.sumSq, abs: s.rel.abs, recent: s.rel.recent || null },
       el: s.el.map((x) => x.slice()),
     };
   }
@@ -456,6 +458,17 @@
     }
 
     // whether this map has long notes, and whether osu! is reporting their releases
+    // the last n releases of the likeliest reading, newest first: [{ e (ms, + late), s (order) }]
+    recentReleases(n = 40) {
+      const out = [];
+      for (const st of this.best().t.best.stats) for (let r = st.rel.recent, k = 0; r && k < n; r = r.next, k++) out.push({ e: r.e, s: r.s });
+      return out.sort((a, b) => b.s - a.s).slice(0, n);
+    }
+    // the release windows (ms) this map's LN ends are judged in (osu!'s windows, 1.5x for releases)
+    releaseWindows() {
+      return this.best().t.w.slice(0, 5).map((x) => x * 1.5);
+    }
+
     releaseInfo() {
       const b = this.best();
       return { holds: this.hasHolds, reported: b.tails && b.t.stats.some((s) => s.rel.n > 0) };

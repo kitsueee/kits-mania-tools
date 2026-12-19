@@ -82,6 +82,8 @@ const DEFAULTS = {
   showMapRank: true,
   osuClientId: "",
   osuClientSecret: "",
+  lnBar: false,
+  lnBarBounds: null,
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",
@@ -242,6 +244,77 @@ function setMode(mode) {
   createWindow();
   buildTray();
 }
+
+// ---------- the LN release bar: a small window over osu! ----------
+// See-through and click-through except while a map with long notes is being played, or while it's
+// being moved (Settings or Ctrl+Alt+B).
+let lnBarWin = null, lnBarMoving = false, lnBarFrom = null;
+function lnBarBounds() {
+  const saved = settings.lnBarBounds;
+  const area = screen.getPrimaryDisplay().workArea;
+  const b = saved && saved.width ? saved : { width: 420, height: 84, x: Math.round(area.x + area.width / 2 - 210), y: Math.round(area.y + area.height * 0.12) };
+  // keep it on a screen that still exists
+  const wa = screen.getDisplayMatching(b).workArea;
+  return { width: b.width, height: b.height, x: Math.min(Math.max(b.x, wa.x), wa.x + wa.width - 60), y: Math.min(Math.max(b.y, wa.y), wa.y + wa.height - 30) };
+}
+function openLnBar() {
+  if (lnBarWin && !lnBarWin.isDestroyed()) return;
+  lnBarWin = new BrowserWindow({
+    ...lnBarBounds(),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    backgroundColor: "#00000000",
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  lnBarWin.setAlwaysOnTop(true, "screen-saver");
+  lnBarWin.setIgnoreMouseEvents(true);
+  lnBarWin.loadFile(path.join(__dirname, "renderer", "lnbar.html"));
+  lnBarWin.once("ready-to-show", () => lnBarWin && lnBarWin.showInactive());
+  lnBarWin.on("closed", () => (lnBarWin = null));
+}
+function closeLnBar() {
+  lnBarMoving = false;
+  if (lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.destroy();
+  lnBarWin = null;
+}
+function setLnBarMoving(on) {
+  if (on && !settings.lnBar) {
+    settings.lnBar = true;
+    saveSettings();
+    send("settings", settings);
+  }
+  if (settings.lnBar) openLnBar();
+  if (!lnBarWin) return;
+  lnBarMoving = !!on;
+  lnBarWin.setIgnoreMouseEvents(!lnBarMoving);
+  lnBarWin.setFocusable(lnBarMoving);
+  const tell = () => lnBarWin && !lnBarWin.isDestroyed() && lnBarWin.webContents.send("lnbarMove", lnBarMoving);
+  if (lnBarWin.webContents.isLoading()) lnBarWin.webContents.once("did-finish-load", tell);
+  else tell();
+}
+ipcMain.on("lnBar", (_e, data) => {
+  if (lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.webContents.send("lnbar", data);
+});
+ipcMain.on("lnBarSetMoving", (_e, on) => setLnBarMoving(on));
+ipcMain.on("lnBarMove", (_e, phase, dx, dy, mode) => {
+  if (!lnBarWin || lnBarWin.isDestroyed() || !lnBarMoving) return;
+  if (phase === "start") lnBarFrom = lnBarWin.getBounds();
+  else if (phase === "move" && lnBarFrom) {
+    const b = lnBarFrom;
+    if (mode === "resize") lnBarWin.setBounds({ x: b.x, y: b.y, width: Math.max(160, Math.round(b.width + dx)), height: Math.max(40, Math.round(b.height + dy)) });
+    else lnBarWin.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height });
+  } else if (phase === "end") {
+    lnBarFrom = null;
+    settings.lnBarBounds = lnBarWin.getBounds();
+    saveSettings();
+  }
+});
 
 function setClickThrough(on) {
   settings.clickThrough = !!on && settings.mode === "overlay";
@@ -853,6 +926,8 @@ ipcMain.on("setSettings", (_e, patch) => {
   if ("clickThrough" in patch && patch.clickThrough !== before.clickThrough) setClickThrough(patch.clickThrough);
   if (patch.tosuHost && patch.tosuHost !== before.tosuHost) check();
   if (patch.openHashi === true) startHashi();
+  if (patch.lnBar === true) openLnBar();
+  if (patch.lnBar === false) closeLnBar();
   send("settings", settings);
 });
 // ---------- Hashi ----------
@@ -1126,6 +1201,7 @@ function isTosuUrl(u) {
 app.whenReady().then(() => {
   pendingUpdateResult = takeUpdateResult();
   setTimeout(startHashi, 1500);
+  if (settings.lnBar) setTimeout(openLnBar, 1200);
   if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
@@ -1140,6 +1216,7 @@ app.whenReady().then(() => {
   globalShortcut.register("CommandOrControl+Alt+M", () => setMode(settings.mode === "overlay" ? "window" : "overlay"));
   globalShortcut.register("CommandOrControl+Alt+C", () => send("copyScore"));
   globalShortcut.register("CommandOrControl+Alt+O", () => openSettingsWindow());
+  globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));
   check();
   setInterval(check, 3000);
 });

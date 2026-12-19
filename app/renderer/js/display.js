@@ -32,6 +32,7 @@
     showMapRank: true,
     osuClientId: "",
     osuClientSecret: "",
+    lnBar: false,
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -1038,6 +1039,7 @@
         st.dirty = true;
       }
     }
+    sendLnBar(now);
     if (st.paused && now - (frame.lastDraw || 0) > 500) st.dirty = true;
     // counters redraw up to 5 times a second during a play
     if (!st.dirty || now - (frame.lastDraw || 0) < (st.playing ? 200 : 90)) return;
@@ -1050,6 +1052,22 @@
       console.error(e);
       setHTML(message("Something went wrong drawing this play", `${(e && e.message) || e} (${st.map ? st.map.keys + "K" : "no map"})`));
     }
+  }
+
+  // ---- the LN release bar window: recent releases, sent about 10 times a second while playing ----
+  function sendLnBar(now) {
+    if (!settings.lnBar || !window.desk || !window.desk.lnBar) return;
+    if (now - (sendLnBar.last || 0) < 100) return;
+    sendLnBar.last = now;
+    const active = !!(st.playing && st.map && st.map.notes.some((n) => n.end != null) && st.matcher);
+    if (!active) {
+      if (sendLnBar.wasActive) window.desk.lnBar({ active: false });
+      sendLnBar.wasActive = false;
+      return;
+    }
+    sendLnBar.wasActive = true;
+    const recent = st.matcher.recentReleases(40);
+    window.desk.lnBar({ active: true, recent, windows: st.matcher.releaseWindows(), rate: st.rate || 1 });
   }
 
   // rebuilding the page is the expensive part (style, layout, paint), so skip it when nothing changed
