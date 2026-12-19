@@ -151,6 +151,12 @@
         set({ tosuHost: v });
         setTimeout(() => location.reload(), 200);
       }
+      return;
+    }
+    // any other text box (osu! API client ID and secret, …) saves itself
+    if (el.dataset && el.dataset.key && el.tagName === "INPUT" && (el.type === "text" || el.type === "password")) {
+      const v = el.value.trim();
+      if (settings[el.dataset.key] !== v) set({ [el.dataset.key]: v });
     }
   });
   $$("#settings .seg button").forEach((b) =>
@@ -220,6 +226,8 @@
       if (!desk.osuApiTest) return;
       const out = $("#osuApiStatus");
       if (out) out.textContent = "checking…";
+      const id = $('#settings [data-key="osuClientId"]'), secret = $('#settings [data-key="osuClientSecret"]');
+      set({ osuClientId: id ? id.value.trim() : settings.osuClientId, osuClientSecret: secret ? secret.value.trim() : settings.osuClientSecret });
       return desk.osuApiTest().then((r) => { if (out) out.textContent = r.ok ? "connected ✓" : r.message; });
     }
     if (cmd === "moveLnBar") return desk.lnBarSetMoving && desk.lnBarSetMoving(true);
