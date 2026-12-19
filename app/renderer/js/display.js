@@ -876,8 +876,9 @@
     const r = st.mapRank;
     if (settings.showMapRank === false || st.stateNum !== 7 || st.inMulti || !st.lastCompleted || !r || r.beaten) return null;
     if (!(r.position >= 1 && r.position <= 50)) return null;
-    const kind = BOARD[r.type] || "";
-    return { position: r.position, kind, text: `#${r.position}${kind && kind !== "global" ? ` (${kind})` : ""} on the map` };
+    // global only: a place on a local, friends, country or mods leaderboard isn't shown
+    if (BOARD[r.type] !== "global") return null;
+    return { position: r.position, kind: "global", text: `#${r.position} on the map` };
   }
 
   function mapUrl(bm) {
