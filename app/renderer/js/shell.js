@@ -216,6 +216,12 @@
     if (cmd === "copy") return copyScore();
     if (cmd === "discord") return postDiscord(false);
     if (cmd === "update") return checkAppUpdate(b);
+    if (cmd === "osuApiTest") {
+      if (!desk.osuApiTest) return;
+      const out = $("#osuApiStatus");
+      if (out) out.textContent = "checking…";
+      return desk.osuApiTest().then((r) => { if (out) out.textContent = r.ok ? "connected ✓" : r.message; });
+    }
     if (cmd === "pickHashi") return desk.pickHashi && desk.pickHashi().then(showHashi);
     desk.windowCmd(cmd);
   });
@@ -445,7 +451,7 @@
     const s = {
       tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
       mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
-      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, showCleared: true, showMulti: true, discordLink: true, showMapRank: true, openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, showCleared: true, showMulti: true, discordLink: true, showMapRank: true, osuClientId: "", osuClientSecret: "", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
     };
     return {
       getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),

@@ -30,6 +30,8 @@
     showMulti: true,
     discordLink: true,
     showMapRank: true,
+    osuClientId: "",
+    osuClientSecret: "",
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -210,6 +212,18 @@
         P.since = 0;
       }
       st.paused = pausedNow;
+    }
+    // the map's global top 50 from the osu! API, once per finished play, when it's set up
+    if (stateNum === 7 && !st.inMulti && st.lastCompleted && settings.showMapRank !== false && settings.osuClientId && settings.osuClientSecret && window.desk && window.desk.globalRank && st.globalRankFor !== (st.playEndedAt || 0)) {
+      st.globalRankFor = st.playEndedAt || 0;
+      const src = resultSrc(d), bm = d.beatmap || {};
+      const key = st.globalRankFor;
+      if (src && src.score > 0 && bm.id > 0)
+        window.desk.globalRank(bm.id, src.score, playerName(d)).then((r) => {
+          if (st.globalRankFor !== key) return;
+          st.globalRank = r;
+          st.dirty = true;
+        });
     }
     if (stateNum === 7 && settings.lazerAcc && st.checksum && st.lazerExactFor !== st.checksum + "|" + (st.playEndedAt || 0)) {
       st.lazerExactFor = st.checksum + "|" + (st.playEndedAt || 0);
@@ -537,6 +551,7 @@
     st.lastCompleted = false;
     st.multiBoard = null;
     st.mapRank = null;
+    st.globalRank = null;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
@@ -850,6 +865,12 @@
   // "#23 on the map": a finished play that's in the top 50 and is your best there
   const BOARD = ["local", "global", "selected mods", "friends", "country"];
   function mapRankInfo() {
+    // the global leaderboard from the osu! API wins over osu!'s in-game one when it answered
+    const g = st.globalRank;
+    if (g && !g.error && settings.showMapRank !== false && st.stateNum === 7 && !st.inMulti && st.lastCompleted) {
+      if (g.beaten || g.none || !(g.place >= 1 && g.place <= 50)) return null;
+      return { position: g.place, kind: "global", text: `#${g.place} on the map` };
+    }
     const r = st.mapRank;
     if (settings.showMapRank === false || st.stateNum !== 7 || st.inMulti || !st.lastCompleted || !r || r.beaten) return null;
     if (!(r.position >= 1 && r.position <= 50)) return null;

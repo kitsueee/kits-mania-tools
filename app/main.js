@@ -80,6 +80,8 @@ const DEFAULTS = {
   showMulti: true,
   discordLink: true,
   showMapRank: true,
+  osuClientId: "",
+  osuClientSecret: "",
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",
@@ -874,6 +876,58 @@ function startHashi() {
   }
 }
 ipcMain.handle("hashiStatus", () => ({ path: findHashi() }));
+
+// ---------- osu! API: the map's global top 50, whatever leaderboard is open in osu! ----------
+// Uses the person's own OAuth application (client credentials, scope public). One request per
+// finished play, so far under osu!'s 60 a minute.
+let osuToken = null;
+async function osuApiToken(force) {
+  const id = String(settings.osuClientId || "").trim(), secret = String(settings.osuClientSecret || "").trim();
+  if (!id || !secret) throw new Error("No osu! API client ID and secret in Settings.");
+  if (!force && osuToken && osuToken.id === id && osuToken.until > Date.now() + 60000) return osuToken.token;
+  const res = await net.fetch("https://osu.ppy.sh/oauth/token", {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: "client_credentials", scope: "public" }).toString(),
+  });
+  if (!res.ok) throw new Error(res.status === 401 || res.status === 400 ? "osu! didn't accept the client ID and secret." : `osu! answered ${res.status}.`);
+  const j = await res.json();
+  osuToken = { id, token: j.access_token, until: Date.now() + (j.expires_in || 3600) * 1000 };
+  return osuToken.token;
+}
+ipcMain.handle("osuApiTest", async () => {
+  try {
+    await osuApiToken(true);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: e.message };
+  }
+});
+// where a stable score would place on the map's global leaderboard (stable scores only, like in game)
+ipcMain.handle("globalRank", async (_e, beatmapId, myScore, myName) => {
+  try {
+    const id = Math.floor(Number(beatmapId));
+    if (!(id > 0) || !(myScore > 0)) return null;
+    const token = await osuApiToken();
+    const res = await net.fetch(`https://osu.ppy.sh/api/v2/beatmaps/${id}/scores?mode=mania&legacy_only=1`, {
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}`, "x-api-version": "20220705" },
+    });
+    if (res.status === 404) return { none: true };
+    if (!res.ok) return { error: `osu! answered ${res.status}` };
+    const j = await res.json();
+    const me = String(myName || "").toLowerCase();
+    const scoreOf = (s) => Number(s.legacy_total_score || s.score || s.total_score || 0);
+    const list = (j.scores || []).map((s) => ({ name: String((s.user && s.user.username) || ""), score: scoreOf(s) }));
+    const mine = list.find((s) => s.name.toLowerCase() === me);
+    // your score already on it, higher than this play: that one stays
+    if (mine && mine.score >= myScore) return { beaten: true, size: list.length };
+    // others level with you set theirs first, so they stay ahead
+    const ahead = list.filter((s) => s !== mine && s.score >= myScore).length;
+    return { place: ahead + 1, size: list.length };
+  } catch (e) {
+    return { error: e.message };
+  }
+});
 ipcMain.handle("pickHashi", async (e) => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Find Hashi.exe", properties: ["openFile"], filters: [{ name: "Hashi", extensions: ["exe"] }] });
   if (r.canceled || !r.filePaths[0]) return { path: findHashi() };
