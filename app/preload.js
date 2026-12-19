@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("desk", {
   getSettings: () => ipcRenderer.invoke("getSettings"),
   getVersion: () => ipcRenderer.invoke("getVersion"),
   updateApp: () => ipcRenderer.invoke("updateApp"),
+  latestVersion: () => ipcRenderer.invoke("latestVersion"),
   hashiStatus: () => ipcRenderer.invoke("hashiStatus"),
   osuApiTest: () => ipcRenderer.invoke("osuApiTest"),
   globalRank: (beatmapId, score, name) => ipcRenderer.invoke("globalRank", beatmapId, score, name),

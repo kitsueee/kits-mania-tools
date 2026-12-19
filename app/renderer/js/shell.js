@@ -416,6 +416,17 @@
     settings = await desk.getSettings();
     tosu = await desk.getTosuState();
     if (desk.getVersion) desk.getVersion().then((v) => { $("#ver").textContent = "v" + v; $("#verSettings").textContent = "v" + v; });
+    // say next to the version when a newer one is out
+    const showLatest = () =>
+      desk.latestVersion &&
+      desk.latestVersion().then((r) => {
+        const el = $("#verLatest");
+        if (!el || !r) return;
+        el.textContent = r.newer ? `update available: v${r.latest}` : "up to date";
+        el.className = r.newer ? "ver-new" : "ver-ok";
+      }).catch(() => {});
+    showLatest();
+    setInterval(showLatest, 30 * 60 * 1000);
     applyLook();
     if (settings.mode === "overlay" && !settingsOnly) showBar(5000);
     window.MF.applySettings(settings);

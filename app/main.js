@@ -252,7 +252,7 @@ let lnBarWin = null, lnBarMoving = false, lnBarFrom = null;
 function lnBarBounds() {
   const saved = settings.lnBarBounds;
   const area = screen.getPrimaryDisplay().workArea;
-  const b = saved && saved.width ? saved : { width: 420, height: 84, x: Math.round(area.x + area.width / 2 - 210), y: Math.round(area.y + area.height * 0.12) };
+  const b = saved && saved.width ? saved : { width: 160, height: 60, x: Math.round(area.x + area.width / 2 - 80), y: Math.round(area.y + area.height * 0.12) };
   // keep it on a screen that still exists
   const wa = screen.getDisplayMatching(b).workArea;
   return { width: b.width, height: b.height, x: Math.min(Math.max(b.x, wa.x), wa.x + wa.width - 60), y: Math.min(Math.max(b.y, wa.y), wa.y + wa.height - 30) };
@@ -696,6 +696,22 @@ function songsFoldersForReplayFolder(folder) {
 ipcMain.handle("getSettings", () => settings);
 ipcMain.handle("getVersion", () => MY_VERSION);
 let updating = false;
+// the newest release on GitHub, for "update available" next to the version (asked at most every 30 min)
+let latestCache = null;
+ipcMain.handle("latestVersion", async () => {
+  if (latestCache && Date.now() - latestCache.at < 30 * 60 * 1000) return latestCache.r;
+  try {
+    const res = await net.fetch("https://api.github.com/repos/kitsueee/kits-mania-tools/releases/latest", { headers: { "User-Agent": "Kits-Mania-Tools", Accept: "application/vnd.github+json" } });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const latest = String(j.tag_name || "").replace(/^v/i, "");
+    const r = { latest, current: MY_VERSION, newer: !!latest && newer(latest, MY_VERSION) };
+    latestCache = { at: Date.now(), r };
+    return r;
+  } catch {
+    return null;
+  }
+});
 ipcMain.handle("updateApp", async (event) => {
   if (process.platform !== "win32" || !app.isPackaged) return { status: "unsupported" };
   if (updating) return { status: "busy" };

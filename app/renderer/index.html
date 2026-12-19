@@ -59,7 +59,7 @@
           <h3>Updates</h3>
           <label class="field check"><input type="checkbox" data-key="openHashi" /> Open Hashi with Kits Mania Tools, in the tray (sends your plays to Mania Tracker)</label>
           <div class="field col"><span>Hashi: <b id="hashiPath">looking…</b></span><div class="btns"><button data-cmd="pickHashi">Choose Hashi.exe…</button></div></div>
-          <div class="field col"><span>App version <b id="verSettings"></b></span><div class="btns"><button data-cmd="update">Check for updates</button></div></div>
+          <div class="field col"><span>App version <b id="verSettings"></b> <span id="verLatest"></span></span><div class="btns"><button data-cmd="update">Check for updates</button></div></div>
           <h3>tosu</h3>
           <div class="field tosu-status"><span id="tosuDot"></span><span id="tosuLabel">Checking…</span></div>
           <div class="field col">
@@ -75,10 +75,10 @@
           <label class="field check"><input type="checkbox" data-key="closeTosuOnQuit" /> Close tosu when I quit (only if this app started it)</label>
           <label class="field"><span>tosu address</span><input type="text" data-key="tosuHost" spellcheck="false" /></label>
 
-          <h3>LN release bar</h3>
-          <p class="hint">A small window over osu! with a bar of your recent long-note releases, coloured by how you're releasing: <b>blue</b> early, <b>red</b> late, <b>gold</b> on time. It's see-through (and clicks go through it) unless you're playing a map with long notes. Works over borderless or windowed osu!, not exclusive fullscreen.</p>
-          <label class="field check"><input type="checkbox" data-key="lnBar" /> Show the LN release bar</label>
-          <div class="field col"><span>Place it where you want it (Ctrl+Alt+B also works)</span><div class="btns"><button data-cmd="moveLnBar">Move / resize the LN bar</button></div></div>
+          <h3>LN release colour</h3>
+          <p class="hint">A small window over osu! that's just a colour showing how you're releasing long notes (your last 12 releases): <b>gold</b> on time, fading to fully <b>blue</b> when you release early and fully <b>red</b> when late. It's see-through (and clicks go through it) unless you're playing a map with long notes. Works over borderless or windowed osu!, not exclusive fullscreen.</p>
+          <label class="field check"><input type="checkbox" data-key="lnBar" /> Show the LN release colour window</label>
+          <div class="field col"><span>Place it where you want it (Ctrl+Alt+B also works)</span><div class="btns"><button data-cmd="moveLnBar">Move / resize it</button></div></div>
 
           <h3>osu! API (global map place)</h3>
           <p class="hint">Lets the app show where a play lands on a map's <b>global</b> top 50, whatever leaderboard you have open in osu!. Make an OAuth application at osu.ppy.sh → Settings → OAuth → "New OAuth Application" (any name; the callback URL can be http://localhost), then paste its client ID and client secret here. They stay on this computer.</p>

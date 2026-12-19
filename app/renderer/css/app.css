@@ -379,3 +379,5 @@ body.settings-only #settings { background: #121218; backdrop-filter: none; }
 #ver { font-size: 13px; font-weight: 600; color: var(--dim); margin-left: 6px; }
 
 .field.col input[type="text"] { max-width: none; width: 100%; }
+#verLatest.ver-new { margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(240, 185, 74, 0.3); color: #ffe7b0; font-weight: 800; }
+#verLatest.ver-ok { margin-left: 6px; color: var(--dim); font-weight: 600; }
