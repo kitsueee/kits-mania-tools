@@ -101,3 +101,13 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .chip.loved { background: rgba(255, 105, 180, 0.3); color: #ffd3e7; }
 .title.is-loved { color: #ff8fc8; }
 .chip.cleared { background: rgba(80, 220, 140, 0.3); color: #c9ffd9; letter-spacing: 0.04em; }
+
+/* multiplayer: your place big, the others small */
+.multirow { display: flex; align-items: center; gap: 18px; margin-top: 10px; padding: 9px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.32); border-left: 3px solid #f0b94a; }
+.multirow .mplace { white-space: nowrap; font-size: 15px; font-weight: 700; color: var(--dim); }
+.multirow .mplace .lt { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: #f6cf7b; margin-right: 10px; }
+.multirow .mplace b { font-size: 26px; font-weight: 900; color: #fff3d6; margin-right: 4px; }
+.multirow .mothers { display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 12px; font-weight: 600; color: var(--dim); }
+.multirow .mo b { color: var(--text); }
+.multirow .mo em { font-style: normal; font-weight: 800; color: #f6cf7b; }
+.multirow .mo.failed { opacity: 0.55; text-decoration: line-through; }

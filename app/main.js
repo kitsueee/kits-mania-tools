@@ -77,6 +77,8 @@ const DEFAULTS = {
   showMods: true,
   lazerAcc: false,
   showCleared: true,
+  showMulti: true,
+  discordLink: true,
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",

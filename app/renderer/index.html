@@ -78,6 +78,7 @@
           <h3>Discord</h3>
           <label class="field col"><span>Webhook link</span><input type="password" data-key="discordWebhook" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" autocomplete="off" /></label>
           <label class="field check"><input type="checkbox" data-key="discordAuto" /> Send my score automatically when a play reaches the results screen</label>
+          <label class="field check"><input type="checkbox" data-key="discordLink" /> Make the song name a link to the map's osu! page (it has the osu!direct button)</label>
           <label class="field"><span>Only send automatically from (% accuracy)</span><input type="number" min="0" max="100" step="0.5" data-key="discordMinAcc" style="max-width:90px" /></label>
           <label class="field col"><span>People to ping with {ping}</span><input type="text" data-key="discordPing" placeholder="Discord user IDs, separated by spaces (put &amp; in front of a role ID)" spellcheck="false" /></label>
           <p class="hint">To get someone's user ID: in Discord turn on Settings → Advanced → Developer Mode, then right-click them → Copy User ID. Add <b>{ping}</b> to the message where the pings should go. Only the people you list here (or write as &lt;@ID&gt; in the message) get pinged; @everyone and @here never do.</p>
@@ -132,6 +133,7 @@
           <label class="field check"><input type="checkbox" data-key="lazerAcc" /> Use lazer accuracy: judges the play the way lazer does (each long note's start and release judged separately, MAX worth 305)</label>
           <label class="field check"><input type="checkbox" data-key="showPP" /> Show pp (rosu-pp): now, if FC, SS, and stars</label>
           <label class="field check"><input type="checkbox" data-key="showMods" /> Show mods next to the map name</label>
+          <label class="field check"><input type="checkbox" data-key="showMulti" /> In multiplayer, show your place and the other players</label>
           <label class="field check"><input type="checkbox" data-key="showCleared" /> Mark dan clears: a dan course map finished with no pauses at 96% or more</label>
           <label class="field check"><input type="checkbox" data-key="showPauses" /> Show pauses (how many, and how long you were paused)</label>
           <label class="field check"><input type="checkbox" data-key="earlyLate" /> Show early / late for normal notes</label>

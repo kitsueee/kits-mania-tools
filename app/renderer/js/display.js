@@ -27,6 +27,8 @@
     showMods: true,
     lazerAcc: false,
     showCleared: true,
+    showMulti: true,
+    discordLink: true,
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -132,7 +134,22 @@
   function onV2(d) {
     st.v2 = d;
     st.connected = true;
-    const stateNum = d.state ? d.state.number : -1;
+    // osu!'s multiplayer results (14 vs, 18 team) count as the results screen; tosu leaves its
+    // results data empty there, so the play's last numbers stand in for it
+    const rawState = d.state ? d.state.number : -1;
+    const multiResults = rawState === 14 || rawState === 18;
+    const stateNum = multiResults ? 7 : rawState;
+    st.multiResults = multiResults;
+    // a multiplayer match: the play started from a multiplayer room (12), or ended on multi results
+    if (rawState === 2 && st.rawState !== 2) st.inMulti = st.rawState === 12 || st.rawState === 13;
+    if (multiResults) st.inMulti = true;
+    if (rawState === 12) st.inMulti = false;
+    st.rawState = rawState;
+    if (rawState === 2 && d.play) st.lastPlaySrc = d.play;
+    if (rawState === 2 && st.inMulti && Array.isArray(d.leaderboard) && d.leaderboard.length) st.multiBoard = d.leaderboard.map((p) => ({
+      name: p.name || "", position: p.position || 0, score: p.score || 0, accuracy: typeof p.accuracy === "number" ? p.accuracy : null,
+      failed: !!p.isFailed, team: p.team || 0, combo: p.combo ? p.combo.max || 0 : 0,
+    }));
     const isMania = (d.play && d.play.mode && d.play.mode.number === 3) || (d.beatmap && d.beatmap.mode && d.beatmap.mode.number === 3);
     const wasPlaying = st.playing;
     const prevState = st.stateNum;
@@ -501,6 +518,7 @@
     st.lazerExact = null;
     st.lazerExactFor = null;
     st.lastCompleted = false;
+    st.multiBoard = null;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
@@ -718,12 +736,20 @@
     }`;
   }
 
+  // where the finished play's numbers are: tosu's results data, or on multi results the last of the play
+  function resultSrc(d) {
+    if (!d) return null;
+    if (st.stateNum !== 7) return d.play;
+    if (st.multiResults) return st.lastPlaySrc || d.play;
+    return d.resultsScreen || d.play;
+  }
+
   // the play's accuracy as osu! itself has it (tosu reads it from the game), so it always matches
   function gameScore(d, stableOnly) {
     if (!d) return null;
     // Don't carry the previous result over while the player is choosing another song.
     if (st.stateNum !== 2 && st.stateNum !== 7) return null;
-    const src = st.stateNum === 7 && d.resultsScreen ? d.resultsScreen : d.play;
+    const src = resultSrc(d);
     if (!src || !src.hits) return null;
     const h = src.hits;
     const counts = [h.geki || 0, h["300"] || 0, h.katu || 0, h["100"] || 0, h["50"] || 0, h["0"] || 0];
@@ -801,6 +827,31 @@
     const g = gameScore(d, true);
     const p = st.pauses;
     return !!g && g.acc >= 96 && !(p && p.count);
+  }
+
+  function mapUrl(bm) {
+    const id = bm && +bm.id, set = bm && +bm.set;
+    if (!id || id <= 0) return "";
+    return set > 0 ? `https://osu.ppy.sh/beatmapsets/${set}#mania/${id}` : `https://osu.ppy.sh/b/${id}`;
+  }
+
+  // ---- multiplayer: your place, and the others smaller ----
+  const ordinal = (n) => { const v = n % 100; return n + (v >= 11 && v <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
+  function multiStandings(d) {
+    if (settings.showMulti === false || !st.inMulti || !st.multiBoard || st.multiBoard.length < 2) return null;
+    if (st.stateNum !== 2 && st.stateNum !== 7) return null;
+    const me = String(playerName(d) || "").toLowerCase();
+    const board = st.multiBoard.slice().sort((a, b) => (a.position || 1e9) - (b.position || 1e9) || b.score - a.score);
+    board.forEach((p, i) => (p.place = p.position || i + 1));
+    const self = board.find((p) => p.name.toLowerCase() === me);
+    if (!self) return null;
+    return { place: self.place, of: board.length, text: `${ordinal(self.place)} of ${board.length}`, others: board.filter((p) => p !== self) };
+  }
+  function multiHTML(d) {
+    const m = multiStandings(d);
+    if (!m) return "";
+    const rows = m.others.slice(0, 15).map((p) => `<div class="mrow${p.failed ? " failed" : ""}"><span class="mpl">#${p.place}</span><span class="mname">${esc(p.name)}</span><span class="mscore">${p.score.toLocaleString("en-US")}</span><span class="macc">${p.accuracy != null ? p.accuracy.toFixed(2) + "%" : ""}</span></div>`).join("");
+    return `<div class="multi"><div class="mplace"><b>${ordinal(m.place)}</b> of ${m.of}</div><div class="mothers">${rows}</div></div>`;
   }
 
   function songLine(d) {
@@ -917,7 +968,7 @@
         : "";
     setHTML(`<div class="hands">
         ${handHTML("left", "LEFT HAND", L, names)}
-        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${ppHTML()}${pausesHTML()}${danHTML(keys)}</div>
+        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${ppHTML()}${multiHTML(v2Data)}${pausesHTML()}${danHTML(keys)}</div>
         ${handHTML("right", "RIGHT HAND", R, names)}
       </div>
       <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`);
@@ -1162,7 +1213,7 @@
   // who played it: the results screen's name, the play's, or the signed-in osu! account
   function playerName(d) {
     if (!d) return "";
-    return (d.resultsScreen && st.stateNum === 7 && d.resultsScreen.playerName) || (d.play && d.play.playerName) || (d.profile && d.profile.name) || "";
+    return (st.stateNum === 7 && resultSrc(d) && resultSrc(d).playerName) || (d.play && d.play.playerName) || (d.profile && d.profile.name) || "";
   }
 
   // the message that goes with the banner on Discord: the song, who played it, and when it was set
@@ -1200,13 +1251,17 @@
     const at = Math.floor((st.playEndedAt || Date.now()) / 1000);
     const pp = st.pp && st.pp.counted ? st.pp : null;
     const names = LABELS[settings.labels] || LABELS.etterna;
-    const src = x.d ? (st.stateNum === 7 && x.d.resultsScreen ? x.d.resultsScreen : x.d.play) : null;
+    const src = x.d ? resultSrc(x.d) : null;
     const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
     const k = Math.round((dd && dd.keys) || x.keys || 0);
     const lnStats = mapLnStats();
     const rel = releaseSummary(x);
     const f = {
-      title: md(bm.title || ""),
+      // the song name as a link to the map's osu! page (which has the osu!direct button). Discord
+      // only makes web links clickable, so an osu:// link wouldn't work. <> keeps Discord from
+      // adding a preview of the page.
+      title: mapUrl(bm) && settings.discordLink !== false ? `[${md(bm.title || "")}](<${mapUrl(bm)}>)` : md(bm.title || ""),
+      url: mapUrl(bm) || "",
       artist: md(bm.artist || ""),
       diff: md(bm.version || ""),
       status: mapStatus(x.d),
@@ -1227,6 +1282,7 @@
       lns: lnStats ? `${lnStats.count} (${lnStats.ratio.toFixed(1)}%)` : "",
       lnratio: lnStats ? `${lnStats.ratio.toFixed(1)}%` : "",
       pauses: settings.showPauses !== false && pauseInfo() ? pauseInfo().text : "",
+      multi: (() => { const m = multiStandings(x.d); return m ? `${m.text} — ${m.others.slice(0, 10).map((p) => `${p.place}. ${md(p.name)} ${p.score.toLocaleString("en-US")}${p.accuracy != null ? ` (${p.accuracy.toFixed(2)}%)` : ""}${p.failed ? " (failed)" : ""}`).join(" · ")}` : ""; })(),
       lnrelease: relText(rel && rel.all),
       lnleft: relText(rel && rel.L),
       lnright: relText(rel && rel.R),
@@ -1298,6 +1354,7 @@
     // loved maps are marked even in a message written before {loved} existed
     if (f.loved && !/\{(loved|status)\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {loved}");
     if (f.cleared && !/\{cleared\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {cleared}");
+    if (f.multi && !/\{multi\}/.test(tpl)) tpl += "\nMulti: {multi}";
     return fillTemplate(tpl, f);
   }
 
@@ -1308,10 +1365,10 @@
     else {
       const at = Math.floor(Date.now() / 1000);
       f = {
-        title: "Example Song", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
+        title: settings.discordLink !== false ? "[Example Song](<https://osu.ppy.sh/beatmapsets/1#mania/1>)" : "Example Song", url: "https://osu.ppy.sh/beatmapsets/1#mania/1", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };
@@ -1328,7 +1385,7 @@
     const m = st.danMods || {};
     const mods = (m.list || []).join(" ");
     const g = gameScore(x.d);
-    const src = x.d ? (st.stateNum === 7 && x.d.resultsScreen ? x.d.resultsScreen : x.d.play) : null;
+    const src = x.d ? resultSrc(x.d) : null;
     const rank = src && (typeof src.rank === "string" ? src.rank : src.rank && src.rank.current);
     const dd = st.dan && st.dan.data;
     let dan = null, skill = null;
@@ -1384,6 +1441,7 @@
       lns: mapLnStats(),
       lnRelease: releaseSummary(x),
       pauses: settings.showPauses !== false ? pauseInfo() : null,
+      multi: multiStandings(x.d),
       skill,
       msd: dd && dd.msd != null ? dd.msd : null,
       msdName: `${dd && dd.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`,
