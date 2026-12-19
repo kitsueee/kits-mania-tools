@@ -83,6 +83,7 @@ const DEFAULTS = {
   osuClientId: "",
   osuClientSecret: "",
   lnBar: false,
+  lnBarStyle: "colour",
   lnBarBounds: null,
   openHashi: false,
   hashiPath: "",
@@ -944,6 +945,7 @@ ipcMain.on("setSettings", (_e, patch) => {
   if (patch.openHashi === true) startHashi();
   if (patch.lnBar === true) openLnBar();
   if (patch.lnBar === false) closeLnBar();
+  if (patch.lnBarStyle && lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.webContents.send("lnbarStyle", patch.lnBarStyle);
   send("settings", settings);
 });
 // ---------- Hashi ----------

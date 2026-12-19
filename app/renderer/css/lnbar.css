@@ -7,3 +7,6 @@ body.on, body.moving { opacity: 1; }
 body.moving #move { display: block; }
 #move .tip { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; pointer-events: none; }
 #move .corner { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.9) 50%); border-bottom-right-radius: 10px; }
+#bar { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+body.style-bar #bar { display: block; }
+body.style-bar #fill { display: none; }

@@ -33,6 +33,7 @@
     osuClientId: "",
     osuClientSecret: "",
     lnBar: false,
+    lnBarStyle: "colour",
     discordTemplate: "",
     discordPing: "",
     danBadges: true,
@@ -1067,7 +1068,7 @@
     }
     sendLnBar.wasActive = true;
     const recent = st.matcher.recentReleases(40);
-    window.desk.lnBar({ active: true, recent, windows: st.matcher.releaseWindows(), rate: st.rate || 1 });
+    window.desk.lnBar({ active: true, recent, windows: st.matcher.releaseWindows(), rate: st.rate || 1, style: settings.lnBarStyle === "bar" ? "bar" : "colour" });
   }
 
   // rebuilding the page is the expensive part (style, layout, paint), so skip it when nothing changed
