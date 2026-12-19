@@ -79,6 +79,7 @@ const DEFAULTS = {
   showCleared: true,
   showMulti: true,
   discordLink: true,
+  showMapRank: true,
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",
