@@ -1538,6 +1538,17 @@
     discordText,
     discordPreview,
     defaultTemplate: DEFAULT_TEMPLATE,
+    // for the automatic Discord post: wait (up to 6 s) for what's still being worked out after the
+    // play, the global map place from the osu! API and the exact lazer accuracy from the replay
+    async whenResultsReady() {
+      const t0 = Date.now();
+      while (Date.now() - t0 < 6000) {
+        const needRank = settings.showMapRank !== false && settings.osuClientId && settings.osuClientSecret && !st.inMulti && st.globalRank == null;
+        const needLazer = settings.lazerAcc && !st.lazerExact;
+        if (!needRank && !needLazer) return;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    },
     lastAcc() {
       const x = st.lastDrawn;
       const g = x && gameScore(x.d);

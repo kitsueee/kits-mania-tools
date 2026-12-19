@@ -1012,9 +1012,12 @@ ipcMain.handle("globalRank", async (_e, beatmapId, myScore, myName) => {
     const scoreOf = (s) => Number(s.legacy_total_score || s.score || s.total_score || 0);
     const list = (j.scores || []).map((s) => ({ name: String((s.user && s.user.username) || ""), score: scoreOf(s) }));
     const mine = list.find((s) => s.name.toLowerCase() === me);
-    // your score already on it, higher than this play: that one stays
-    if (mine && mine.score >= myScore) return { beaten: true, size: list.length };
-    // others level with you set theirs first, so they stay ahead
+    // osu! has usually sent this play in by the time the results show, so your entry with this
+    // play's score is this play: its place on the list is the answer
+    if (mine && mine.score === myScore) return { place: list.indexOf(mine) + 1, size: list.length };
+    // your earlier score on it, higher than this play: that one stays
+    if (mine && mine.score > myScore) return { beaten: true, size: list.length };
+    // not sent in yet: others level with you set theirs first, so they stay ahead
     const ahead = list.filter((s) => s !== mine && s.score >= myScore).length;
     return { place: ahead + 1, size: list.length };
   } catch (e) {

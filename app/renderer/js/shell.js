@@ -364,8 +364,10 @@
     posting = false;
     toast(r.ok ? "Score sent to Discord" : r.error === "no-webhook" ? "Add a Discord webhook link in Settings first" : r.error);
   }
-  window.MFShell.onPlayEnd = () => {
-    if (settings.discordAuto) postDiscord(true);
+  window.MFShell.onPlayEnd = async () => {
+    if (!settings.discordAuto) return;
+    if (window.MF.whenResultsReady) await window.MF.whenResultsReady();
+    postDiscord(true);
   };
 
   let toastTimer = 0;
