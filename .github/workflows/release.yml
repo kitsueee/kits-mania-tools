@@ -1,5 +1,6 @@
 # Builds the Windows app and publishes a GitHub release when the version in app/package.json
 # changes on main (the tag v<version> is created for you), or when a version tag is pushed.
+# (a push that changes this file also runs it; already-released versions are skipped)
 # Release notes come from release-notes/<tag>.md if that file exists, otherwise GitHub writes them.
 name: Release
 
