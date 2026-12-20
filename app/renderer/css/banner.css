@@ -111,3 +111,10 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .multirow .mo b { color: var(--text); }
 .multirow .mo em { font-style: normal; font-weight: 800; color: #f6cf7b; }
 .multirow .mo.failed { opacity: 0.55; text-decoration: line-through; }
+
+/* accuracy per pattern */
+.patrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 10px; padding: 9px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.32); border-left: 3px solid #8f93e6; font-size: 14px; font-weight: 700; color: var(--dim); }
+.patrow .lt { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: #b9bcff; }
+.patrow .pp em { font-style: normal; font-size: 12px; font-weight: 800; margin-right: 5px; }
+.patrow .pp b { color: var(--text); }
+.chip.pb { background: rgba(255, 200, 80, 0.3); color: #ffe7a8; letter-spacing: 0.04em; }

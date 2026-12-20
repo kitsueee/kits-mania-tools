@@ -458,6 +458,22 @@
     }
 
     // whether this map has long notes, and whether osu! is reporting their releases
+    // each note's judgement in the likeliest reading (index as in map.notes): 0 MAX … 5 miss, or
+    // null while it's still to come. Long notes as osu! stable judges them (start and release together).
+    noteJudgements() {
+      const t = this.best().t, out = new Array(t.list.length).fill(null), notes = t.notes;
+      const now = t.lastTick == null ? -Infinity : t.lastTick;
+      for (let i = 0; i < notes.length; i++) {
+        const n = t.list[i], x = notes[i];
+        if (x.state === 1) {
+          if (n.end == null) out[i] = judgeTap(x.eh, t.w);
+          else if (x.et != null) out[i] = t.v2 ? judgeTap(x.eh, t.w) : judgeHold(x.eh, x.et, t.w);
+          else if (now > n.end + t.late) out[i] = judgeTap(x.eh, t.w);
+        } else if (now - n.time > t.late) out[i] = MISS;
+      }
+      return out;
+    }
+
     // the last n releases of the likeliest reading, newest first: [{ e (ms, + late), s (order) }]
     recentReleases(n = 40) {
       const out = [];

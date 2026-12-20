@@ -23,6 +23,9 @@
         <button data-cmd="replay" title="Replay Renderer">
           <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></svg>
         </button>
+        <button data-cmd="progress" title="Progress, personal bests and dans (Ctrl+Alt+P)">
+          <svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="m4 16 5-6 4 3 7-8"/><path d="M16 5h4v4"/></svg>
+        </button>
         <button data-cmd="discord" title="Send score to Discord">
           <svg viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 2.5 2.5 7L21 3Z"/><path d="m10 13 5-5"/></svg>
         </button>
@@ -88,6 +91,7 @@
           <h3>Discord</h3>
           <label class="field col"><span>Webhook link</span><input type="password" data-key="discordWebhook" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" autocomplete="off" /></label>
           <label class="field check"><input type="checkbox" data-key="discordAuto" /> Send my score automatically when a play reaches the results screen</label>
+          <label class="field check"><input type="checkbox" data-key="sessionDiscord" /> Send a session summary when I close the app (plays, average, best, PBs, dan clears)</label>
           <label class="field check"><input type="checkbox" data-key="discordLink" /> Make the song name a link to the map's osu! page (it has the osu!direct button)</label>
           <label class="field"><span>Only send automatically from (% accuracy)</span><input type="number" min="0" max="100" step="0.5" data-key="discordMinAcc" style="max-width:90px" /></label>
           <label class="field col"><span>People to ping with {ping}</span><input type="text" data-key="discordPing" placeholder="Discord user IDs, separated by spaces (put &amp; in front of a role ID)" spellcheck="false" /></label>
@@ -143,6 +147,11 @@
           <label class="field check"><input type="checkbox" data-key="lazerAcc" /> Use lazer accuracy: judges the play the way lazer does (each long note's start and release judged separately, MAX worth 305)</label>
           <label class="field check"><input type="checkbox" data-key="showPP" /> Show pp (rosu-pp): now, if FC, SS, and stars</label>
           <label class="field check"><input type="checkbox" data-key="showMods" /> Show mods next to the map name</label>
+          <label class="field check"><input type="checkbox" data-key="showPB" /> Show your personal best on the map, and NEW PB when you beat it</label>
+          <label class="field check"><input type="checkbox" data-key="showSession" /> Show this session's summary in the menus (plays, average, best, PBs, dan clears)</label>
+          <div class="field col"><div class="btns"><button data-cmd="progress">Open progress and dans (Ctrl+Alt+P)</button></div><p class="hint">Your finished plays are saved on this PC only, in the app's data folder (history.jsonl).</p></div>
+          <label class="field check"><input type="checkbox" data-key="showPatterns" /> Show accuracy per pattern (jacks, chords, streams, long notes)</label>
+          <label class="field check"><input type="checkbox" data-key="sectionColours" /> Colour the density bar by how each part of the map went</label>
           <label class="field check"><input type="checkbox" data-key="showMulti" /> In multiplayer, show your place and the other players</label>
           <label class="field check"><input type="checkbox" data-key="showCleared" /> Mark dan clears: a dan course map finished with no pauses at 96% or more</label>
           <label class="field check"><input type="checkbox" data-key="showPauses" /> Show pauses (how many, and how long you were paused)</label>

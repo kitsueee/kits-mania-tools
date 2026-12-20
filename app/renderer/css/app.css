@@ -121,6 +121,7 @@ button, select, input { font-family: "Outfit", "Segoe UI", sans-serif; }
   display: flex;
   flex-direction: column;
   background: rgba(14, 14, 20, 0.94);
+  text-align: left;
   backdrop-filter: blur(14px);
     user-select: text;
   text-shadow: none;
@@ -275,15 +276,15 @@ body.capturing #bar { display: none !important; }
 #playbar {
   --p: 1;
   position: absolute;
-  left: 22px;
-  right: 22px;
-  bottom: 12px;
-  height: 46px;
+  left: calc(22px * var(--scale));
+  right: calc(22px * var(--scale));
+  bottom: calc(12px * var(--scale));
+  height: calc(46px * var(--scale));
   pointer-events: none;
   display: none;
 }
 body.pb #playbar { display: block; }
-body.pb #app { padding-bottom: 72px; }
+body.pb #app { padding-bottom: 84px; }
 #playbar svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 #playbar .all g { fill: rgba(255, 255, 255, 0.2); }
 #playbar .done {
@@ -307,8 +308,8 @@ body.pb #app { padding-bottom: 72px; }
 #playbar .left {
   position: absolute;
   right: 0;
-  top: -22px;
-  font: 700 14px "Outfit", sans-serif;
+  top: calc(-20px * var(--scale));
+  font: 700 calc(14px * var(--scale)) "Outfit", sans-serif;
   color: var(--text);
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
   font-variant-numeric: tabular-nums;

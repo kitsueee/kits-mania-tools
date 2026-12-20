@@ -1,0 +1,65 @@
+/* the progress window: charts of your plays, maps and PBs, dans */
+:root {
+  --bg: #121218;
+  --card: #1b1b24;
+  --line: #2a2a36;
+  --text: #ececf3;
+  --dim: #9a9aae;
+  --s1: #338ced; /* series: blue, orange, aqua, yellow (dark steps) */
+  --s2: #e76624;
+  --s3: #00a888;
+  --s4: #d28e05;
+  --gold: #ffd76a;
+  --good: #8fe39a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px 22px; background: rgba(18, 18, 24, 0.96); border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 20px; font-weight: 800; }
+nav, .seg { display: flex; gap: 2px; background: #0c0c11; border-radius: 9px; padding: 3px; }
+nav button, .seg button { border: 0; background: none; color: var(--dim); font: inherit; font-weight: 700; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+nav button.on, .seg button.on { background: #2b2b3a; color: var(--text); }
+nav button:hover, .seg button:hover { color: var(--text); }
+.filters { display: flex; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+main { padding: 18px 22px 40px; }
+.tab { display: none; }
+.tab.on { display: block; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.tile { background: var(--card); border-radius: 12px; padding: 12px 14px; }
+.tile .k { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: var(--dim); text-transform: uppercase; }
+.tile .v { font-size: 26px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.tile .s { font-size: 12px; color: var(--dim); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.card { margin: 0; background: var(--card); border-radius: 12px; padding: 12px 14px 8px; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+figcaption { font-weight: 800; font-size: 14px; margin-bottom: 4px; }
+figcaption .sub { font-weight: 600; font-size: 12px; color: var(--dim); margin-left: 6px; }
+.chart { position: relative; height: 220px; }
+.card.wide .chart { height: 260px; }
+.chart canvas { display: block; width: 100%; height: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); margin: 2px 0 4px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.nodata { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 13px; }
+#tip { position: fixed; z-index: 9; pointer-events: none; background: #0b0b10; border: 1px solid #34344a; border-radius: 8px; padding: 7px 10px; font-size: 12px; line-height: 1.45; max-width: 340px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
+#tip b { font-variant-numeric: tabular-nums; }
+#tip .sw { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+.bar { margin-bottom: 10px; }
+input[type="search"] { width: min(420px, 100%); background: var(--card); border: 1px solid var(--line); color: var(--text); border-radius: 9px; padding: 8px 12px; font: inherit; }
+table { width: 100%; min-width: 560px; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+th { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); font-weight: 800; cursor: default; }
+#mapTable th { cursor: pointer; }
+#mapTable th.sort::after { content: " ▾"; }
+#mapTable th.sort.up::after { content: " ▴"; }
+td.map { white-space: normal; min-width: 260px; }
+td.map .a { color: var(--dim); font-size: 12px; }
+tr:last-child td { border-bottom: 0; }
+.cleared { color: var(--good); font-weight: 800; }
+.notyet { color: var(--dim); }
+.pbv { color: var(--gold); font-weight: 800; }
+.hint { color: var(--dim); font-size: 12.5px; margin-top: 10px; }
+.tablewrap { overflow-x: auto; border-radius: 12px; }
+@media (max-width: 760px) { .wide-only { display: none; } td.map { min-width: 180px; } }
+#empty { color: var(--dim); text-align: center; padding: 60px 0; font-size: 15px; }
+@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+.legend i.dot { width: 8px; height: 8px; border-radius: 50%; opacity: 0.7; }

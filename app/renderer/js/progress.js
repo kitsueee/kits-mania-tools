@@ -1,0 +1,391 @@
+// The progress window: your saved plays as charts over time, maps with personal bests, and dans.
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const pct = (a, d = 2) => (a == null ? "–" : `${a.toFixed(d)}%`);
+  const DAY = 86400000;
+  const dayKey = (t) => {
+    const d = new Date(t);
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  };
+  const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const fmtDate = (t) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  const fmtWhen = (t) => new Date(t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const mapName = (p) => `${p.title || "?"}${p.version ? ` [${p.version}]` : ""}`;
+  const rateTag = (r) => (r && Math.abs(r - 1) > 0.001 ? `${+r.toFixed(2)}x` : "1x");
+
+  let all = [];
+  const view = { tab: "overview", keys: "all", range: 30, sort: "last", up: false, q: "" };
+
+  // ---------- filters ----------
+  function filtered() {
+    const from = view.range ? Date.now() - view.range * DAY : 0;
+    return all.filter((p) => p.at >= from && (view.keys === "all" || p.keys === +view.keys));
+  }
+  function buildKeys() {
+    const ks = [...new Set(all.map((p) => p.keys).filter(Boolean))].sort((a, b) => a - b);
+    $("#keys").innerHTML = [`<button data-v="all">All keys</button>`, ...ks.map((k) => `<button data-v="${k}">${k}K</button>`)].join("");
+    if (view.keys !== "all" && !ks.includes(+view.keys)) view.keys = "all";
+    for (const b of $("#keys").children) b.classList.toggle("on", b.dataset.v === String(view.keys));
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.tab) {
+      view.tab = b.dataset.tab;
+      for (const x of document.querySelectorAll("#tabs button")) x.classList.toggle("on", x === b);
+      for (const s of document.querySelectorAll(".tab")) s.classList.toggle("on", s.id === view.tab);
+      render();
+    } else if (b.parentElement.id === "keys" || b.parentElement.id === "range") {
+      for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
+      if (b.parentElement.id === "keys") view.keys = b.dataset.v;
+      else view.range = +b.dataset.v;
+      render();
+    }
+  });
+  $("#q").addEventListener("input", (e) => {
+    view.q = e.target.value.trim().toLowerCase();
+    renderMaps();
+  });
+  document.querySelectorAll("#mapTable th").forEach((th) =>
+    th.addEventListener("click", () => {
+      if (view.sort === th.dataset.s) view.up = !view.up;
+      else (view.sort = th.dataset.s), (view.up = th.dataset.s === "title");
+      renderMaps();
+    })
+  );
+
+  // ---------- tooltip ----------
+  const tip = $("#tip");
+  function showTip(html, x, y) {
+    tip.innerHTML = html;
+    tip.hidden = false;
+    const r = tip.getBoundingClientRect();
+    tip.style.left = `${Math.min(window.innerWidth - r.width - 8, x + 14)}px`;
+    tip.style.top = `${Math.max(8, y - r.height - 10)}px`;
+  }
+  const hideTip = () => (tip.hidden = true);
+
+  // ---------- charts ----------
+  function niceTicks(lo, hi, n) {
+    const span = hi - lo || 1;
+    const step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) || mag * 10;
+    const out = [];
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+    return out;
+  }
+  function canvasIn(el) {
+    let c = el.querySelector("canvas");
+    if (!c) {
+      el.innerHTML = "";
+      c = document.createElement("canvas");
+      el.appendChild(c);
+    }
+    el.querySelector(".nodata") && el.querySelector(".nodata").remove();
+    const dpr = window.devicePixelRatio || 1, w = el.clientWidth, h = el.clientHeight;
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, w, h);
+    return { c, g, w, h };
+  }
+  function noData(el, text) {
+    el.innerHTML = `<div class="nodata">${esc(text || "Not enough plays in this range yet")}</div>`;
+  }
+  function legend(el, series) {
+    let lg = el.previousElementSibling && el.previousElementSibling.classList.contains("legend") ? el.previousElementSibling : null;
+    if (series.length < 2) return lg && lg.remove();
+    if (!lg) {
+      lg = document.createElement("div");
+      lg.className = "legend";
+      el.before(lg);
+    }
+    lg.innerHTML = series.map((s) => `<span><i class="${s.dots ? "dot" : ""}" style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+  }
+
+  // a time chart: series of {x (ms), y} drawn as a line, or as dots; hover shows the nearest day
+  function timeChart(el, series, { fmt = (v) => pct(v), tipFor, minPad = 0.5 } = {}) {
+    legend(el, series.filter((s) => !s.noLegend));
+    const pts = series.flatMap((s) => s.points);
+    if (!pts.length) return noData(el);
+    const { c, g, w, h } = canvasIn(el);
+    let x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+    if (x1 - x0 < DAY) (x0 -= DAY / 2), (x1 += DAY / 2);
+    let y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+    const pad = Math.max(minPad, (y1 - y0) * 0.12);
+    y0 -= pad;
+    y1 += pad;
+    const ticks = niceTicks(y0, y1, 4);
+    g.font = "11px Segoe UI, system-ui, sans-serif";
+    const L = Math.max(...ticks.map((t) => g.measureText(fmt(t)).width)) + 12, R = 12, T = 8, B = 22;
+    const X = (x) => L + ((x - x0) / (x1 - x0)) * (w - L - R);
+    const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (h - T - B);
+    // grid and axes, recessive
+    g.strokeStyle = "rgba(255,255,255,0.07)";
+    g.fillStyle = css("--dim");
+    g.lineWidth = 1;
+    g.textAlign = "right";
+    g.textBaseline = "middle";
+    for (const t of ticks) {
+      if (t < y0 || t > y1) continue;
+      g.beginPath();
+      g.moveTo(L, Math.round(Y(t)) + 0.5);
+      g.lineTo(w - R, Math.round(Y(t)) + 0.5);
+      g.stroke();
+      g.fillText(fmt(t), L - 6, Y(t));
+    }
+    g.textAlign = "center";
+    g.textBaseline = "top";
+    const days = Math.max(1, Math.round((x1 - x0) / DAY));
+    const every = Math.max(1, Math.ceil(days / Math.max(2, Math.floor((w - L - R) / 70))));
+    for (let d = dayKey(x0) + DAY; d <= x1; d += every * DAY) {
+      if (X(d) < L + 14 || X(d) > w - R - 14) continue;
+      g.fillText(fmtDay(d), X(d), h - B + 6);
+    }
+    // marks
+    for (const s of series) {
+      g.strokeStyle = g.fillStyle = s.color;
+      if (s.dots) {
+        g.globalAlpha = s.alpha || 0.45;
+        for (const p of s.points) {
+          g.beginPath();
+          g.arc(X(p.x), Y(p.y), 3, 0, Math.PI * 2);
+          g.fill();
+        }
+        g.globalAlpha = 1;
+      } else {
+        g.lineWidth = 2;
+        g.lineJoin = g.lineCap = "round";
+        g.beginPath();
+        s.points.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y))));
+        g.stroke();
+        for (const p of s.points) {
+          g.beginPath();
+          g.arc(X(p.x), Y(p.y), 4, 0, Math.PI * 2);
+          g.fillStyle = css("--card");
+          g.fill();
+          g.lineWidth = 2;
+          g.stroke();
+        }
+      }
+    }
+    const base = g.getImageData(0, 0, c.width, c.height);
+    // hover: the nearest day across the lines, with a crosshair
+    c.onmousemove = (e) => {
+      const r = c.getBoundingClientRect(), mx = e.clientX - r.left;
+      let best = null;
+      for (const p of pts) if (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx)) best = p;
+      if (!best || Math.abs(X(best.x) - mx) > 40) return c.onmouseleave();
+      g.putImageData(base, 0, 0);
+      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(Math.round(X(best.x)) + 0.5, T);
+      g.lineTo(Math.round(X(best.x)) + 0.5, h - B);
+      g.stroke();
+      showTip(tipFor ? tipFor(best, series) : defaultTip(best, series, fmt), e.clientX, e.clientY);
+    };
+    c.onmouseleave = () => {
+      g.putImageData(base, 0, 0);
+      hideTip();
+    };
+  }
+  function defaultTip(best, series, fmt) {
+    const k = dayKey(best.x);
+    const rows = series
+      .map((s) => ({ s, p: s.points.find((p) => dayKey(p.x) === k) }))
+      .filter((r) => r.p)
+      .map((r) => `<div><span class="sw" style="background:${r.s.color}"></span>${esc(r.s.name)} <b>${fmt(r.p.y)}</b>${r.p.n ? ` <span style="color:var(--dim)">· ${r.p.n} play${r.p.n === 1 ? "" : "s"}</span>` : ""}</div>`);
+    return `<div style="color:var(--dim)">${fmtDate(k)}</div>${rows.join("")}`;
+  }
+
+  // horizontal bars: [{label, value, n}]
+  function barChart(el, rows, fmt = (v) => pct(v)) {
+    legend(el, []);
+    if (!rows.length) return noData(el);
+    const { c, g, w, h } = canvasIn(el);
+    g.font = "12px Segoe UI, system-ui, sans-serif";
+    const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = 64;
+    const lo = Math.max(0, Math.floor(Math.min(...rows.map((r) => r.value)) - 1)), hi = 100;
+    const band = Math.min(30, (h - 6) / rows.length), bh = Math.max(8, band - 8);
+    const X = (v) => L + ((v - lo) / (hi - lo)) * (w - L - R);
+    const hits = [];
+    rows.forEach((r, i) => {
+      const y = 3 + i * band + (band - bh) / 2;
+      g.fillStyle = css("--dim");
+      g.textAlign = "right";
+      g.textBaseline = "middle";
+      g.fillText(r.label, L - 8, y + bh / 2);
+      g.fillStyle = css("--s1");
+      const x1 = Math.max(L + 4, X(r.value));
+      g.beginPath();
+      g.roundRect(L, y, x1 - L, bh, [0, 4, 4, 0]);
+      g.fill();
+      g.fillStyle = css("--text");
+      g.textAlign = "left";
+      g.fillText(fmt(r.value), x1 + 6, y + bh / 2);
+      hits.push({ y0: y - 4, y1: y + bh + 4, r });
+    });
+    c.onmousemove = (e) => {
+      const b = c.getBoundingClientRect(), my = e.clientY - b.top;
+      const hit = hits.find((x) => my >= x.y0 && my <= x.y1);
+      if (!hit) return hideTip();
+      showTip(`<b>${esc(hit.r.label)}</b> ${fmt(hit.r.value)}<div style="color:var(--dim)">over ${hit.r.n} play${hit.r.n === 1 ? "" : "s"}</div>`, e.clientX, e.clientY);
+    };
+    c.onmouseleave = hideTip;
+  }
+
+  // ---------- overview ----------
+  function byDay(plays, get) {
+    const m = new Map();
+    for (const p of plays) {
+      const v = get(p);
+      if (v == null || !isFinite(v)) continue;
+      const k = dayKey(p.at);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(v);
+    }
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + DAY / 2, y: avg(vs), n: vs.length }));
+  }
+  const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  function renderOverview(ps) {
+    const accs = ps.map((p) => p.acc).filter((a) => a != null);
+    const top = ps.reduce((a, p) => (p.acc != null && (!a || p.acc > a.acc) ? p : a), null);
+    const mins = Math.round(ps.reduce((a, p) => a + (p.lengthMs || 0), 0) / 60000);
+    const clears = ps.filter((p) => p.cleared);
+    $("#tiles").innerHTML = [
+      tile("Plays", ps.length, `${new Set(ps.map((p) => p.checksum)).size} maps`),
+      tile("Average", pct(avg(accs)), ""),
+      tile("Best", pct(top && top.acc), top ? esc(mapName(top)) : ""),
+      tile("New PBs", ps.filter((p) => p.pb && p.prevBest != null).length, ""),
+      tile("Dan clears", clears.length, clears.length ? esc(clears[clears.length - 1].version || clears[clears.length - 1].title) : ""),
+      tile("Time played", mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`, "map time, finished plays"),
+    ].join("");
+
+    const s1 = css("--s1"), s2 = css("--s2"), s3 = css("--s3"), s4 = css("--s4");
+    timeChart(
+      $("#cAcc"),
+      [
+        { name: "Each play", color: s1, dots: true, points: ps.filter((p) => p.acc != null).map((p) => ({ x: p.at, y: p.acc, p })) },
+        { name: "Day's average", color: s1, points: byDay(ps, (p) => p.acc) },
+      ],
+      {
+        tipFor: (best, series) => {
+          if (best.p) return `<div style="color:var(--dim)">${fmtWhen(best.p.at)}</div><div>${esc(mapName(best.p))} ${best.p.keys}K${best.p.rate !== 1 ? ` ${rateTag(best.p.rate)}` : ""}</div><b>${pct(best.p.acc)}</b>${best.p.pb && best.p.prevBest != null ? ` <span style="color:var(--gold)">NEW PB</span>` : ""}`;
+          return defaultTip(best, series.slice(1), pct);
+        },
+      }
+    );
+    timeChart($("#cHands"), [
+      { name: "Left", color: s1, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Left") || {}).acc) },
+      { name: "Right", color: s2, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Right") || {}).acc) },
+    ].filter((s) => s.points.length));
+    const PAT = [["jack", "Jacks", s1], ["chord", "Chords", s2], ["stream", "Streams", s3], ["ln", "LN", s4]];
+    timeChart(
+      $("#cPat"),
+      PAT.map(([k, name, color]) => ({ name, color, points: byDay(ps, (p) => (p.patterns && (p.patterns.find((x) => x.k === k) || {}).acc)) })).filter((s) => s.points.length)
+    );
+    // fingers: one key mode at a time (the chosen one, or the one played most)
+    let keys = view.keys !== "all" ? +view.keys : null;
+    if (!keys) {
+      const n = {};
+      for (const p of ps) n[p.keys] = (n[p.keys] || 0) + 1;
+      keys = +Object.keys(n).sort((a, b) => n[b] - n[a])[0] || null;
+    }
+    const f = new Map();
+    for (const p of ps.filter((p) => p.keys === keys))
+      p.fingers.forEach((x, i) => {
+        if (x.acc == null) return;
+        if (!f.has(i)) f.set(i, { label: x.label, vs: [] });
+        f.get(i).vs.push(x.acc);
+      });
+    $("#cFing").closest(".card").querySelector(".sub").textContent = keys ? `${keys}K, average over the range` : "average over the range";
+    barChart($("#cFing"), [...f.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => ({ label: v.label, value: avg(v.vs), n: v.vs.length })));
+    timeChart($("#cRel"), [{ name: "Release", color: s3, points: byDay(ps, (p) => p.release && p.release.abs) }], { fmt: (v) => `${v.toFixed(1)}ms`, minPad: 1 });
+  }
+
+  // ---------- maps and personal bests ----------
+  function renderMaps() {
+    const lazerOf = (p) => (p.lazerAcc != null ? p.lazerAcc : p.stableAcc);
+    const m = new Map();
+    for (const p of filtered()) {
+      const k = `${p.checksum}|${rateTag(p.rate)}`;
+      let r = m.get(k);
+      if (!r) m.set(k, (r = { p, title: mapName(p), artist: p.artist, keys: p.keys, rate: p.rate || 1, plays: 0, best: null, pbAt: 0, last: 0 }));
+      r.plays++;
+      const a = lazerOf(p);
+      if (a != null && (r.best == null || a > r.best)) (r.best = a), (r.pbAt = p.at);
+      r.last = Math.max(r.last, p.at);
+    }
+    let rows = [...m.values()];
+    if (view.q) rows = rows.filter((r) => `${r.title} ${r.artist}`.toLowerCase().includes(view.q));
+    const k = view.sort, dir = view.up ? 1 : -1;
+    rows.sort((a, b) => (k === "title" ? a.title.localeCompare(b.title) : (a[k] || 0) - (b[k] || 0)) * dir);
+    document.querySelectorAll("#mapTable th").forEach((th) => {
+      th.classList.toggle("sort", th.dataset.s === k);
+      th.classList.toggle("up", th.dataset.s === k && view.up);
+    });
+    $("#mapTable tbody").innerHTML =
+      rows
+        .slice(0, 500)
+        .map((r) => `<tr><td class="map">${esc(r.title)}<div class="a">${esc(r.artist)}</div></td><td>${r.keys}K</td><td>${rateTag(r.rate)}</td><td>${r.plays}</td><td class="pbv">${pct(r.best)}</td><td class="wide-only">${r.pbAt ? fmtDate(r.pbAt) : "–"}</td><td>${fmtWhen(r.last)}</td></tr>`)
+        .join("") || `<tr><td colspan="7" class="notyet">No maps match.</td></tr>`;
+  }
+
+  // ---------- dans ----------
+  function renderDans() {
+    // a dan's whole history counts, not just the range
+    const ps = all.filter((p) => p.isDan && (view.keys === "all" || p.keys === +view.keys));
+    const m = new Map();
+    for (const p of ps) {
+      let r = m.get(p.checksum);
+      if (!r) m.set(p.checksum, (r = { name: p.version || p.title, title: p.title, keys: p.keys, best: null, firstClear: null, tries: 0, last: 0, msd: null }));
+      r.tries++;
+      if (p.acc != null && (r.best == null || p.acc > r.best)) r.best = p.acc;
+      if (p.cleared && !r.firstClear) r.firstClear = p.at;
+      r.last = Math.max(r.last, p.at);
+      if (p.dan && p.dan.msd != null) r.msd = p.dan.msd;
+    }
+    const rows = [...m.values()].sort((a, b) => (a.keys - b.keys) || ((a.msd || 0) - (b.msd || 0)) || a.name.localeCompare(b.name));
+    const cleared = rows.filter((r) => r.firstClear);
+    const highest = cleared.slice().sort((a, b) => (b.msd || 0) - (a.msd || 0))[0];
+    $("#danTiles").innerHTML = [
+      tile("Courses tried", rows.length, ""),
+      tile("Cleared", cleared.length, ""),
+      tile("Hardest cleared", highest ? esc(highest.name) : "–", highest && highest.msd != null ? `MSD ${highest.msd.toFixed(2)}` : ""),
+      tile("Latest clear", cleared.length ? fmtDay(Math.max(...cleared.map((r) => r.firstClear))) : "–", ""),
+    ].join("");
+    $("#danTable tbody").innerHTML =
+      rows
+        .map((r) => `<tr><td class="map">${esc(r.name)}${r.title && r.title !== r.name ? `<div class="a">${esc(r.title)}</div>` : ""}</td><td>${r.keys}K</td><td>${r.firstClear ? `<span class="cleared">✓ Cleared</span>` : `<span class="notyet">Not yet</span>`}</td><td>${pct(r.best)}</td><td class="wide-only">${r.firstClear ? fmtDate(r.firstClear) : "–"}</td><td>${r.tries}</td><td>${fmtWhen(r.last)}</td></tr>`)
+        .join("") || `<tr><td colspan="7" class="notyet">No dan course plays saved yet.</td></tr>`;
+  }
+
+  function render() {
+    hideTip();
+    buildKeys();
+    $("#empty").hidden = all.length > 0;
+    document.querySelector("main").classList.toggle("blank", !all.length);
+    if (!all.length) return document.querySelectorAll(".tab").forEach((s) => (s.style.display = "none"));
+    document.querySelectorAll(".tab").forEach((s) => (s.style.display = ""));
+    if (view.tab === "overview") renderOverview(filtered());
+    else if (view.tab === "maps") renderMaps();
+    else renderDans();
+  }
+
+  async function load() {
+    all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    render();
+  }
+  window.desk.on("historyChanged", load);
+  let rz = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(rz);
+    rz = setTimeout(render, 120);
+  });
+  load();
+})();

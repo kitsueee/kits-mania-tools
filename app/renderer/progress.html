@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>Kits Mania Tools progress</title>
+    <link rel="stylesheet" href="css/progress.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Progress</h1>
+      <nav id="tabs">
+        <button data-tab="overview" class="on">Overview</button>
+        <button data-tab="maps">Maps and PBs</button>
+        <button data-tab="dans">Dans</button>
+      </nav>
+      <div class="filters">
+        <div class="seg" id="keys"></div>
+        <div class="seg" id="range">
+          <button data-v="7">7 days</button>
+          <button data-v="30" class="on">30 days</button>
+          <button data-v="90">90 days</button>
+          <button data-v="0">All</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section id="overview" class="tab on">
+        <div class="tiles" id="tiles"></div>
+        <div class="grid">
+          <figure class="card wide"><figcaption>Accuracy <span class="sub">each play, and the day's average</span></figcaption><div class="chart" id="cAcc"></div></figure>
+          <figure class="card"><figcaption>Hands <span class="sub">day's average</span></figcaption><div class="chart" id="cHands"></div></figure>
+          <figure class="card"><figcaption>Patterns <span class="sub">day's average</span></figcaption><div class="chart" id="cPat"></div></figure>
+          <figure class="card"><figcaption>Fingers <span class="sub">average over the range</span></figcaption><div class="chart" id="cFing"></div></figure>
+          <figure class="card"><figcaption>LN release <span class="sub">how far off on average, ms (lower is better)</span></figcaption><div class="chart" id="cRel"></div></figure>
+        </div>
+      </section>
+      <section id="maps" class="tab">
+        <div class="bar"><input id="q" type="search" placeholder="Search maps" /></div>
+        <div class="tablewrap"><table id="mapTable">
+          <thead><tr><th data-s="title">Map</th><th data-s="keys">Keys</th><th data-s="rate">Rate</th><th data-s="plays">Plays</th><th data-s="best">Best</th><th data-s="pbAt" class="wide-only">PB set</th><th data-s="last">Last played</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </section>
+      <section id="dans" class="tab">
+        <div class="tiles" id="danTiles"></div>
+        <div class="tablewrap"><table id="danTable">
+          <thead><tr><th>Dan course</th><th>Keys</th><th>Status</th><th>Best</th><th class="wide-only">First clear</th><th>Attempts</th><th>Last tried</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="hint">Dan course maps are found by their name (dan, course, a dan level). A clear is the course finished with no pauses at 96% or more.</p>
+      </section>
+      <div id="empty" hidden>No finished plays saved yet. Play something and it shows up here.</div>
+    </main>
+    <div id="tip" hidden></div>
+    <script src="js/progress.js"></script>
+  </body>
+</html>

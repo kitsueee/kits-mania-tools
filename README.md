@@ -1,18 +1,24 @@
 # Kits Mania Tools
 
-Kits Mania Tools is a desktop overlay and replay renderer for osu!mania. It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It can post your scores to Discord, show multiplayer standings, judge plays the way lazer does, and render replays to video.
+Kits Mania Tools is a desktop overlay and replay renderer for osu!mania. It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, a session summary, progress charts and the dans you've cleared. It can post your scores to Discord, show multiplayer standings, judge plays the way lazer does, and render replays to video.
 
 It runs on its own; it doesn't need Hashi. On Windows it downloads and starts tosu by itself the first time it runs (when **Start tosu when Kits Mania Tools opens** is on).
 
 ## Screenshots
 
-**Live overlay:** per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, and the map's density along the bottom.
+**Live overlay:** per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, your PB on the map, accuracy per pattern, and the map's density along the bottom, coloured by how each part went.
 
 ![Live overlay](docs/screenshots/overlay.png)
 
 **Score image:** what **Copy score** puts on the clipboard and what's posted to Discord.
 
 ![Score image](docs/screenshots/score-image.png)
+
+**Progress:** your plays over time (accuracy, hands, patterns, fingers, LN release), maps with personal bests, and a dan tracker.
+
+![Progress](docs/screenshots/progress.png)
+
+![Dan tracker](docs/screenshots/dans.png)
 
 **Replay renderer:** plays an exported `.osr` with your skin, hitsounds and combo, and exports a video.
 
@@ -30,12 +36,24 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 - Long-note release timing per finger and hand, drawn on your skin's own long note with a line where you release on average
 - Dan rating and MSD (from the same dan calculator Hashi uses), with dan badges
 - pp now, if FC and SS, plus stars (rosu-pp)
-- The map's density as a playbar along the bottom
+- The map's density as a playbar along the bottom. The part you've played is coloured by your accuracy there: gold 99%+, green 97–99%, blue 94–97%, orange 90–94%, red below 90%
+- Accuracy per pattern: jacks, chords, streams and long notes (each shown once the map has at least 10 of them)
+- Your personal best on the map (at that rate) in song select and while playing, and **NEW PB +x%** on the results screen when you beat it
+- A session summary in the menus: plays, average, best, new PBs, dan clears and time since the app opened
 - Mods next to the map name, ♥ Loved and a pink title on loved maps, and ✓ CLEARED on a dan clear (a dan course map finished with no pauses at 96% or more)
 - Pause counter: how many times you paused and for how long
 - **Multiplayer:** your place large ("3rd of 6") and the other players smaller, with their scores and accuracy, live and on the results screen
 - **Lazer accuracy** option: judges the play the way osu!lazer does (each long note's start and release judged separately, MAX worth 305). On the results screen it's exact, worked out from the replay osu! saves.
 - Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings
+- Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
+
+### Progress and dans
+Open it with **Ctrl+Alt+P**, the chart button in the toolbar, the tray, or Settings.
+- **Overview:** plays, average, best, new PBs, dan clears and time played, plus charts over time for accuracy (each play and the day's average), each hand, each pattern, each finger (per key mode) and LN release timing. Filter by key mode and by the last 7, 30 or 90 days or everything. Hover a chart for the details.
+- **Maps and PBs:** every map you've finished with its best accuracy, when you set it, plays and when you last played it. Search and sort.
+- **Dans:** each dan course you've played, whether you've cleared it and when you first did, your best and how many attempts.
+
+Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Mania Tools`). Only finished plays of your own are saved, not fails or quits.
 
 ### LN release window
 A small window that floats over osu! and shows how you're releasing long notes: **gold** on time, fading to fully **blue** when you release early and fully **red** when late. Pick **Colour** (just the colour) or **Bar** (a UR bar of your recent releases on top of the colour). It's see-through, and clicks pass through it, unless you're playing a map with long notes.
@@ -43,6 +61,8 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 ### Score image and Discord
 - **Copy score** puts a score image (and the message text) on the clipboard
 - Discord webhook posting, by hand or automatically after finished plays, with your own message template, pings and the score image
+- The score image shows NEW PB, accuracy per pattern, and the density bar coloured by section
+- Optional session summary posted when you close the app
 - The song name links to the map's osu! page (which has the osu!direct button)
 
 ### Replay renderer
@@ -70,6 +90,7 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 | Ctrl+Alt+L | Overlay click-through on/off |
 | Ctrl+Alt+C | Copy score |
 | Ctrl+Alt+B | Move/resize the LN release window (double-click it to lock) |
+| Ctrl+Alt+P | Open Progress and dans |
 
 ## Setting things up
 
@@ -97,13 +118,17 @@ Message placeholders:
 | `{lns}` `{lnratio}` | Long note count and percentage |
 | `{lnrelease}` `{lnleft}` `{lnright}` `{lnfingers}` | LN release timing (overall, per hand, per finger) |
 | `{pauses}` | Pauses: count and time, or "none" |
+| `{patterns}` | Accuracy per pattern (jacks, chords, streams, LN) |
+| `{pb}` | 🏆 New PB (+x%) when you beat your best on the map |
 | `{loved}` `{status}` | ♥ Loved on loved maps; the map's status |
 | `{cleared}` | ✅ CLEARED on a dan clear |
 | `{multi}` | Your multiplayer place and the other players |
 | `{ping}` | The people set to be pinged |
 | `{datetime}` `{date}` `{time}` `{ago}` | When the score was set (shown in each reader's own time zone) |
 
-Pauses, loved, cleared and multiplayer are added to a message automatically when it doesn't have their placeholder.
+Pauses, loved, cleared, new PB and multiplayer are added to a message automatically when it doesn't have their placeholder.
+
+Turn on **Send a session summary when I close the app** to post your session (plays, average, best, new PBs, dans cleared) when you quit.
 
 ### Hashi / Mania Tracker
 Turn on **Open Hashi with Kits Mania Tools** and Hashi starts in its background mode (tray icon only) whenever Kits Mania Tools opens, so your plays still go to Mania Tracker. It uses your existing Hashi login. If Hashi isn't found, use **Choose Hashi.exe…**.

@@ -25,7 +25,7 @@
   window.renderBanner = async (d) => {
     const root = document.getElementById("banner");
     const names = d.names;
-    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`]
+    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`]
       .filter(Boolean)
       .join("");
     let dan = "";
@@ -63,12 +63,14 @@
           rel ? `<span class="lt2">RELEASE</span>${relPart("All", rel.all)}${relPart("Left", rel.L)}${relPart("Right", rel.R)}` : `<span class="rp dimmed">osu! didn't report release timing</span>`
         }</div>`
       : "";
-    const density = d.density ? `<div class="density">${d.density.map((v) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%"></i>`).join("")}</div>` : "";
+    const density = d.density ? `<div class="density">${d.density.map((v, i) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%${d.sections && d.sections[i] ? `;background:${d.sections[i]}` : ""}"></i>`).join("")}</div>` : "";
+    const patterns = d.patterns && d.patterns.length ? `<div class="patrow"><span class="lt">PATTERNS</span>${d.patterns.map((p) => `<span class="pp"><em>${esc(p.label)}</em><b>${p.acc.toFixed(2)}%</b></span>`).join("")}</div>` : "";
     root.innerHTML = `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
       <div class="inner${d.fingers.length >= 6 ? " many" : ""}">
         <div class="top"><div class="map"><div class="title${d.loved ? " is-loved" : ""}">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div>${dan}</div>${score}</div>
         <div class="fingers">${fingers}</div>
         ${lnRow}
+        ${patterns}
         ${d.multi ? `<div class="multirow"><div class="mplace"><span class="lt">MULTI</span><b>${ordinal(d.multi.place)}</b> of ${d.multi.of}</div><div class="mothers">${d.multi.others.slice(0, 12).map((p) => `<span class="mo${p.failed ? " failed" : ""}"><em>#${p.place}</em> ${esc(p.name)} <b>${p.score.toLocaleString("en-US")}</b>${p.accuracy != null ? ` · ${p.accuracy.toFixed(2)}%` : ""}</span>`).join("")}</div></div>` : ""}
         ${density}
         <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>

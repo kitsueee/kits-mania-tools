@@ -8,6 +8,7 @@ const http = require("http");
 const https = require("https");
 const { spawn } = require("child_process");
 const updater = require("./updater");
+const history = require("./history");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
 const selfInstall = updater.selfInstallArgs(process.argv);
@@ -78,6 +79,11 @@ const DEFAULTS = {
   lazerAcc: false,
   showCleared: true,
   showMulti: true,
+  showPatterns: true,
+  showPB: true,
+  showSession: true,
+  sessionDiscord: false,
+  sectionColours: true,
   discordLink: true,
   lnBar: false,
   lnBarStyle: "colour",
@@ -358,6 +364,72 @@ function openSettingsWindow() {
   settingsWin.on("closed", () => (settingsWin = null));
 }
 
+// Progress: charts of your plays over time, personal bests and the dan tracker (Ctrl+Alt+P)
+let progressWin = null;
+function openProgressWindow() {
+  if (progressWin && !progressWin.isDestroyed()) {
+    progressWin.show();
+    progressWin.focus();
+    return;
+  }
+  progressWin = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    minWidth: 640,
+    minHeight: 480,
+    title: "Kits Mania Tools progress",
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: "#121218",
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false },
+  });
+  progressWin.setMenuBarVisibility(false);
+  progressWin.loadFile(path.join(__dirname, "renderer", "progress.html"));
+  progressWin.once("ready-to-show", () => {
+    progressWin.show();
+    progressWin.focus();
+  });
+  progressWin.on("closed", () => (progressWin = null));
+}
+
+ipcMain.handle("historyAdd", (_e, rec) => {
+  const r = history.add(rec);
+  if (!r.dup && progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  return r;
+});
+ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer));
+ipcMain.handle("historySession", () => history.session());
+ipcMain.handle("historyAll", () => history.all());
+
+// the session summary on Discord when the app closes (text only)
+function sessionText(s) {
+  const mins = Math.round((Date.now() - s.since) / 60000);
+  const dur = mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+  const lines = [`**Session summary** · ${dur}`];
+  lines.push(`${s.plays} play${s.plays === 1 ? "" : "s"}${s.avg != null ? ` · avg ${s.avg.toFixed(2)}%` : ""}${s.pbs ? ` · ${s.pbs} new PB${s.pbs === 1 ? "" : "s"}` : ""}`);
+  if (s.best) lines.push(`Best: ${s.best.acc.toFixed(2)}% on ${String(s.best.title || "").replace(/[*_~`|<>\\@]/g, "\\$&")}${s.best.version ? ` [${String(s.best.version).replace(/[*_~`|<>\\@]/g, "\\$&")}]` : ""}`);
+  if (s.clears && s.clears.length) lines.push(`Dans cleared: ${s.clears.map((c) => String(c).replace(/[*_~`|<>\\@]/g, "\\$&")).join(", ")}`);
+  return lines.join("\n");
+}
+let sessionPosted = false;
+async function postSessionSummary() {
+  const url = String(settings.discordWebhook || "").trim();
+  const s = history.session();
+  if (!settings.sessionDiscord || !s.plays || !WEBHOOK.test(url)) return;
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 5000);
+  try {
+    await fetch(`${url}?wait=true`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: sessionText(s).slice(0, 1900), allowed_mentions: { parse: [] } }),
+      signal: ctl.signal,
+    });
+  } catch {}
+  clearTimeout(t);
+}
+
 // ---------- tray ----------
 function buildTray() {
   if (!tray) {
@@ -386,6 +458,7 @@ function buildTray() {
       { type: "separator" },
       { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
       { label: "Replay Renderer", click: () => openReplayWindow() },
+      { label: "Progress and dans  (Ctrl+Alt+P)", click: () => openProgressWindow() },
       { label: "Send score to Discord", click: () => send("postDiscord") },
       { label: "Settings  (Ctrl+Alt+O)", click: () => openSettingsWindow() },
       { label: tosuState.label, enabled: false },
@@ -694,6 +767,7 @@ function songsFoldersForReplayFolder(folder) {
 ipcMain.handle("getSettings", () => settings);
 ipcMain.handle("getVersion", () => MY_VERSION);
 let updating = false;
+let updateQuitting = false;
 // the newest release on GitHub, for "update available" next to the version (asked at most every 30 min)
 let latestCache = null;
 ipcMain.handle("latestVersion", async () => {
@@ -783,7 +857,7 @@ ipcMain.handle("updateApp", async (event) => {
       child.unref();
       progress("install", 1, 1, { version, finishing: true });
       setTimeout(() => {
-        quitting = true;
+        quitting = updateQuitting = true;
         app.quit();
         setTimeout(() => app.exit(0), 4000).unref();
       }, 600);
@@ -794,7 +868,7 @@ ipcMain.handle("updateApp", async (event) => {
     progress("restart", 1, 1, { version });
     // start the new version, then close this one
     setTimeout(() => {
-      quitting = true;
+      quitting = updateQuitting = true;
       app.relaunch();
       app.quit();
       setTimeout(() => app.exit(0), 4000).unref();
@@ -1114,6 +1188,7 @@ ipcMain.on("windowCmd", (_e, cmd) => {
   else if (cmd === "closeSettingsWindow" && settingsWin && !settingsWin.isDestroyed()) settingsWin.close();
   else if (cmd === "openSettingsWindow") openSettingsWindow();
   else if (cmd === "postDiscordMain") send("postDiscord");
+  else if (cmd === "progress") openProgressWindow();
 });
 
 // the overlay moves and resizes from the page's own mouse events: Windows' drag regions would
@@ -1163,6 +1238,7 @@ function isTosuUrl(u) {
 }
 
 app.whenReady().then(() => {
+  history.init(app.getPath("userData"));
   pendingUpdateResult = takeUpdateResult();
   setTimeout(startHashi, 1500);
   if (settings.lnBar) setTimeout(openLnBar, 1200);
@@ -1180,12 +1256,20 @@ app.whenReady().then(() => {
   globalShortcut.register("CommandOrControl+Alt+M", () => setMode(settings.mode === "overlay" ? "window" : "overlay"));
   globalShortcut.register("CommandOrControl+Alt+C", () => send("copyScore"));
   globalShortcut.register("CommandOrControl+Alt+O", () => openSettingsWindow());
+  globalShortcut.register("CommandOrControl+Alt+P", () => openProgressWindow());
   globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));
   check();
   setInterval(check, 3000);
 });
 
-app.on("before-quit", () => {
+app.on("before-quit", (e) => {
+  // the session summary goes to Discord first (not when quitting to install an update)
+  if (!sessionPosted && !updateQuitting && settings.sessionDiscord && history.session().plays) {
+    sessionPosted = true;
+    e.preventDefault();
+    postSessionSummary().finally(() => app.quit());
+    return;
+  }
   quitting = true;
   if (tosuChild && settings.closeTosuOnQuit) {
     try {
