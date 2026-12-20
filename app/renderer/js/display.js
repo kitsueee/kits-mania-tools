@@ -273,24 +273,35 @@
   }
 
   // ---- what kind of pattern each note is in, and how the play went per pattern and per section ----
-  // long note; jack (same column again within 200 ms of real time); chord (another column at the
-  // same moment); otherwise stream
-  const PATTERNS = [["jack", "JACKS"], ["chord", "CHORDS"], ["stream", "STREAMS"], ["ln", "LN"]];
+  // Sorted by rows (notes at the same moment) and the rows either side of them:
+  //  - long notes are LN
+  //  - a row that repeats a column from the row just before or after it is a jack, or a chordjack
+  //    when either row is a chord (so the single notes between chords in chordjack count too)
+  //  - any other row of 2+ notes is a chord (jumpstream, handstream)
+  //  - any other single note is a stream
+  const PATTERNS = [["stream", "STREAMS"], ["chord", "CHORDS"], ["jack", "JACKS"], ["chordjack", "CHORDJACKS"], ["ln", "LN"]];
   function classify(notes, rate) {
-    const byCol = new Map(), out = new Array(notes.length);
-    const order = notes.map((n, i) => i).sort((a, b) => notes[a].time - notes[b].time);
-    const jackGap = 200 * (rate || 1);
-    for (let k = 0; k < order.length; k++) {
-      const i = order[k], n = notes[i];
-      const prev = byCol.get(n.col);
-      byCol.set(n.col, n);
-      if (n.end != null) out[i] = "ln";
-      else if (prev && n.time - (prev.end != null ? prev.end : prev.time) <= jackGap) out[i] = "jack";
-      else {
-        const near = (j) => j >= 0 && j < order.length && Math.abs(notes[order[j]].time - n.time) <= 8 && notes[order[j]].col !== n.col;
-        out[i] = near(k - 1) || near(k + 1) ? "chord" : "stream";
-      }
+    const out = new Array(notes.length);
+    const taps = [];
+    notes.forEach((n, i) => (n.end != null ? (out[i] = "ln") : taps.push(i)));
+    taps.sort((a, b) => notes[a].time - notes[b].time);
+    // rows: taps within 8 ms of each other
+    const rows = [];
+    for (const i of taps) {
+      const last = rows[rows.length - 1];
+      if (last && notes[i].time - last.time <= 8) last.idx.push(i), last.cols.add(notes[i].col);
+      else rows.push({ time: notes[i].time, idx: [i], cols: new Set([notes[i].col]) });
     }
+    const near = 400 * (rate || 1); // rows further apart than this (real time) aren't one pattern
+    const jackWith = (a, b) => b && Math.abs(a.time - b.time) <= near && [...a.cols].some((c) => b.cols.has(c));
+    rows.forEach((r, k) => {
+      const prev = rows[k - 1], next = rows[k + 1];
+      const jp = jackWith(r, prev), jn = jackWith(r, next);
+      let kind;
+      if (jp || jn) kind = r.idx.length > 1 || (jp && prev.idx.length > 1) || (jn && next.idx.length > 1) ? "chordjack" : "jack";
+      else kind = r.idx.length > 1 ? "chord" : "stream";
+      for (const i of r.idx) out[i] = kind;
+    });
     return out;
   }
   const accOf = (c) => {
@@ -1628,7 +1639,7 @@
         title: settings.discordLink !== false ? "[Example Song](<https://osu.ppy.sh/beatmapsets/1#mania/1>)" : "Example Song", url: "https://osu.ppy.sh/beatmapsets/1#mania/1", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", patterns: "jacks 97.10% · chords 98.32% · streams 99.05% · ln 96.40%", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", pb: "🏆 New PB (+0.42%)", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", patterns: "streams 99.05% · chords 98.32% · jacks 97.10% · chordjacks 96.88% · ln 96.40%", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", pb: "🏆 New PB (+0.42%)", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };

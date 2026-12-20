@@ -37,7 +37,7 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 - Dan rating and MSD (from the same dan calculator Hashi uses), with dan badges
 - pp now, if FC and SS, plus stars (rosu-pp)
 - The map's density as a playbar along the bottom. The part you've played is coloured by your accuracy there: gold 99%+, green 97–99%, blue 94–97%, orange 90–94%, red below 90%
-- Accuracy per pattern: jacks, chords, streams and long notes (each shown once the map has at least 10 of them)
+- Accuracy per pattern: streams, chords (jumpstream/handstream), jacks, chordjacks and long notes, each shown once the map has at least 10 of them. Notes are sorted by row: a row that repeats a column from the row before or after it is a jack, or a chordjack when either row is a chord; other chords are chords and other single notes are streams
 - Your personal best on the map (at that rate) in song select and while playing, and **NEW PB +x%** on the results screen when you beat it
 - A session summary in the menus: plays, average, best, new PBs, dan clears and time since the app opened
 - Mods next to the map name, ♥ Loved and a pink title on loved maps, and ✓ CLEARED on a dan clear (a dan course map finished with no pauses at 96% or more)
@@ -118,7 +118,7 @@ Message placeholders:
 | `{lns}` `{lnratio}` | Long note count and percentage |
 | `{lnrelease}` `{lnleft}` `{lnright}` `{lnfingers}` | LN release timing (overall, per hand, per finger) |
 | `{pauses}` | Pauses: count and time, or "none" |
-| `{patterns}` | Accuracy per pattern (jacks, chords, streams, LN) |
+| `{patterns}` | Accuracy per pattern (streams, chords, jacks, chordjacks, LN) |
 | `{pb}` | 🏆 New PB (+x%) when you beat your best on the map |
 | `{loved}` `{status}` | ♥ Loved on loved maps; the map's status |
 | `{cleared}` | ✅ CLEARED on a dan clear |

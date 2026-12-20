@@ -284,7 +284,7 @@
       { name: "Left", color: s1, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Left") || {}).acc) },
       { name: "Right", color: s2, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Right") || {}).acc) },
     ].filter((s) => s.points.length));
-    const PAT = [["jack", "Jacks", s1], ["chord", "Chords", s2], ["stream", "Streams", s3], ["ln", "LN", s4]];
+    const PAT = [["stream", "Streams", s1], ["chord", "Chords", s2], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")]];
     timeChart(
       $("#cPat"),
       PAT.map(([k, name, color]) => ({ name, color, points: byDay(ps, (p) => (p.patterns && (p.patterns.find((x) => x.k === k) || {}).acc)) })).filter((s) => s.points.length)
