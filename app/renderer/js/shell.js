@@ -78,7 +78,7 @@
   // the Discord message editor: insert fields where the cursor is, preview as you type
   const TAGS = [
     ["title", "Song title"], ["artist", "Artist"], ["diff", "Difficulty"], ["mapper", "Mapper"], ["keys", "Keys"], ["mods", "Mods"], ["rate", "Rate"],
-    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"], ["lnrelease", "LN release timing"], ["lnleft", "LN release, left hand"], ["lnright", "LN release, right hand"], ["lnfingers", "LN release per finger"], ["pauses", "Pauses (count and time)"], ["loved", "♥ Loved, on loved maps"], ["status", "Map status (ranked, loved…)"], ["cleared", "✅ CLEARED on a dan clear"], ["multi", "Multiplayer place and the others"], ["url", "Link to the map's osu! page"], ["maprank", "🏆 #23 on the map, for a top 50 score"],
+    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"], ["lnrelease", "LN release timing"], ["lnleft", "LN release, left hand"], ["lnright", "LN release, right hand"], ["lnfingers", "LN release per finger"], ["pauses", "Pauses (count and time)"], ["loved", "♥ Loved, on loved maps"], ["status", "Map status (ranked, loved…)"], ["cleared", "✅ CLEARED on a dan clear"], ["multi", "Multiplayer place and the others"], ["url", "Link to the map's osu! page"],
     ["dan", "Dan"], ["msd", "MSD"], ["judgements", "All judgements"], ["marv", "MARV"], ["perf", "PERF"], ["great", "GREAT"], ["good", "GOOD"],
     ["bad", "BAD"], ["miss", "MISS"], ["ratio", "MARV:PERF"], ["left", "Left hand"], ["right", "Right hand"],
     ["ping", "Ping the people set below"], ["datetime", "Date and time"], ["date", "Date"], ["time", "Time"], ["ago", "Time ago"],
@@ -222,14 +222,6 @@
     if (cmd === "copy") return copyScore();
     if (cmd === "discord") return postDiscord(false);
     if (cmd === "update") return checkAppUpdate(b);
-    if (cmd === "osuApiTest") {
-      if (!desk.osuApiTest) return;
-      const out = $("#osuApiStatus");
-      if (out) out.textContent = "checking…";
-      const id = $('#settings [data-key="osuClientId"]'), secret = $('#settings [data-key="osuClientSecret"]');
-      set({ osuClientId: id ? id.value.trim() : settings.osuClientId, osuClientSecret: secret ? secret.value.trim() : settings.osuClientSecret });
-      return desk.osuApiTest().then((r) => { if (out) out.textContent = r.ok ? "connected ✓" : r.message; });
-    }
     if (cmd === "moveLnBar") return desk.lnBarSetMoving && desk.lnBarSetMoving(true);
     if (cmd === "pickHashi") return desk.pickHashi && desk.pickHashi().then(showHashi);
     desk.windowCmd(cmd);
@@ -473,7 +465,7 @@
     const s = {
       tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
       mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
-      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, showCleared: true, showMulti: true, discordLink: true, showMapRank: true, osuClientId: "", osuClientSecret: "", lnBar: false, lnBarStyle: "colour", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, showCleared: true, showMulti: true, discordLink: true, lnBar: false, lnBarStyle: "colour", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
     };
     return {
       getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),

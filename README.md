@@ -33,7 +33,6 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 - The map's density as a playbar along the bottom
 - Mods next to the map name, ♥ Loved and a pink title on loved maps, and ✓ CLEARED on a dan clear (a dan course map finished with no pauses at 96% or more)
 - Pause counter: how many times you paused and for how long
-- Your **global place on the map** when a finished play makes the top 50 and is your best there
 - **Multiplayer:** your place large ("3rd of 6") and the other players smaller, with their scores and accuracy, live and on the results screen
 - **Lazer accuracy** option: judges the play the way osu!lazer does (each long note's start and release judged separately, MAX worth 305). On the results screen it's exact, worked out from the replay osu! saves.
 - Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings
@@ -100,17 +99,11 @@ Message placeholders:
 | `{pauses}` | Pauses: count and time, or "none" |
 | `{loved}` `{status}` | ♥ Loved on loved maps; the map's status |
 | `{cleared}` | ✅ CLEARED on a dan clear |
-| `{maprank}` | 🏆 #17 on the map, for a global top 50 score |
 | `{multi}` | Your multiplayer place and the other players |
 | `{ping}` | The people set to be pinged |
 | `{datetime}` `{date}` `{time}` `{ago}` | When the score was set (shown in each reader's own time zone) |
 
-Pauses, loved, cleared, map place and multiplayer are added to a message automatically when it doesn't have their placeholder.
-
-### osu! API (global map place)
-Without this, the map place only shows when you have the global leaderboard open in osu!. With it, the app asks osu! for the map's global top 50 on the results screen, one request per finished play.
-1. On osu.ppy.sh: Settings → OAuth → **New OAuth Application** (any name; the callback URL can be `http://localhost`).
-2. Paste its client ID and client secret into **Settings → osu! API**, then press **Check**. They stay on your computer.
+Pauses, loved, cleared and multiplayer are added to a message automatically when it doesn't have their placeholder.
 
 ### Hashi / Mania Tracker
 Turn on **Open Hashi with Kits Mania Tools** and Hashi starts in its background mode (tray icon only) whenever Kits Mania Tools opens, so your plays still go to Mania Tracker. It uses your existing Hashi login. If Hashi isn't found, use **Choose Hashi.exe…**.

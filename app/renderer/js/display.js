@@ -29,9 +29,6 @@
     showCleared: true,
     showMulti: true,
     discordLink: true,
-    showMapRank: true,
-    osuClientId: "",
-    osuClientSecret: "",
     lnBar: false,
     lnBarStyle: "colour",
     discordTemplate: "",
@@ -151,22 +148,6 @@
     if (rawState === 12) st.inMulti = false;
     st.rawState = rawState;
     if (rawState === 2 && d.play) st.lastPlaySrc = d.play;
-    // solo: where this play lands on the map's scoreboard (osu!'s in-game one, the top 50 of the chosen
-    // leaderboard type). Kept from the play, since tosu stops reading it on the results screen.
-    if (rawState === 2 && !st.inMulti && Array.isArray(d.leaderboard) && d.leaderboard.length && d.play) {
-      const me = String(d.play.playerName || "").toLowerCase(), score = d.play.score || 0;
-      const mine = d.leaderboard.filter((p) => String(p.name || "").toLowerCase() === me);
-      if (me && mine.length) {
-        const live = mine.reduce((a, b) => (Math.abs((b.score || 0) - score) < Math.abs((a.score || 0) - score) ? b : a));
-        const lt = d.settings && d.settings.leaderboard && d.settings.leaderboard.type;
-        st.mapRank = {
-          position: live.position || 0,
-          // your earlier best above this play: that's the one on the leaderboard, not this
-          beaten: mine.some((p) => p !== live && (p.score || 0) > (live.score || 0)),
-          type: lt ? (typeof lt === "object" ? lt.number : lt) : 1,
-        };
-      }
-    }
     if (rawState === 2 && st.inMulti && Array.isArray(d.leaderboard) && d.leaderboard.length) st.multiBoard = d.leaderboard.map((p) => ({
       name: p.name || "", position: p.position || 0, score: p.score || 0, accuracy: typeof p.accuracy === "number" ? p.accuracy : null,
       failed: !!p.isFailed, team: p.team || 0, combo: p.combo ? p.combo.max || 0 : 0,
@@ -214,18 +195,6 @@
         P.since = 0;
       }
       st.paused = pausedNow;
-    }
-    // the map's global top 50 from the osu! API, once per finished play, when it's set up
-    if (stateNum === 7 && !st.inMulti && st.lastCompleted && settings.showMapRank !== false && settings.osuClientId && settings.osuClientSecret && window.desk && window.desk.globalRank && st.globalRankFor !== (st.playEndedAt || 0)) {
-      st.globalRankFor = st.playEndedAt || 0;
-      const src = resultSrc(d), bm = d.beatmap || {};
-      const key = st.globalRankFor;
-      if (src && src.score > 0 && bm.id > 0)
-        window.desk.globalRank(bm.id, src.score, playerName(d)).then((r) => {
-          if (st.globalRankFor !== key) return;
-          st.globalRank = r;
-          st.dirty = true;
-        });
     }
     if (stateNum === 7 && settings.lazerAcc && st.checksum && st.lazerExactFor !== st.checksum + "|" + (st.playEndedAt || 0)) {
       st.lazerExactFor = st.checksum + "|" + (st.playEndedAt || 0);
@@ -552,8 +521,6 @@
     st.lazerExactFor = null;
     st.lastCompleted = false;
     st.multiBoard = null;
-    st.mapRank = null;
-    st.globalRank = null;
     st.playFailed = false;
     if (st.matcher) st.lastBias = st.matcher.bias;
     st.matcher = null;
@@ -864,23 +831,6 @@
     return !!g && g.acc >= 96 && !(p && p.count);
   }
 
-  // "#23 on the map": a finished play that's in the top 50 and is your best there
-  const BOARD = ["local", "global", "selected mods", "friends", "country"];
-  function mapRankInfo() {
-    // the global leaderboard from the osu! API wins over osu!'s in-game one when it answered
-    const g = st.globalRank;
-    if (g && !g.error && settings.showMapRank !== false && st.stateNum === 7 && !st.inMulti && st.lastCompleted) {
-      if (g.beaten || g.none || !(g.place >= 1 && g.place <= 50)) return null;
-      return { position: g.place, kind: "global", text: `#${g.place} on the map` };
-    }
-    const r = st.mapRank;
-    if (settings.showMapRank === false || st.stateNum !== 7 || st.inMulti || !st.lastCompleted || !r || r.beaten) return null;
-    if (!(r.position >= 1 && r.position <= 50)) return null;
-    // global only: a place on a local, friends, country or mods leaderboard isn't shown
-    if (BOARD[r.type] !== "global") return null;
-    return { position: r.position, kind: "global", text: `#${r.position} on the map` };
-  }
-
   function mapUrl(bm) {
     const id = bm && +bm.id, set = bm && +bm.set;
     if (!id || id <= 0) return "";
@@ -911,10 +861,8 @@
     const mods = settings.showMods !== false && st.danMods && st.danMods.list && st.danMods.list.length ? `<span class="mods">+${esc(st.danMods.list.join(" "))}</span>` : "";
     const loved = mapStatus(d) === "loved" ? `<span class="loved">♥ Loved</span>` : "";
     const cleared = danCleared(d) ? `<span class="cleared">✓ CLEARED</span>` : "";
-    const mr = mapRankInfo();
-    const rankTag = mr ? `<span class="maprank">#${mr.position}${mr.kind && mr.kind !== "global" ? ` ${esc(mr.kind)}` : ""}</span>` : "";
-    if (!settings.title || !bm.title) return mods || loved || cleared || rankTag ? `<div class="song">${rankTag}${cleared}${loved}${mods}</div>` : "";
-    return `<div class="song${loved ? " is-loved" : ""}">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${rankTag}${cleared}${loved}${mods}</div>`;
+    if (!settings.title || !bm.title) return mods || loved || cleared ? `<div class="song">${cleared}${loved}${mods}</div>` : "";
+    return `<div class="song${loved ? " is-loved" : ""}">${esc(bm.title)}${bm.version ? ` [${esc(bm.version)}]` : ""}${cleared}${loved}${mods}</div>`;
   }
 
   let tosuState = { code: "checking" };
@@ -1338,7 +1286,6 @@
       status: mapStatus(x.d),
       loved: mapStatus(x.d) === "loved" ? "♥ Loved" : "",
       cleared: danCleared(x.d) ? "✅ CLEARED" : "",
-      maprank: mapRankInfo() ? `🏆 ${mapRankInfo().text}` : "",
       mapper: md(bm.mapper || ""),
       keys: k ? `${k}K` : "",
       mods: modList ? `+${modList}` : "",
@@ -1427,7 +1374,6 @@
     if (f.loved && !/\{(loved|status)\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {loved}");
     if (f.cleared && !/\{cleared\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {cleared}");
     if (f.multi && !/\{multi\}/.test(tpl)) tpl += "\nMulti: {multi}";
-    if (f.maprank && !/\{maprank\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {maprank}");
     return fillTemplate(tpl, f);
   }
 
@@ -1441,7 +1387,7 @@
         title: settings.discordLink !== false ? "[Example Song](<https://osu.ppy.sh/beatmapsets/1#mania/1>)" : "Example Song", url: "https://osu.ppy.sh/beatmapsets/1#mania/1", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", maprank: "🏆 #23 on the map", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };
@@ -1506,7 +1452,6 @@
       version: bm.version || "",
       loved: mapStatus(x.d) === "loved",
       cleared: danCleared(x.d),
-      maprank: mapRankInfo(),
       keys: x.keys,
       mods,
       rate: m.rate || 1,
@@ -1538,14 +1483,12 @@
     discordText,
     discordPreview,
     defaultTemplate: DEFAULT_TEMPLATE,
-    // for the automatic Discord post: wait (up to 6 s) for what's still being worked out after the
-    // play, the global map place from the osu! API and the exact lazer accuracy from the replay
+    // for the automatic Discord post: wait (up to 6 s) for the exact lazer accuracy from the replay
     async whenResultsReady() {
       const t0 = Date.now();
       while (Date.now() - t0 < 6000) {
-        const needRank = settings.showMapRank !== false && settings.osuClientId && settings.osuClientSecret && !st.inMulti && st.globalRank == null;
         const needLazer = settings.lazerAcc && !st.lazerExact;
-        if (!needRank && !needLazer) return;
+        if (!needLazer) return;
         await new Promise((r) => setTimeout(r, 250));
       }
     },

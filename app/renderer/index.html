@@ -85,12 +85,6 @@
           </div>
           <div class="field col"><span>Place it where you want it (Ctrl+Alt+B also works)</span><div class="btns"><button data-cmd="moveLnBar">Move / resize it</button></div></div>
 
-          <h3>osu! API (global map place)</h3>
-          <p class="hint">Lets the app show where a play lands on a map's <b>global</b> top 50, whatever leaderboard you have open in osu!. Make an OAuth application at osu.ppy.sh → Settings → OAuth → "New OAuth Application" (any name; the callback URL can be http://localhost), then paste its client ID and client secret here. They stay on this computer.</p>
-          <label class="field"><span>Client ID</span><input type="text" data-key="osuClientId" spellcheck="false" autocomplete="off" /></label>
-          <label class="field col"><span>Client secret</span><input type="password" data-key="osuClientSecret" spellcheck="false" autocomplete="off" /></label>
-          <div class="field col"><span>Status: <b id="osuApiStatus">not checked</b></span><div class="btns"><button data-cmd="osuApiTest">Check</button></div></div>
-
           <h3>Discord</h3>
           <label class="field col"><span>Webhook link</span><input type="password" data-key="discordWebhook" placeholder="https://discord.com/api/webhooks/…" spellcheck="false" autocomplete="off" /></label>
           <label class="field check"><input type="checkbox" data-key="discordAuto" /> Send my score automatically when a play reaches the results screen</label>
@@ -149,7 +143,6 @@
           <label class="field check"><input type="checkbox" data-key="lazerAcc" /> Use lazer accuracy: judges the play the way lazer does (each long note's start and release judged separately, MAX worth 305)</label>
           <label class="field check"><input type="checkbox" data-key="showPP" /> Show pp (rosu-pp): now, if FC, SS, and stars</label>
           <label class="field check"><input type="checkbox" data-key="showMods" /> Show mods next to the map name</label>
-          <label class="field check"><input type="checkbox" data-key="showMapRank" /> Show your global place on the map when a finished play is in its top 50 (and your best there)</label>
           <label class="field check"><input type="checkbox" data-key="showMulti" /> In multiplayer, show your place and the other players</label>
           <label class="field check"><input type="checkbox" data-key="showCleared" /> Mark dan clears: a dan course map finished with no pauses at 96% or more</label>
           <label class="field check"><input type="checkbox" data-key="showPauses" /> Show pauses (how many, and how long you were paused)</label>

@@ -111,4 +111,3 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .multirow .mo b { color: var(--text); }
 .multirow .mo em { font-style: normal; font-weight: 800; color: #f6cf7b; }
 .multirow .mo.failed { opacity: 0.55; text-decoration: line-through; }
-.chip.maprank { background: rgba(240, 185, 74, 0.32); color: #ffe7b0; }
