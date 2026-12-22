@@ -20,6 +20,18 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 
 ![Dan tracker](docs/screenshots/dans.png)
 
+**Play analysis** (Ctrl+Alt+A): one play in detail, with the accuracy curve, accuracy lost per pattern, judgements per key, key hold times and your history on the map.
+
+![Play analysis](docs/screenshots/analysis.png)
+
+**In-game overlay:** a small card over osu! that clicks go through, shown only while osu! is in front.
+
+![In-game overlay](docs/screenshots/ingame.png)
+
+**Map tools:** rate copies, splitting, marathons and batch metadata.
+
+![Map tools](docs/screenshots/tools.png)
+
 **Replay renderer:** plays an exported `.osr` with your skin, hitsounds and combo, and exports a video.
 
 ![Replay renderer](docs/screenshots/replay-renderer.png)
@@ -37,7 +49,8 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 - Dan rating and MSD (from the same dan calculator Hashi uses), with dan badges
 - pp now, if FC and SS, plus stars (rosu-pp)
 - The map's density as a playbar along the bottom. The part you've played is coloured by your accuracy there: gold 99%+, green 97–99%, blue 94–97%, orange 90–94%, red below 90%
-- Accuracy per pattern: streams, chords (jumpstream/handstream), jacks, chordjacks and long notes, each shown once the map has at least 10 of them. Notes are sorted by row: a row that repeats a column from the row before or after it is a jack, or a chordjack when either row is a chord; other chords are chords and other single notes are streams
+- Accuracy per pattern in six families: streams, jumpstream, handstream, jacks, chordjacks and long notes, each shown once the map has at least 10 of them. Notes are sorted by row: a row that repeats a column from the row before or after it is a jack, or a chordjack when either row is a chord; other rows of 2 notes are jumpstream, of 3 or more handstream, and other single notes are streams
+- **Accuracy prediction** for the selected map, with a likely range, learned from your own saved plays (see below)
 - Your personal best on the map (at that rate) in song select and while playing, and **NEW PB +x%** on the results screen when you beat it
 - A session summary in the menus: plays, average, best, new PBs, dan clears and time since the app opened
 - Mods next to the map name, ♥ Loved and a pink title on loved maps, and ✓ CLEARED on a dan clear (a dan course map finished with no pauses at 96% or more)
@@ -54,6 +67,35 @@ Open it with **Ctrl+Alt+P**, the chart button in the toolbar, the tray, or Setti
 - **Dans:** each dan course you've played, whether you've cleared it and when you first did, your best and how many attempts.
 
 Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Mania Tools`). Only finished plays of your own are saved, not fails or quits.
+
+Progress also has a **Plays** tab with every saved play and its predicted accuracy; open one to analyse it (or click a dot on the accuracy chart). The **Rates** chart shows your average accuracy at each rate.
+
+### Play analysis
+Open it with **Ctrl+Alt+A** (your last play), the magnifier button in the toolbar, the tray, or Progress → Plays. It shows:
+- Accuracy, the predicted accuracy before the play and how you did against it, judgements, MSD, pp, pauses and LN release
+- **Accuracy through the map:** the running total, and each part of the map on its own
+- **Accuracy lost per pattern:** how much of the 100% each pattern family cost you, and your accuracy on each
+- **Judgements per key**
+- **Key hold times:** how long you hold taps on each key, as a histogram with the median, from the replay osu! saves (long notes left out)
+- **Your plays on this map** at that rate
+- **Save image** (PNG of the whole page) and **Save JSON** (the play and every note's judgement)
+
+The detail for each play is saved in `plays\` in the app's data folder, from 1.11 on. Plays from before only have their summary.
+
+### Accuracy prediction
+Once you've finished 6 plays of a key count with the dan calculator on, the overlay shows a prediction for the selected map, like "predicted 97.40% 96.5–98.3%". For each pattern family it fits your accuracy on that pattern against the map's MSD, with newer plays counting more (a month-old play counts half), then weights the families by how many notes of each the map has. It only trusts itself near the MSDs you've played: further out it says "harder or easier than you usually play" and widens the range. Plays with pauses are left out. On the results screen it shows how you did against the prediction made before the play.
+
+### In-game overlay
+A small card over osu! with your accuracy, pp, combo, unstable rate, judgements, and optionally each hand, your PB, the prediction and the dan. Clicks go through it, and it only shows while osu! is the window in front and you're playing (or also in song select, if you turn that on). It follows the osu! window when you move it. Turn it on in **Settings → In-game overlay**, and place it with **Ctrl+Alt+I** (drag it, resize from the corner, double-click to lock). Works over borderless or windowed osu!, not exclusive fullscreen.
+
+### Map tools
+Open it from Settings, the wrench button in the toolbar or the tray. It works on the map selected in osu! (through tosu) or one you choose. For osu!stable's Songs folder.
+- **Rate copies:** one or many rates (a list, or a range with a step, up to 128 at once), keeping the pitch or changing it. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
+- **Split:** at the map's breaks and at long gaps with no notes, either as one difficulty per part in the same song, or as separate songs with the audio cut.
+- **Marathon:** maps of the same key count one after another, with a gap you choose, in a new song folder "KMT Marathon - title". Each song keeps its own timing and scroll speed.
+- **Metadata:** change title, artist, creator, difficulty name, source, tags, OD or HP on many maps at once, with `{v}` standing for the old value (like `{v} practice`). Every file is backed up first and you can restore any change. This edits the .osu files themselves, so osu! sees them as edited maps.
+
+Originals are never changed except by the metadata editor. Press F5 in osu!'s song select to see new maps. The audio work needs **FFmpeg**: the tools window can download it for you (a build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), about 90 MB, kept in the app's data folder), or you can choose an `ffmpeg.exe` you already have.
 
 ### LN release window
 A small window that floats over osu! and shows how you're releasing long notes: **gold** on time, fading to fully **blue** when you release early and fully **red** when late. Pick **Colour** (just the colour) or **Bar** (a UR bar of your recent releases on top of the colour). It's see-through, and clicks pass through it, unless you're playing a map with long notes.
@@ -81,6 +123,8 @@ Get the Windows x64 ZIP from [GitHub Releases](https://github.com/kitsueee/kits-
 
 To update, use **Settings → Check for updates**. The app downloads the new version, swaps its files in place and restarts itself. Next to the version number Settings says "update available" or "up to date".
 
+**Update channel:** Settings → Updates → **Stable** or **Beta**. Beta gets new features first, as pre-releases built from the [`beta` branch](https://github.com/kitsueee/kits-mania-tools/tree/beta), and may have bugs. On Beta you also get stable releases that are newer than your beta. Switching back to Stable keeps the beta you have until a newer stable release is out. To try the first beta, download it from the Releases page (it's marked Pre-release); after that it updates itself.
+
 ## Hotkeys
 
 | Keys | What it does |
@@ -91,6 +135,8 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 | Ctrl+Alt+C | Copy score |
 | Ctrl+Alt+B | Move/resize the LN release window (double-click it to lock) |
 | Ctrl+Alt+P | Open Progress and dans |
+| Ctrl+Alt+A | Analyse your last play |
+| Ctrl+Alt+I | Move/resize the in-game overlay (double-click it to lock) |
 
 ## Setting things up
 
@@ -158,4 +204,4 @@ Each version's changes are on the [Releases page](https://github.com/kitsueee/ki
 
 ## Credits
 
-Dan ratings use the dan calculator from [mania-hub](https://github.com/aleju03/mania-hub) (MIT), pp uses [rosu-pp](https://github.com/MaxOhn/rosu-pp), and live data comes from [tosu](https://github.com/tosuapp/tosu). See `app/THIRD_PARTY_NOTICES.txt`.
+Dan ratings use the dan calculator from [mania-hub](https://github.com/aleju03/mania-hub) (MIT), pp uses [rosu-pp](https://github.com/MaxOhn/rosu-pp), and live data comes from [tosu](https://github.com/tosuapp/tosu). The map tools use [FFmpeg](https://ffmpeg.org) (downloaded separately, not part of the app). See `app/THIRD_PARTY_NOTICES.txt`.

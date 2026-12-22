@@ -10,6 +10,8 @@
   --s3: #00a888;
   --s4: #d28e05;
   --s5: #e24d8b;
+  --s6: #0aac23;
+  --s7: #9887ef;
   --gold: #ffd76a;
   --good: #8fe39a;
 }
@@ -64,3 +66,5 @@ tr:last-child td { border-bottom: 0; }
 #empty { color: var(--dim); text-align: center; padding: 60px 0; font-size: 15px; }
 @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
 .legend i.dot { width: 8px; height: 8px; border-radius: 50%; opacity: 0.7; }
+button.open { border: 1px solid var(--line); background: #22222d; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+button.open:hover { background: #2d2d3b; }

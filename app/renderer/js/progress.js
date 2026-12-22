@@ -193,6 +193,12 @@
       g.putImageData(base, 0, 0);
       hideTip();
     };
+    c.onclick = (e) => {
+      const r = c.getBoundingClientRect(), mx = e.clientX - r.left;
+      let best = null;
+      for (const p of pts) if (p.p && (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx))) best = p;
+      if (best && Math.abs(X(best.x) - mx) < 12) window.desk.openAnalysis(best.p.at);
+    };
   }
   function defaultTip(best, series, fmt) {
     const k = dayKey(best.x);
@@ -284,7 +290,8 @@
       { name: "Left", color: s1, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Left") || {}).acc) },
       { name: "Right", color: s2, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Right") || {}).acc) },
     ].filter((s) => s.points.length));
-    const PAT = [["stream", "Streams", s1], ["chord", "Chords", s2], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")]];
+    // fixed colour per pattern ("chord" is how 1.10 saved jumpstream and handstream together)
+    const PAT = [["stream", "Streams", s1], ["jumpstream", "Jumpstream", s2], ["handstream", "Handstream", css("--s6")], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")], ["chord", "Chords (1.10)", css("--s7")]];
     timeChart(
       $("#cPat"),
       PAT.map(([k, name, color]) => ({ name, color, points: byDay(ps, (p) => (p.patterns && (p.patterns.find((x) => x.k === k) || {}).acc)) })).filter((s) => s.points.length)
@@ -305,6 +312,14 @@
       });
     $("#cFing").closest(".card").querySelector(".sub").textContent = keys ? `${keys}K, average over the range` : "average over the range";
     barChart($("#cFing"), [...f.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => ({ label: v.label, value: avg(v.vs), n: v.vs.length })));
+    const rates = new Map();
+    for (const p of ps) {
+      if (p.acc == null) continue;
+      const k = Math.round((p.rate || 1) * 100) / 100;
+      if (!rates.has(k)) rates.set(k, []);
+      rates.get(k).push(p.acc);
+    }
+    barChart($("#cRate"), [...rates.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ label: `${+k.toFixed(2)}x`, value: avg(vs), n: vs.length })));
     timeChart($("#cRel"), [{ name: "Release", color: s3, points: byDay(ps, (p) => p.release && p.release.abs) }], { fmt: (v) => `${v.toFixed(1)}ms`, minPad: 1 });
   }
 
@@ -335,6 +350,23 @@
         .map((r) => `<tr><td class="map">${esc(r.title)}<div class="a">${esc(r.artist)}</div></td><td>${r.keys}K</td><td>${rateTag(r.rate)}</td><td>${r.plays}</td><td class="pbv">${pct(r.best)}</td><td class="wide-only">${r.pbAt ? fmtDate(r.pbAt) : "–"}</td><td>${fmtWhen(r.last)}</td></tr>`)
         .join("") || `<tr><td colspan="7" class="notyet">No maps match.</td></tr>`;
   }
+
+  // ---------- plays ----------
+  let detailed = new Set();
+  function renderPlays() {
+    const ps = filtered().slice().reverse().slice(0, 300);
+    $("#playTable tbody").innerHTML =
+      ps
+        .map((p) => {
+          const d = p.predicted ? p.acc - p.predicted.acc : null;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}</div></td><td>${p.keys}K</td><td>${rateTag(p.rate)}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+        })
+        .join("") || `<tr><td colspan="7" class="notyet">No plays in this range.</td></tr>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button.open");
+    if (b) window.desk.openAnalysis(+b.dataset.at);
+  });
 
   // ---------- dans ----------
   function renderDans() {
@@ -374,11 +406,13 @@
     document.querySelectorAll(".tab").forEach((s) => (s.style.display = ""));
     if (view.tab === "overview") renderOverview(filtered());
     else if (view.tab === "maps") renderMaps();
+    else if (view.tab === "plays") renderPlays();
     else renderDans();
   }
 
   async function load() {
     all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    detailed = new Set((await window.desk.playsWithAnalysis()) || []);
     render();
   }
   window.desk.on("historyChanged", load);

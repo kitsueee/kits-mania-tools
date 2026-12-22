@@ -9,6 +9,8 @@ const https = require("https");
 const { spawn } = require("child_process");
 const updater = require("./updater");
 const history = require("./history");
+const fgwatch = require("./fgwatch");
+const maptools = require("./maptools");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
 const selfInstall = updater.selfInstallArgs(process.argv);
@@ -20,12 +22,48 @@ if (selfInstall) {
 // One copy at a time. A newer version opened while an older one runs takes over: the older one
 // hears the newer version number and quits, and this one waits a few seconds for it to go.
 const MY_VERSION = app.getVersion();
+// versions like 1.11.0 or 1.11.0-beta.2; a beta comes before its release (1.11.0-beta.2 < 1.11.0)
+function parseVersion(v) {
+  const m = String(v || "0").replace(/^v/i, "").match(/^(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?/);
+  if (!m) return { nums: [0], pre: null };
+  return { nums: m[1].split(".").map(Number), pre: m[2] ? m[2].split(".") : null };
+}
 function newer(a, b) {
-  const pa = String(a || "0").split(".").map(Number), pb = String(b || "0").split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  const pa = parseVersion(a), pb = parseVersion(b);
+  for (let i = 0; i < Math.max(pa.nums.length, pb.nums.length); i++) {
+    if ((pa.nums[i] || 0) !== (pb.nums[i] || 0)) return (pa.nums[i] || 0) > (pb.nums[i] || 0);
+  }
+  if (!pa.pre || !pb.pre) return !pa.pre && !!pb.pre; // a release is newer than its beta
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i], y = pb.pre[i];
+    if (x === undefined) return false;
+    if (y === undefined) return true;
+    if (x === y) continue;
+    const nx = /^\d+$/.test(x), ny = /^\d+$/.test(y);
+    if (nx && ny) return +x > +y;
+    if (nx !== ny) return !nx;
+    return x > y;
   }
   return false;
+}
+// the release to update to on the chosen channel: Stable is GitHub's latest release, Beta is the
+// newest release including pre-releases (so a beta user also gets stable releases that are newer)
+const RELEASES = "https://api.github.com/repos/kitsueee/kits-mania-tools/releases";
+const updateChannel = () => (settings.updateChannel === "beta" ? "beta" : "stable");
+async function fetchRelease(agent) {
+  const headers = { "User-Agent": agent, Accept: "application/vnd.github+json" };
+  if (updateChannel() !== "beta") {
+    const res = await net.fetch(`${RELEASES}/latest`, { headers });
+    if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
+    return res.json();
+  }
+  const res = await net.fetch(`${RELEASES}?per_page=30`, { headers });
+  if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
+  const list = (await res.json()).filter((r) => !r.draft && (r.assets || []).some((x) => /^Kits-Mania-Tools-Windows-.*\.zip$/i.test(x.name)));
+  let best = null;
+  for (const r of list) if (!best || newer(r.tag_name, best.tag_name)) best = r;
+  if (!best) throw new Error("No releases found");
+  return best;
 }
 let gotLock = app.requestSingleInstanceLock({ version: MY_VERSION });
 if (!gotLock) {
@@ -80,7 +118,9 @@ const DEFAULTS = {
   showCleared: true,
   showMulti: true,
   showPatterns: true,
+  updateChannel: /-/.test(MY_VERSION) ? "beta" : "stable",
   showPB: true,
+  showPrediction: true,
   showSession: true,
   sessionDiscord: false,
   sectionColours: true,
@@ -88,6 +128,20 @@ const DEFAULTS = {
   lnBar: false,
   lnBarStyle: "colour",
   lnBarBounds: null,
+  ffmpegPath: "",
+  ingame: false,
+  ingamePlace: null,
+  ingameMenus: false,
+  ingameOpacity: 80,
+  igAcc: true,
+  igPP: true,
+  igCombo: true,
+  igUR: true,
+  igJudgements: true,
+  igHands: false,
+  igPB: true,
+  igPred: true,
+  igDan: false,
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",
@@ -302,6 +356,108 @@ function setLnBarMoving(on) {
   if (lnBarWin.webContents.isLoading()) lnBarWin.webContents.once("did-finish-load", tell);
   else tell();
 }
+// ---------- the in-game overlay: a click-through window over osu!, shown while osu! is in front ----------
+// It follows the osu! window: its place is kept as fractions of the osu! window (or of the screen).
+let ingameWin = null, ingameMoving = false, ingameFrom = null, ingameActive = false, osuFg = null, lastOsuRect = null;
+function osuArea() {
+  if (lastOsuRect && lastOsuRect.width > 100 && lastOsuRect.height > 100) {
+    try {
+      return process.platform === "win32" ? screen.screenToDipRect(null, lastOsuRect) : lastOsuRect;
+    } catch {
+      return lastOsuRect;
+    }
+  }
+  return screen.getPrimaryDisplay().bounds;
+}
+function ingameBounds() {
+  const a = osuArea(), p = settings.ingamePlace || { fx: 0.015, fy: 0.12, w: 250, h: 210 };
+  const w = Math.max(160, Math.round(p.w || 250)), h = Math.max(90, Math.round(p.h || 210));
+  return { width: w, height: h, x: Math.round(a.x + p.fx * a.width), y: Math.round(a.y + p.fy * a.height) };
+}
+function openIngame() {
+  if (ingameWin && !ingameWin.isDestroyed()) return;
+  ingameWin = new BrowserWindow({
+    ...ingameBounds(),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    backgroundColor: "#00000000",
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+  });
+  ingameWin.setAlwaysOnTop(true, "screen-saver");
+  ingameWin.setIgnoreMouseEvents(true);
+  ingameWin.loadFile(path.join(__dirname, "renderer", "ingame.html"));
+  ingameWin.on("closed", () => (ingameWin = null));
+  ingameWin.webContents.once("did-finish-load", () => updateIngame());
+  fgwatch.start((fg) => {
+    osuFg = fg;
+    if (fgwatch.isOsu(fg) && !fg.minimised) lastOsuRect = fg.rect;
+    updateIngame();
+  });
+}
+function closeIngame() {
+  ingameMoving = false;
+  fgwatch.stop();
+  if (ingameWin && !ingameWin.isDestroyed()) ingameWin.destroy();
+  ingameWin = null;
+}
+// show it while osu! is in front (not minimised) and you're playing, or always while moving it
+function updateIngame() {
+  if (!ingameWin || ingameWin.isDestroyed()) return;
+  const osuFront = process.platform !== "win32" || (fgwatch.isOsu(osuFg) && !osuFg.minimised);
+  const show = ingameMoving || (osuFront && ingameActive);
+  if (!ingameMoving && !ingameFrom) {
+    const b = ingameBounds(), now = ingameWin.getBounds();
+    if (b.x !== now.x || b.y !== now.y || b.width !== now.width || b.height !== now.height) ingameWin.setBounds(b);
+  }
+  if (show && !ingameWin.isVisible()) ingameWin.showInactive();
+  else if (!show && ingameWin.isVisible()) ingameWin.hide();
+}
+function setIngameMoving(on) {
+  if (on && !settings.ingame) {
+    settings.ingame = true;
+    saveSettings();
+    send("settings", settings);
+  }
+  if (settings.ingame) openIngame();
+  if (!ingameWin) return;
+  ingameMoving = !!on;
+  ingameWin.setIgnoreMouseEvents(!ingameMoving);
+  ingameWin.setFocusable(ingameMoving);
+  const tell = () => ingameWin && !ingameWin.isDestroyed() && ingameWin.webContents.send("ingameMove", ingameMoving);
+  if (ingameWin.webContents.isLoading()) ingameWin.webContents.once("did-finish-load", tell);
+  else tell();
+  updateIngame();
+}
+ipcMain.on("ingame", (_e, data) => {
+  const active = !!(data && data.active);
+  if (active !== ingameActive) {
+    ingameActive = active;
+    updateIngame();
+  }
+  if (ingameWin && !ingameWin.isDestroyed() && ingameWin.isVisible()) ingameWin.webContents.send("ingame", { ...data, opacity: settings.ingameOpacity, show: { acc: settings.igAcc !== false, pp: settings.igPP !== false, combo: settings.igCombo !== false, ur: settings.igUR !== false, judgements: settings.igJudgements !== false, hands: !!settings.igHands, pb: settings.igPB !== false, pred: settings.igPred !== false, dan: !!settings.igDan } });
+});
+ipcMain.on("ingameSetMoving", (_e, on) => setIngameMoving(on));
+ipcMain.on("ingameMove", (_e, phase, dx, dy, mode) => {
+  if (!ingameWin || ingameWin.isDestroyed() || !ingameMoving) return;
+  if (phase === "start") ingameFrom = ingameWin.getBounds();
+  else if (phase === "move" && ingameFrom) {
+    const b = ingameFrom;
+    if (mode === "resize") ingameWin.setBounds({ x: b.x, y: b.y, width: Math.max(160, Math.round(b.width + dx)), height: Math.max(90, Math.round(b.height + dy)) });
+    else ingameWin.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height });
+  } else if (phase === "end") {
+    ingameFrom = null;
+    const b = ingameWin.getBounds(), a = osuArea();
+    settings.ingamePlace = { fx: (b.x - a.x) / a.width, fy: (b.y - a.y) / a.height, w: b.width, h: b.height };
+    saveSettings();
+  }
+});
+
 ipcMain.on("lnBar", (_e, data) => {
   if (lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.webContents.send("lnbar", data);
 });
@@ -402,6 +558,393 @@ ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checks
 ipcMain.handle("historySession", () => history.session());
 ipcMain.handle("historyAll", () => history.all());
 
+// ---------- play analysis: a file per finished play (notes, judgements, patterns, hold times) ----------
+const playsDir = () => path.join(app.getPath("userData"), "plays");
+const playFile = (at) => path.join(playsDir(), `${Math.round(+at)}.json`);
+ipcMain.handle("playSave", async (_e, at, data) => {
+  if (!isFinite(+at)) return false;
+  await fs.promises.mkdir(playsDir(), { recursive: true });
+  await fs.promises.writeFile(playFile(at), JSON.stringify(data));
+  return true;
+});
+ipcMain.handle("playLoad", async (_e, at) => {
+  try {
+    return JSON.parse(await fs.promises.readFile(playFile(at), "utf8"));
+  } catch {
+    return null;
+  }
+});
+ipcMain.handle("historyGet", (_e, at) => history.all().find((p) => p.at === +at) || null);
+ipcMain.handle("playsWithAnalysis", async () => {
+  try {
+    return (await fs.promises.readdir(playsDir())).filter((n) => /^\d+\.json$/.test(n)).map((n) => +n.slice(0, -5));
+  } catch {
+    return [];
+  }
+});
+
+const analysisWins = new Map();
+function openAnalysis(at) {
+  const all = history.all();
+  if (at == null) at = all.length ? all[all.length - 1].at : null;
+  if (at == null) return dialog.showMessageBox({ type: "info", message: "No finished plays saved yet.", detail: "Finish a map and its analysis shows up here (Ctrl+Alt+A)." });
+  const old = analysisWins.get(+at);
+  if (old && !old.isDestroyed()) return old.show(), old.focus();
+  const w = new BrowserWindow({
+    width: 1180,
+    height: 900,
+    minWidth: 560,
+    minHeight: 420,
+    title: "Kits Mania Tools play analysis",
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: "#121218",
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false },
+  });
+  w.setMenuBarVisibility(false);
+  w.loadFile(path.join(__dirname, "renderer", "analysis.html"), { query: { at: String(at) } });
+  w.once("ready-to-show", () => (w.show(), w.focus()));
+  analysisWins.set(+at, w);
+  w.on("closed", () => analysisWins.delete(+at));
+}
+ipcMain.on("openAnalysis", (_e, at) => openAnalysis(at));
+// save the analysis as an image (what the window shows) or as JSON
+ipcMain.handle("analysisExport", async (e, at, kind) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  const rec = history.all().find((p) => p.at === +at);
+  const base = `${(rec ? `${rec.artist || ""} - ${rec.title || ""} [${rec.version || ""}] ${(rec.acc || 0).toFixed(2)}%` : "play").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 120).trim()}`;
+  const r = await dialog.showSaveDialog(w, { defaultPath: path.join(app.getPath("pictures"), `${base}.${kind === "png" ? "png" : "json"}`), filters: kind === "png" ? [{ name: "PNG image", extensions: ["png"] }] : [{ name: "JSON", extensions: ["json"] }] });
+  if (r.canceled || !r.filePath) return null;
+  if (kind === "png") {
+    const h = await e.sender.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)");
+    const [cw, ch] = w.getContentSize();
+    // grow the window to the whole page for the picture, then put it back
+    w.setContentSize(cw, Math.min(6000, h));
+    await new Promise((res) => setTimeout(res, 350));
+    const img = await e.sender.capturePage();
+    w.setContentSize(cw, ch);
+    await fs.promises.writeFile(r.filePath, img.toPNG());
+  } else {
+    let data = null;
+    try {
+      data = JSON.parse(await fs.promises.readFile(playFile(at), "utf8"));
+    } catch {}
+    await fs.promises.writeFile(r.filePath, JSON.stringify({ play: rec, analysis: data }, null, 2));
+  }
+  shell.showItemInFolder(r.filePath);
+  return r.filePath;
+});
+
+// ---------- map tools (rate copies, split, marathon, metadata) ----------
+let currentMap = null; // the selected map in osu!, from tosu: { file, songs }
+ipcMain.on("currentMap", (_e, m) => {
+  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) currentMap = { file: m.file, songs: typeof m.songs === "string" ? m.songs : "" };
+});
+const FFMPEG_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
+const ownFfmpeg = () => path.join(app.getPath("userData"), "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
+function ffmpegWorks(bin) {
+  return new Promise((resolve) => {
+    try {
+      const p = require("child_process").spawn(bin, ["-hide_banner", "-version"], { windowsHide: true });
+      p.on("error", () => resolve(false));
+      p.on("close", (c) => resolve(c === 0));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+async function findFfmpeg() {
+  for (const bin of [settings.ffmpegPath, ownFfmpeg(), "ffmpeg"].filter(Boolean)) {
+    if (bin !== "ffmpeg" && !fs.existsSync(bin)) continue;
+    if (await ffmpegWorks(bin)) return bin;
+  }
+  return null;
+}
+let toolsWin = null;
+function openTools() {
+  if (toolsWin && !toolsWin.isDestroyed()) return toolsWin.show(), toolsWin.focus();
+  toolsWin = new BrowserWindow({
+    width: 980,
+    height: 820,
+    minWidth: 560,
+    minHeight: 480,
+    title: "Kits Mania Tools map tools",
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: "#121218",
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false },
+  });
+  toolsWin.setMenuBarVisibility(false);
+  toolsWin.loadFile(path.join(__dirname, "renderer", "tools.html"));
+  toolsWin.once("ready-to-show", () => (toolsWin.show(), toolsWin.focus()));
+  toolsWin.on("closed", () => (toolsWin = null));
+}
+const toolsProgress = (e, msg) => {
+  try {
+    if (!e.sender.isDestroyed()) e.sender.send("toolsProgress", msg);
+  } catch {}
+};
+const songsDirFor = (file) => (currentMap && currentMap.songs && fs.existsSync(currentMap.songs) ? currentMap.songs : path.dirname(path.dirname(file)));
+async function uniqueDir(base) {
+  let dir = base, n = 2;
+  while (fs.existsSync(dir)) dir = `${base} (${n++})`;
+  await fs.promises.mkdir(dir, { recursive: true });
+  return dir;
+}
+async function readOsu(file) {
+  if (!/\.osu$/i.test(String(file))) throw new Error("Not an .osu file");
+  return fs.promises.readFile(file, "utf8");
+}
+function mapSummary(file, text) {
+  const i = maptools.info(maptools.parseOsuFile(text));
+  return { file, ...i, length: maptools.lastNoteTime(text), audioExists: !!i.audio && fs.existsSync(path.join(path.dirname(file), i.audio)) };
+}
+ipcMain.handle("toolsInfo", async () => {
+  let map = null;
+  if (currentMap && fs.existsSync(currentMap.file)) {
+    try {
+      map = mapSummary(currentMap.file, await readOsu(currentMap.file));
+    } catch {}
+  }
+  return { map, ffmpeg: await findFfmpeg(), songs: currentMap && currentMap.songs };
+});
+ipcMain.handle("toolsPickOsu", async (e, multi) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a map", defaultPath: currentMap ? path.dirname(currentMap.file) : undefined, properties: multi ? ["openFile", "multiSelections"] : ["openFile"], filters: [{ name: "osu! maps", extensions: ["osu"] }] });
+  if (r.canceled) return [];
+  const out = [];
+  for (const f of r.filePaths) {
+    try {
+      out.push(mapSummary(f, await readOsu(f)));
+    } catch {}
+  }
+  return out;
+});
+ipcMain.handle("toolsMapInfo", async (_e, file) => mapSummary(file, await readOsu(file)));
+ipcMain.handle("ffmpegChoose", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose ffmpeg.exe", properties: ["openFile"], filters: process.platform === "win32" ? [{ name: "ffmpeg.exe", extensions: ["exe"] }] : [] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  if (!(await ffmpegWorks(r.filePaths[0]))) throw new Error("That file isn't a working FFmpeg.");
+  settings.ffmpegPath = r.filePaths[0];
+  saveSettings();
+  return r.filePaths[0];
+});
+// FFmpeg from BtbN's builds on GitHub (only ffmpeg.exe is kept, in the app's data folder)
+ipcMain.handle("ffmpegDownload", async (e) => {
+  if (process.platform !== "win32") throw new Error("Install FFmpeg with your package manager.");
+  const work = path.join(app.getPath("temp"), "kits-mania-ffmpeg");
+  await updater.fs.promises.rm(work, { recursive: true, force: true }).catch(() => {});
+  await updater.fs.promises.mkdir(work, { recursive: true });
+  const zip = path.join(work, "ffmpeg.zip");
+  await updater.download(net.fetch, FFMPEG_URL, zip, (got, total) => toolsProgress(e, { phase: "ffmpeg", done: got, total }));
+  toolsProgress(e, { phase: "ffmpeg-unpack" });
+  await updater.extractZip(zip, path.join(work, "x"));
+  const find = (dir) => {
+    for (const n of fs.readdirSync(dir)) {
+      const f = path.join(dir, n);
+      if (fs.statSync(f).isDirectory()) {
+        const x = find(f);
+        if (x) return x;
+      } else if (n.toLowerCase() === "ffmpeg.exe") return f;
+    }
+    return null;
+  };
+  const exe = find(path.join(work, "x"));
+  if (!exe) throw new Error("The download didn't contain ffmpeg.exe.");
+  await fs.promises.mkdir(path.dirname(ownFfmpeg()), { recursive: true });
+  await fs.promises.copyFile(exe, ownFfmpeg());
+  await updater.fs.promises.rm(work, { recursive: true, force: true }).catch(() => {});
+  return ownFfmpeg();
+});
+// rate-changed copies next to the original: new .osu files and their audio
+ipcMain.handle("toolsRate", async (e, { file, rates, pitch }) => {
+  const ff = await findFfmpeg();
+  if (!ff) throw new Error("FFmpeg is needed for the audio. Download it in the tools window first.");
+  const text = await readOsu(file);
+  const dir = path.dirname(file), src = maptools.info(maptools.parseOsuFile(text));
+  const audioSrc = path.join(dir, src.audio);
+  if (!src.audio || !fs.existsSync(audioSrc)) throw new Error(`The map's audio (${src.audio || "none"}) isn't in its folder.`);
+  const list = [...new Set((rates || []).map((r) => Math.round(+r * 1000) / 1000))].filter((r) => r >= 0.25 && r <= 4 && r !== 1).slice(0, 128);
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    const audioName = `${path.parse(src.audio).name} ${maptools.rateTag(r)}${pitch ? " pitch" : ""}.mp3`;
+    const res = maptools.rateMap(text, r, audioName, pitch);
+    const target = path.join(dir, maptools.osuName(res.info));
+    if (fs.existsSync(target)) {
+      out.push({ rate: r, file: target, skipped: "already there" });
+      continue;
+    }
+    const audioDst = path.join(dir, audioName);
+    if (!fs.existsSync(audioDst)) await maptools.rateAudio(ff, audioSrc, audioDst, r, pitch, (f) => toolsProgress(e, { phase: "rate", i, n: list.length, f }));
+    await fs.promises.writeFile(target, res.text);
+    out.push({ rate: r, file: target });
+    toolsProgress(e, { phase: "rate", i: i + 1, n: list.length, f: 0 });
+  }
+  return out;
+});
+// split at breaks: one difficulty per part in the same folder, or separate songs with cut audio
+ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
+  const text = await readOsu(file);
+  const doc = maptools.parseOsuFile(text), src = maptools.info(doc);
+  const parts = maptools.splitParts(doc, Math.max(1000, +minGap || 4000));
+  if (parts.length < 2) throw new Error("No breaks or long gaps found to split at.");
+  const out = [];
+  if (mode !== "songs") {
+    for (let i = 0; i < parts.length; i++) {
+      const version = `${src.version} (Part ${i + 1})`;
+      const target = path.join(path.dirname(file), maptools.osuName({ ...src, version }));
+      if (fs.existsSync(target)) out.push({ file: target, skipped: "already there" });
+      else {
+        await fs.promises.writeFile(target, maptools.subMap(text, parts[i], version, 0));
+        out.push({ file: target, notes: parts[i].objs.length });
+      }
+    }
+    return out;
+  }
+  const ff = await findFfmpeg();
+  if (!ff) throw new Error("FFmpeg is needed to cut the audio. Download it in the tools window first.");
+  const dir = path.dirname(file), audioSrc = path.join(dir, src.audio);
+  if (!fs.existsSync(audioSrc)) throw new Error(`The map's audio (${src.audio}) isn't in its folder.`);
+  const bgLine = (maptools.parseOsuFile(text).sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
+  const bg = bgLine ? bgLine.split('"')[1] : null;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i], from = Math.max(0, p.start - 2000), to = p.end + 2000;
+    const folder = await uniqueDir(path.join(songsDirFor(file), maptools.safeName(`${path.basename(dir)} (Part ${i + 1})`)));
+    toolsProgress(e, { phase: "split", i, n: parts.length });
+    await maptools.cutAudio(ff, audioSrc, path.join(folder, "audio.mp3"), from, to);
+    if (bg && fs.existsSync(path.join(dir, bg))) await fs.promises.copyFile(path.join(dir, bg), path.join(folder, path.basename(bg))).catch(() => {});
+    let t = maptools.subMap(text, p, `${src.version} (Part ${i + 1})`, from);
+    const d2 = maptools.parseOsuFile(t);
+    maptools.setKV(d2, "General", "AudioFilename", "audio.mp3");
+    maptools.setKV(d2, "Metadata", "Title", `${src.title} (Part ${i + 1})`);
+    maptools.setKV(d2, "Metadata", "BeatmapSetID", "-1");
+    t = maptools.writeOsuFile(d2);
+    const target = path.join(folder, maptools.osuName({ ...src, title: `${src.title} (Part ${i + 1})`, version: `${src.version} (Part ${i + 1})` }));
+    await fs.promises.writeFile(target, t);
+    out.push({ file: target, notes: p.objs.length });
+  }
+  return out;
+});
+// a marathon: maps of the same key count one after another, in a new song folder
+ipcMain.handle("toolsMarathon", async (e, { files, gap, title, artist, creator, version, od, hp }) => {
+  if (!files || files.length < 2) throw new Error("Choose at least two maps.");
+  const ff = await findFfmpeg();
+  if (!ff) throw new Error("FFmpeg is needed to join the audio. Download it in the tools window first.");
+  const maps = [];
+  for (const f of files) {
+    const text = await readOsu(f);
+    const i = maptools.info(maptools.parseOsuFile(text));
+    if (i.mode !== 3) throw new Error(`${path.basename(f)} isn't an osu!mania map.`);
+    const audio = path.join(path.dirname(f), i.audio);
+    if (!fs.existsSync(audio)) throw new Error(`The audio of ${path.basename(f)} is missing.`);
+    maps.push({ file: f, text, info: i, audio, length: maptools.lastNoteTime(text) + 1500 });
+  }
+  if (new Set(maps.map((m) => m.info.keys)).size > 1) throw new Error("All the maps need the same key count.");
+  const g = Math.max(0, Math.min(30000, +gap || 3000));
+  let at = 0;
+  for (const m of maps) {
+    m.offset = at;
+    at += m.length + g;
+  }
+  const name = maptools.safeName(title || "Marathon") || "Marathon";
+  const folder = await uniqueDir(path.join(songsDirFor(files[0]), maptools.safeName(`KMT Marathon - ${name}`)));
+  toolsProgress(e, { phase: "marathon", f: 0 });
+  await maptools.joinAudio(ff, maps.map((m, i) => ({ file: m.audio, to: m.length, gapAfter: i < maps.length - 1 ? g : 0 })), path.join(folder, "audio.mp3"), (f) => toolsProgress(e, { phase: "marathon", f }));
+  const first = maps[0];
+  const bgLine = (maptools.parseOsuFile(first.text).sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
+  const bg = bgLine ? bgLine.split('"')[1] : null;
+  if (bg && fs.existsSync(path.join(path.dirname(first.file), bg))) await fs.promises.copyFile(path.join(path.dirname(first.file), bg), path.join(folder, path.basename(bg))).catch(() => {});
+  const meta = { audio: "audio.mp3", title: name, artist: maptools.safeName(artist || "Various Artists"), creator: maptools.safeName(creator || first.info.creator), version: maptools.safeName(version || `${maps.length} songs`), od: od !== "" && od != null && isFinite(+od) ? +od : null, hp: hp !== "" && hp != null && isFinite(+hp) ? +hp : null };
+  const text = maptools.marathonMap(maps, meta);
+  const target = path.join(folder, maptools.osuName(meta));
+  await fs.promises.writeFile(target, text);
+  return [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000) }];
+});
+// batch metadata: every .osu in a folder (and its folders, two levels down)
+ipcMain.handle("metaPickFolder", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a song folder (or your Songs folder)", defaultPath: currentMap ? path.dirname(currentMap.file) : undefined, properties: ["openDirectory"] });
+  return r.canceled ? null : r.filePaths[0];
+});
+ipcMain.handle("metaScan", async (_e, folder) => {
+  const out = [];
+  const walk = async (dir, depth) => {
+    let names;
+    try {
+      names = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const d of names) {
+      if (out.length >= 3000) return;
+      const f = path.join(dir, d.name);
+      if (d.isDirectory() && depth < 2) await walk(f, depth + 1);
+      else if (d.isFile() && /\.osu$/i.test(d.name)) {
+        try {
+          const i = maptools.info(maptools.parseOsuFile(await fs.promises.readFile(f, "utf8")));
+          out.push({ file: f, rel: path.relative(folder, f), ...i });
+        } catch {}
+      }
+    }
+  };
+  await walk(folder, 0);
+  return out;
+});
+const backupsDir = () => path.join(app.getPath("userData"), "metadata-backups");
+ipcMain.handle("metaApply", async (_e, { files, changes }) => {
+  if (!files || !files.length) throw new Error("No maps chosen.");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const bdir = path.join(backupsDir(), stamp);
+  await fs.promises.mkdir(bdir, { recursive: true });
+  const manifest = [];
+  let n = 0;
+  for (const f of files) {
+    if (!/\.osu$/i.test(f)) continue;
+    const text = await fs.promises.readFile(f, "utf8");
+    const next = maptools.editMeta(text, changes);
+    if (next === text) continue;
+    const copy = path.join(bdir, `${String(n).padStart(4, "0")}.osu`);
+    await fs.promises.writeFile(copy, text);
+    manifest.push({ file: f, copy: path.basename(copy) });
+    await fs.promises.writeFile(f, next);
+    n++;
+  }
+  await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify({ at: Date.now(), changes, files: manifest }, null, 2));
+  return { changed: n, backup: stamp };
+});
+ipcMain.handle("metaBackups", async () => {
+  try {
+    const names = (await fs.promises.readdir(backupsDir())).sort().reverse();
+    const out = [];
+    for (const n of names.slice(0, 50)) {
+      try {
+        const m = JSON.parse(await fs.promises.readFile(path.join(backupsDir(), n, "manifest.json"), "utf8"));
+        out.push({ id: n, at: m.at, files: m.files.length, changes: m.changes, restored: !!m.restored });
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
+  }
+});
+ipcMain.handle("metaRestore", async (_e, id) => {
+  const dir = path.join(backupsDir(), path.basename(String(id)));
+  const m = JSON.parse(await fs.promises.readFile(path.join(dir, "manifest.json"), "utf8"));
+  let n = 0;
+  for (const x of m.files) {
+    await fs.promises.copyFile(path.join(dir, path.basename(x.copy)), x.file);
+    n++;
+  }
+  m.restored = Date.now();
+  await fs.promises.writeFile(path.join(dir, "manifest.json"), JSON.stringify(m, null, 2));
+  return { restored: n };
+});
+ipcMain.on("openTools", () => openTools());
+ipcMain.handle("showInFolder", (_e, f) => {
+  if (typeof f === "string" && fs.existsSync(f)) shell.showItemInFolder(f);
+});
+
 // the session summary on Discord when the app closes (text only)
 function sessionText(s) {
   const mins = Math.round((Date.now() - s.since) / 60000);
@@ -459,6 +1002,8 @@ function buildTray() {
       { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
       { label: "Replay Renderer", click: () => openReplayWindow() },
       { label: "Progress and dans  (Ctrl+Alt+P)", click: () => openProgressWindow() },
+      { label: "Analyze last play  (Ctrl+Alt+A)", click: () => openAnalysis() },
+      { label: "Map tools", click: () => openTools() },
       { label: "Send score to Discord", click: () => send("postDiscord") },
       { label: "Settings  (Ctrl+Alt+O)", click: () => openSettingsWindow() },
       { label: tosuState.label, enabled: false },
@@ -771,13 +1316,11 @@ let updateQuitting = false;
 // the newest release on GitHub, for "update available" next to the version (asked at most every 30 min)
 let latestCache = null;
 ipcMain.handle("latestVersion", async () => {
-  if (latestCache && Date.now() - latestCache.at < 30 * 60 * 1000) return latestCache.r;
+  if (latestCache && latestCache.r.channel === updateChannel() && Date.now() - latestCache.at < 30 * 60 * 1000) return latestCache.r;
   try {
-    const res = await net.fetch("https://api.github.com/repos/kitsueee/kits-mania-tools/releases/latest", { headers: { "User-Agent": "Kits-Mania-Tools", Accept: "application/vnd.github+json" } });
-    if (!res.ok) return null;
-    const j = await res.json();
+    const j = await fetchRelease("Kits-Mania-Tools");
     const latest = String(j.tag_name || "").replace(/^v/i, "");
-    const r = { latest, current: MY_VERSION, newer: !!latest && newer(latest, MY_VERSION) };
+    const r = { latest, current: MY_VERSION, channel: updateChannel(), newer: !!latest && newer(latest, MY_VERSION) };
     latestCache = { at: Date.now(), r };
     return r;
   } catch {
@@ -796,9 +1339,7 @@ ipcMain.handle("updateApp", async (event) => {
     }
   };
   try {
-    const response = await net.fetch("https://api.github.com/repos/kitsueee/kits-mania-tools/releases/latest", { headers: { "User-Agent": "Kits-Mania-Tools-Updater", Accept: "application/vnd.github+json" } });
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-    const release = await response.json();
+    const release = await fetchRelease("Kits-Mania-Tools-Updater");
     const version = String(release.tag_name || "").replace(/^v/i, "");
     if (!newer(version, MY_VERSION)) return { status: "current", version: MY_VERSION };
     const asset = (release.assets || []).find((x) => /^Kits-Mania-Tools-Windows-.*\.zip$/i.test(x.name));
@@ -1015,6 +1556,8 @@ ipcMain.on("setSettings", (_e, patch) => {
   if (patch.tosuHost && patch.tosuHost !== before.tosuHost) check();
   if (patch.openHashi === true) startHashi();
   if (patch.lnBar === true) openLnBar();
+  if (patch.ingame === true) openIngame();
+  if (patch.ingame === false) closeIngame();
   if (patch.lnBar === false) closeLnBar();
   if (patch.lnBarStyle && lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.webContents.send("lnbarStyle", patch.lnBarStyle);
   send("settings", settings);
@@ -1189,6 +1732,9 @@ ipcMain.on("windowCmd", (_e, cmd) => {
   else if (cmd === "openSettingsWindow") openSettingsWindow();
   else if (cmd === "postDiscordMain") send("postDiscord");
   else if (cmd === "progress") openProgressWindow();
+  else if (cmd === "analysis") openAnalysis();
+  else if (cmd === "tools") openTools();
+  else if (cmd === "moveIngame") setIngameMoving(!ingameMoving);
 });
 
 // the overlay moves and resizes from the page's own mouse events: Windows' drag regions would
@@ -1242,6 +1788,7 @@ app.whenReady().then(() => {
   pendingUpdateResult = takeUpdateResult();
   setTimeout(startHashi, 1500);
   if (settings.lnBar) setTimeout(openLnBar, 1200);
+  if (settings.ingame) setTimeout(openIngame, 1400);
   if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
@@ -1257,6 +1804,8 @@ app.whenReady().then(() => {
   globalShortcut.register("CommandOrControl+Alt+C", () => send("copyScore"));
   globalShortcut.register("CommandOrControl+Alt+O", () => openSettingsWindow());
   globalShortcut.register("CommandOrControl+Alt+P", () => openProgressWindow());
+  globalShortcut.register("CommandOrControl+Alt+A", () => openAnalysis());
+  globalShortcut.register("CommandOrControl+Alt+I", () => setIngameMoving(!ingameMoving));
   globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));
   check();
   setInterval(check, 3000);
@@ -1270,6 +1819,7 @@ app.on("before-quit", (e) => {
     postSessionSummary().finally(() => app.quit());
     return;
   }
+  fgwatch.stop();
   quitting = true;
   if (tosuChild && settings.closeTosuOnQuit) {
     try {

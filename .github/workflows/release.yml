@@ -1,12 +1,14 @@
 # Builds the Windows app and publishes a GitHub release when the version in app/package.json
 # changes on main (the tag v<version> is created for you), or when a version tag is pushed.
+# On the beta branch the version must be a pre-release (like 1.11.0-beta.1) and it is published as a
+# GitHub pre-release, which only people on the Beta update channel get.
 # (a push that changes this file also runs it; already-released versions are skipped)
 # Release notes come from release-notes/<tag>.md if that file exists, otherwise GitHub writes them.
 name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, beta]
     paths: ["app/package.json", ".github/workflows/release.yml"]
     tags: ["v*"]
   workflow_dispatch:
@@ -39,8 +41,15 @@ jobs:
           if ($env:INPUT_TAG -and $env:INPUT_TAG -ne $tag) { throw "Tag $env:INPUT_TAG doesn't match app/package.json version $version" }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $pre = $version -match '-'
+          "PRERELEASE=$pre" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           # on a push to main, skip if this version was already released
           $skip = "false"
+          # betas only from beta, stable releases only from main
+          if ($env:GITHUB_REF_TYPE -eq "branch" -and -not $env:INPUT_TAG) {
+            if ($env:GITHUB_REF_NAME -eq "beta" -and -not $pre) { $skip = "true"; "The beta branch needs a pre-release version like 1.11.0-beta.1, nothing to do." }
+            if ($env:GITHUB_REF_NAME -eq "main" -and $pre) { $skip = "true"; "main can't publish a pre-release version, nothing to do." }
+          }
           if ($env:GITHUB_REF_TYPE -eq "branch" -and -not $env:INPUT_TAG) {
             $assets = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null
             if ($LASTEXITCODE -eq 0 -and ($assets -match '^Kits-Mania-Tools-Windows-')) { $skip = "true"; "Release $tag already exists, nothing to do." }
@@ -78,7 +87,7 @@ jobs:
           New-Item -ItemType Directory -Force bin | Out-Null
           Copy-Item ../dancalc/target/release/dancalc.exe bin/dancalc.exe
           npx @electron/packager . "Kits Mania Tools" --platform=win32 --arch=x64 --out=../out --overwrite `
-            --icon=assets/icon.ico --app-version=$env:VERSION --asar `
+            --icon=assets/icon.ico --app-version=$env:VERSION --build-version=$($env:VERSION -replace '-.*$', '') --asar `
             --win32metadata.CompanyName=kitsueee --win32metadata.ProductName="Kits Mania Tools" --win32metadata.FileDescription="Kits Mania Tools" `
             --ignore="^/bin" --ignore="^/node_modules" --extra-resource=bin/dancalc.exe
           if ($LASTEXITCODE -ne 0) { throw "packager failed" }
@@ -107,10 +116,12 @@ jobs:
             gh release upload $env:TAG @files --clobber
           } else {
             $notes = "release-notes/$env:TAG.md"
+            $extra = @()
+            if ($env:PRERELEASE -eq "True") { $extra = @("--prerelease", "--latest=false") }
             if (Test-Path $notes) {
-              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --notes-file $notes --target $env:GITHUB_SHA_TARGET
+              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --notes-file $notes --target $env:GITHUB_SHA_TARGET @extra
             } else {
-              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --generate-notes --target $env:GITHUB_SHA_TARGET
+              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --generate-notes --target $env:GITHUB_SHA_TARGET @extra
             }
           }
           if ($LASTEXITCODE -ne 0) { throw "release failed" }

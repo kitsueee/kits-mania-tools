@@ -495,3 +495,7 @@ canvas.lnart { width: 144px; height: 200px; }
 .session { text-align: center; font-size: 12px; font-weight: 600; color: var(--dim); margin-top: 6px; }
 .session em { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #b9bcff; margin-right: 4px; }
 .session b { color: var(--text); }
+.predline { text-align: center; font-size: 11.5px; font-weight: 700; color: var(--dim); margin: 0 0 3px; letter-spacing: 0.02em; }
+.predline .was { font-weight: 600; opacity: 0.75; margin-left: 3px; }
+.predline .up { color: #8fe39a; margin-left: 4px; }
+.predline .down { color: #ffb06b; margin-left: 4px; }

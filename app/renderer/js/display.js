@@ -30,6 +30,8 @@
     showMulti: true,
     showPatterns: true,
     showPB: true,
+    showPrediction: true,
+    ingame: false,
     showSession: true,
     sectionColours: true,
     discordLink: true,
@@ -277,9 +279,9 @@
   //  - long notes are LN
   //  - a row that repeats a column from the row just before or after it is a jack, or a chordjack
   //    when either row is a chord (so the single notes between chords in chordjack count too)
-  //  - any other row of 2+ notes is a chord (jumpstream, handstream)
+  //  - any other row of 2 notes is jumpstream, of 3 or more handstream
   //  - any other single note is a stream
-  const PATTERNS = [["stream", "STREAMS"], ["chord", "CHORDS"], ["jack", "JACKS"], ["chordjack", "CHORDJACKS"], ["ln", "LN"]];
+  const PATTERNS = [["stream", "STREAMS"], ["jumpstream", "JUMPSTREAM"], ["handstream", "HANDSTREAM"], ["jack", "JACKS"], ["chordjack", "CHORDJACKS"], ["ln", "LN"]];
   function classify(notes, rate) {
     const out = new Array(notes.length);
     const taps = [];
@@ -299,7 +301,7 @@
       const jp = jackWith(r, prev), jn = jackWith(r, next);
       let kind;
       if (jp || jn) kind = r.idx.length > 1 || (jp && prev.idx.length > 1) || (jn && next.idx.length > 1) ? "chordjack" : "jack";
-      else kind = r.idx.length > 1 ? "chord" : "stream";
+      else kind = r.idx.length > 2 ? "handstream" : r.idx.length > 1 ? "jumpstream" : "stream";
       for (const i of r.idx) out[i] = kind;
     });
     return out;
@@ -406,8 +408,14 @@
         multi: b.multi && b.multi.self ? { place: b.multi.self.place, of: b.multi.total } : null,
         lengthMs: Math.round(span / (b.rate || 1)),
       };
+      const pr = predictionNow();
+      st.predAtPlay = { at: endedAt, value: pr };
+      if (pr) rec.predicted = { acc: pr.acc, lo: pr.lo, hi: pr.hi };
       const r = await desk.historyAdd(rec);
+      if (st.history) st.history.push(rec);
+      st.predCache = null;
       st.pbResult = { at: endedAt, info: r.pb };
+      if (!r.dup) saveAnalysis(endedAt, rec, x.d);
       st.session = r.session;
       st.bestFor = null;
       st.dirty = true;
@@ -444,6 +452,129 @@
     refreshBest();
     return st.bestFor && st.bestFor.data ? { best: st.bestFor.data } : null;
   }
+  // a dan badge image that doesn't exist is taken away (no inline handlers: the page's CSP blocks them)
+  document.addEventListener("error", (e) => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains("danimg")) t.remove();
+  }, true);
+
+  // ---- accuracy prediction (from your saved plays, see predict.js) ----
+  function loadHistory() {
+    if (st.history || st.historyLoading || !window.desk || !desk.historyAll) return;
+    st.historyLoading = true;
+    desk.historyAll().then((h) => {
+      st.history = (h || []).slice();
+      st.historyLoading = false;
+      st.dirty = true;
+    });
+  }
+  function patternCounts() {
+    if (!st.map || !st.map.notes) return null;
+    if (!st.map.patterns) st.map.patterns = classify(st.map.notes, st.rate);
+    const c = {};
+    for (const k of st.map.patterns) c[k] = (c[k] || 0) + 1;
+    return c;
+  }
+  function predictionNow() {
+    if (settings.showPrediction === false || !window.MFPredict) return null;
+    // on the results screen: what was predicted before this play (it's in the history now)
+    if (st.stateNum === 7 && st.predAtPlay && st.predAtPlay.at === st.playEndedAt) return st.predAtPlay.value;
+    loadHistory();
+    const dd = st.dan && st.dan.data;
+    if (!st.history || !st.map || !dd || dd.msd == null) return null;
+    const keys = st.map.keys;
+    const key = `${st.checksum}|${dd.msd}|${keys}|${st.history.length}`;
+    if (st.predCache && st.predCache.key === key) return st.predCache.value;
+    const model = MFPredict.build(st.history, keys);
+    const value = model.ready ? MFPredict.predict(model, dd.msd, patternCounts()) : null;
+    st.predCache = { key, value, model };
+    return value;
+  }
+  function predHTML() {
+    const p = predictionNow();
+    if (!p) return "";
+    const range = `<span class="was">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · harder or easier than you usually play" : ""}</span>`;
+    if (st.stateNum === 7) {
+      const x = st.lastDrawn && st.lastDrawn.d && gameScore(st.lastDrawn.d);
+      const diff = x && x.acc != null ? x.acc - p.acc : null;
+      return `<div class="predline">predicted ${p.acc.toFixed(2)}% ${range}${diff != null ? ` <span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span>` : ""}</div>`;
+    }
+    return `<div class="predline">predicted ${p.acc.toFixed(2)}% ${range}</div>`;
+  }
+  // ---- the analysis file for a finished play: notes, judgements, patterns, hold times ----
+  const PAT_CODE = { stream: "s", jumpstream: "j", handstream: "h", jack: "k", chordjack: "c", ln: "l" };
+  async function saveAnalysis(at, rec, d) {
+    if (!desk.playSave || !st.map) return;
+    const map = st.map;
+    if (!map.patterns) map.patterns = classify(map.notes, st.rate);
+    const data = {
+      v: 1,
+      keys: map.keys,
+      od: map.od,
+      rate: rec.rate,
+      notes: map.notes.map((n) => [Math.round(n.time), n.col, n.end != null ? Math.round(n.end) : 0]),
+      judgements: noteString(),
+      patterns: map.patterns.map((k) => PAT_CODE[k] || "s").join(""),
+      fingers: rec.fingers.map((f) => f.label),
+      holds: null,
+    };
+    // hold times from the replay osu! saved (how long each tap was held down, per key)
+    try {
+      for (const wait of [800, 2500, 5000]) {
+        await new Promise((res) => setTimeout(res, wait));
+        const bytes = await desk.latestPlayReplay(st.checksum, d && d.folders && d.folders.game);
+        if (!bytes || !window.MFReplayCore) continue;
+        const r = MFReplayCore.parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+        if (r.beatmapHash.toLowerCase() !== String(st.checksum).toLowerCase()) continue;
+        data.holds = holdTimes(map, r.frames, r.rate || rec.rate || 1);
+        data.replay = true;
+        break;
+      }
+    } catch (e) {
+      console.warn("hold times", e);
+    }
+    await desk.playSave(at, data);
+  }
+  // each key's tap presses, in real milliseconds; presses that start a long note are left out
+  function holdTimes(map, frames, rate) {
+    const keys = map.keys, out = Array.from({ length: keys }, () => []);
+    const lnStarts = Array.from({ length: keys }, () => []);
+    for (const n of map.notes) if (n.end != null) lnStarts[n.col].push(n.time);
+    const down = new Array(keys).fill(null);
+    let prev = 0;
+    const nearLn = (c, t) => {
+      const a = lnStarts[c];
+      let lo = 0, hi = a.length;
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (a[m] < t) lo = m + 1;
+        else hi = m;
+      }
+      return (lo < a.length && Math.abs(a[lo] - t) <= 150) || (lo > 0 && Math.abs(a[lo - 1] - t) <= 150);
+    };
+    for (const f of frames) {
+      const k = f.keys >>> 0;
+      for (let c = 0; c < keys; c++) {
+        const was = (prev >> c) & 1, now = (k >> c) & 1;
+        if (was === now) continue;
+        if (now) down[c] = f.time;
+        else if (down[c] != null) {
+          const len = (f.time - down[c]) / rate;
+          if (len > 0 && len < 1000 && !nearLn(c, down[c])) out[c].push(Math.round(len));
+          down[c] = null;
+        }
+      }
+      prev = k;
+    }
+    return out;
+  }
+
+  // each note's judgement as one character (0 MAX … 5 miss, - not judged), in map order
+  function noteString() {
+    if (!st.matcher) return null;
+    return st.matcher.noteJudgements().map((j) => (j == null ? "-" : String(j))).join("");
+  }
+
   function pbHTML() {
     const p = pbNow();
     if (!p) return "";
@@ -703,6 +834,8 @@
       if (cs !== st.checksum) return;
       st.map = E.parseOsu(text);
       st.mapText = text;
+      const v2 = st.v2 || {};
+      if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "" });
       st.pp = null;
       st.ppSig = null;
       st.density = density(st.map.notes);
@@ -954,7 +1087,7 @@
     if (!d || !d.dan) return d && d.supported === false ? `<div class="danmeta">No dan for ${keys}K</div>` : "";
     const badge = (x, cls) => {
       const src = settings.danBadges !== false ? danImage(x, d.keys || keys) : null;
-      return src ? `<img class="danimg ${cls}" src="${src}" alt="" onerror="this.remove()">` : "";
+      return src ? `<img class="danimg ${cls}" src="${src}" alt="">` : "";
     };
     const other = d.other ? `<span class="dan other${d.other.ln ? " ln" : ""}">${badge(d.other, "small")}${esc(danName(d.other))}</span>` : "";
     const k = Math.round(d.keys || keys);
@@ -1217,7 +1350,7 @@
         : "";
     setHTML(`<div class="hands">
         ${handHTML("left", "LEFT HAND", L, names)}
-        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${pbHTML()}${ppHTML()}${patternsHTML()}${multiHTML(v2Data)}${pausesHTML()}${danHTML(keys)}${sessionHTML()}</div>
+        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${pbHTML()}${predHTML()}${ppHTML()}${patternsHTML()}${multiHTML(v2Data)}${pausesHTML()}${danHTML(keys)}${sessionHTML()}</div>
         ${handHTML("right", "RIGHT HAND", R, names)}
       </div>
       <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`);
@@ -1238,6 +1371,7 @@
       }
     }
     sendLnBar(now);
+    sendIngame(now);
     if (st.paused && now - (frame.lastDraw || 0) > 500) st.dirty = true;
     // counters redraw up to 5 times a second during a play
     if (!st.dirty || now - (frame.lastDraw || 0) < (st.playing ? 200 : 90)) return;
@@ -1253,6 +1387,40 @@
   }
 
   // ---- the LN release bar window: recent releases, sent about 10 times a second while playing ----
+  // the in-game overlay's numbers (main shows the window only while osu! is in front)
+  function sendIngame(now) {
+    if (!settings.ingame || !window.desk || !desk.ingame || !IS_MAIN_VIEW) return;
+    if (now - (sendIngame.last || 0) < 150) return;
+    sendIngame.last = now;
+    const x = st.lastDrawn;
+    const active = !!x && x.d && (st.playing || st.stateNum === 7 || (settings.ingameMenus && st.map));
+    if (!active) {
+      if (sendIngame.was) desk.ingame({ active: false });
+      sendIngame.was = false;
+      return;
+    }
+    sendIngame.was = true;
+    const d = x.d, play = d.play || {};
+    const g = gameScore(d);
+    const pb = pbNow(), pr = predictionNow(), dd = st.dan && st.dan.data;
+    desk.ingame({
+      active: true,
+      results: st.stateNum === 7,
+      acc: g ? g.acc : null,
+      counts: g ? g.counts : null,
+      lazer: !!settings.lazerAcc,
+      pp: play.pp && play.pp.current != null ? play.pp.current : null,
+      combo: play.combo ? play.combo.current : null,
+      maxCombo: play.combo ? play.combo.max : null,
+      ur: play.unstableRate != null ? play.unstableRate : null,
+      hands: x.L || x.R ? { L: x.L ? x.L.acc : null, R: x.R ? x.R.acc : null } : null,
+      pb: pb ? (pb.best ? pb.best.acc : pb.result ? pb.result.prev : null) : null,
+      newPB: pb && pb.result && pb.result.isNew && !pb.result.first ? pb.result.delta : null,
+      pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi } : null,
+      dan: dd && dd.dan ? danName(dd.dan) : null,
+    });
+  }
+
   function sendLnBar(now) {
     if (!settings.lnBar || !window.desk || !window.desk.lnBar) return;
     if (now - (sendLnBar.last || 0) < 100) return;
@@ -1639,7 +1807,7 @@
         title: settings.discordLink !== false ? "[Example Song](<https://osu.ppy.sh/beatmapsets/1#mania/1>)" : "Example Song", url: "https://osu.ppy.sh/beatmapsets/1#mania/1", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
-        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", patterns: "streams 99.05% · chords 98.32% · jacks 97.10% · chordjacks 96.88% · ln 96.40%", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", pb: "🏆 New PB (+0.42%)", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
+        judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", patterns: "streams 99.05% · jumpstream 98.32% · handstream 97.60% · jacks 97.10% · chordjacks 96.88% · ln 96.40%", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", pb: "🏆 New PB (+0.42%)", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
         ping: pingText() || "<@123456789012345678>",
         datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
       };

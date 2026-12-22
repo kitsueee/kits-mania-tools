@@ -11,6 +11,7 @@
       <h1>Progress</h1>
       <nav id="tabs">
         <button data-tab="overview" class="on">Overview</button>
+        <button data-tab="plays">Plays</button>
         <button data-tab="maps">Maps and PBs</button>
         <button data-tab="dans">Dans</button>
       </nav>
@@ -32,8 +33,16 @@
           <figure class="card"><figcaption>Hands <span class="sub">day's average</span></figcaption><div class="chart" id="cHands"></div></figure>
           <figure class="card"><figcaption>Patterns <span class="sub">day's average</span></figcaption><div class="chart" id="cPat"></div></figure>
           <figure class="card"><figcaption>Fingers <span class="sub">average over the range</span></figcaption><div class="chart" id="cFing"></div></figure>
+          <figure class="card"><figcaption>Rates <span class="sub">average accuracy at each rate</span></figcaption><div class="chart" id="cRate"></div></figure>
           <figure class="card"><figcaption>LN release <span class="sub">how far off on average, ms (lower is better)</span></figcaption><div class="chart" id="cRel"></div></figure>
         </div>
+      </section>
+      <section id="plays" class="tab">
+        <div class="tablewrap"><table id="playTable">
+          <thead><tr><th>When</th><th>Map</th><th>Keys</th><th>Rate</th><th>Accuracy</th><th class="wide-only">Predicted</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="hint">Open a play for its accuracy curve, accuracy lost per pattern, judgements per key and hold times (Ctrl+Alt+A opens your last play). Plays from before 1.11 only have their summary.</p>
       </section>
       <section id="maps" class="tab">
         <div class="bar"><input id="q" type="search" placeholder="Search maps" /></div>

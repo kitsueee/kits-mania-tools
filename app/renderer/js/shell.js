@@ -78,7 +78,7 @@
   // the Discord message editor: insert fields where the cursor is, preview as you type
   const TAGS = [
     ["title", "Song title"], ["artist", "Artist"], ["diff", "Difficulty"], ["mapper", "Mapper"], ["keys", "Keys"], ["mods", "Mods"], ["rate", "Rate"],
-    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"], ["lnrelease", "LN release timing"], ["lnleft", "LN release, left hand"], ["lnright", "LN release, right hand"], ["lnfingers", "LN release per finger"], ["pauses", "Pauses (count and time)"], ["loved", "♥ Loved, on loved maps"], ["status", "Map status (ranked, loved…)"], ["cleared", "✅ CLEARED on a dan clear"], ["multi", "Multiplayer place and the others"], ["patterns", "Accuracy per pattern (streams, chords, jacks, chordjacks, LN)"], ["pb", "🏆 New PB (+x%) when you beat your best"], ["url", "Link to the map's osu! page"],
+    ["player", "Player"], ["acc", "Accuracy"], ["grade", "Grade"], ["pp", "pp"], ["fc", "pp if FC"], ["ss", "SS pp"], ["stars", "Stars"], ["lns", "Long note count"], ["lnratio", "Long note percentage"], ["lnrelease", "LN release timing"], ["lnleft", "LN release, left hand"], ["lnright", "LN release, right hand"], ["lnfingers", "LN release per finger"], ["pauses", "Pauses (count and time)"], ["loved", "♥ Loved, on loved maps"], ["status", "Map status (ranked, loved…)"], ["cleared", "✅ CLEARED on a dan clear"], ["multi", "Multiplayer place and the others"], ["patterns", "Accuracy per pattern (streams, jumpstream, handstream, jacks, chordjacks, LN)"], ["pb", "🏆 New PB (+x%) when you beat your best"], ["url", "Link to the map's osu! page"],
     ["dan", "Dan"], ["msd", "MSD"], ["judgements", "All judgements"], ["marv", "MARV"], ["perf", "PERF"], ["great", "GREAT"], ["good", "GOOD"],
     ["bad", "BAD"], ["miss", "MISS"], ["ratio", "MARV:PERF"], ["left", "Left hand"], ["right", "Right hand"],
     ["ping", "Ping the people set below"], ["datetime", "Date and time"], ["date", "Date"], ["time", "Time"], ["ago", "Time ago"],
@@ -163,6 +163,7 @@
     b.addEventListener("click", () => {
       const k = b.parentElement.dataset.key;
       set({ [k]: b.dataset.val });
+      if (k === "updateChannel" && window.MFShowLatest) setTimeout(window.MFShowLatest, 300);
     })
   );
 
@@ -427,6 +428,7 @@
         el.textContent = r.newer ? `update available: v${r.latest}` : "up to date";
         el.className = r.newer ? "ver-new" : "ver-ok";
       }).catch(() => {});
+    window.MFShowLatest = showLatest;
     showLatest();
     setInterval(showLatest, 30 * 60 * 1000);
     applyLook();
@@ -465,7 +467,7 @@
     const s = {
       tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
       mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
-      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, showCleared: true, showMulti: true, showPatterns: true, showPB: true, showSession: true, sessionDiscord: false, sectionColours: true, discordLink: true, lnBar: false, lnBarStyle: "colour", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: true, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
     };
     return {
       getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),

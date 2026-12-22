@@ -1,0 +1,21 @@
+/* the play analysis window (on top of progress.css) */
+.head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.head h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70vw; }
+.meta { color: var(--dim); font-size: 13px; font-weight: 600; }
+.meta b { color: var(--text); }
+.meta .pbv { margin-left: 6px; }
+button.act { border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 9px; cursor: pointer; }
+button.act:hover { background: #262632; }
+.chart.short { height: 170px; }
+.holds { display: grid; gap: 6px 14px; height: 100%; }
+.holds .k { display: flex; flex-direction: column; min-width: 0; }
+.holds .k .l { font-size: 12px; color: var(--dim); font-weight: 700; display: flex; justify-content: space-between; gap: 6px; }
+.holds .k .l b { color: var(--text); font-variant-numeric: tabular-nums; }
+.holds .k canvas { flex: 1; min-height: 0; width: 100%; }
+.up { color: var(--good); }
+.down { color: #ffb06b; }
+#cJudge { height: auto; min-height: 120px; }
+table.mini { min-width: 0; background: none; }
+table.mini th, table.mini td { padding: 6px 8px; }
+table.mini tr:last-child td { border-bottom: 0; }
+.tile .s { white-space: normal; }

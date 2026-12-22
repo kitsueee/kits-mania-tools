@@ -26,6 +26,12 @@
         <button data-cmd="progress" title="Progress, personal bests and dans (Ctrl+Alt+P)">
           <svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="m4 16 5-6 4 3 7-8"/><path d="M16 5h4v4"/></svg>
         </button>
+        <button data-cmd="analysis" title="Analyze your last play (Ctrl+Alt+A)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/><path d="M8 12l2-2 2 2 2-3"/></svg>
+        </button>
+        <button data-cmd="tools" title="Map tools: rate copies, split, marathon, metadata">
+          <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
+        </button>
         <button data-cmd="discord" title="Send score to Discord">
           <svg viewBox="0 0 24 24"><path d="M21 3 3 10.5l7 2.5 2.5 7L21 3Z"/><path d="m10 13 5-5"/></svg>
         </button>
@@ -63,6 +69,12 @@
           <label class="field check"><input type="checkbox" data-key="openHashi" /> Open Hashi with Kits Mania Tools, in the tray (sends your plays to Mania Tracker)</label>
           <div class="field col"><span>Hashi: <b id="hashiPath">looking…</b></span><div class="btns"><button data-cmd="pickHashi">Choose Hashi.exe…</button></div></div>
           <div class="field col"><span>App version <b id="verSettings"></b> <span id="verLatest"></span></span><div class="btns"><button data-cmd="update">Check for updates</button></div></div>
+          <div class="field seg" data-key="updateChannel">
+            <span class="seg-label">Update channel</span>
+            <button data-val="stable">Stable</button>
+            <button data-val="beta">Beta</button>
+          </div>
+          <p class="hint">Beta gets new features first, from the beta branch on GitHub, and may have bugs. You also get stable releases that are newer than your beta. Switching back to Stable keeps the beta you have until a newer stable release is out.</p>
           <h3>tosu</h3>
           <div class="field tosu-status"><span id="tosuDot"></span><span id="tosuLabel">Checking…</span></div>
           <div class="field col">
@@ -78,6 +90,24 @@
           <label class="field check"><input type="checkbox" data-key="closeTosuOnQuit" /> Close tosu when I quit (only if this app started it)</label>
           <label class="field"><span>tosu address</span><input type="text" data-key="tosuHost" spellcheck="false" /></label>
 
+          <h3>Map tools</h3>
+          <p class="hint">Rate-changed copies (with FFmpeg), splitting a map at its breaks, marathons, and changing the metadata of many maps at once (with backups). New maps are written next to the originals, which aren't changed (except by the metadata editor, which backs them up first). osu!stable's Songs folder only.</p>
+          <div class="field col"><span>Map tools</span><div class="btns"><button data-cmd="tools">Open map tools</button></div></div>
+          <h3>In-game overlay</h3>
+          <p class="hint">A small card over osu! with your live numbers. Clicks go through it, and it only shows while osu! is the window in front (not when you alt-tab or minimise). It follows the osu! window when you move it. Works over borderless or windowed osu!, not exclusive fullscreen.</p>
+          <label class="field check"><input type="checkbox" data-key="ingame" /> Show the in-game overlay</label>
+          <div class="field col"><span>Place it where you want it (Ctrl+Alt+I also works)</span><div class="btns"><button data-cmd="moveIngame">Move / resize it</button></div></div>
+          <label class="field check"><input type="checkbox" data-key="ingameMenus" /> Also show it in song select (with your PB and prediction for the map)</label>
+          <label class="field range"><span>Background</span><input type="range" min="0" max="100" data-key="ingameOpacity" /><output></output></label>
+          <label class="field check"><input type="checkbox" data-key="igAcc" /> Accuracy</label>
+          <label class="field check"><input type="checkbox" data-key="igPP" /> pp</label>
+          <label class="field check"><input type="checkbox" data-key="igCombo" /> Combo</label>
+          <label class="field check"><input type="checkbox" data-key="igUR" /> Unstable rate</label>
+          <label class="field check"><input type="checkbox" data-key="igJudgements" /> Judgements</label>
+          <label class="field check"><input type="checkbox" data-key="igHands" /> Each hand's accuracy</label>
+          <label class="field check"><input type="checkbox" data-key="igPB" /> Personal best</label>
+          <label class="field check"><input type="checkbox" data-key="igPred" /> Predicted accuracy</label>
+          <label class="field check"><input type="checkbox" data-key="igDan" /> Dan</label>
           <h3>LN release window</h3>
           <p class="hint">A small window over osu! showing how you're releasing long notes (your last 12 releases): <b>gold</b> on time, fading to fully <b>blue</b> when you release early and fully <b>red</b> when late. "Colour" is just the colour; "Bar" adds a UR bar of your recent releases on top of it. It's see-through (and clicks go through it) unless you're playing a map with long notes. Works over borderless or windowed osu!, not exclusive fullscreen.</p>
           <label class="field check"><input type="checkbox" data-key="lnBar" /> Show the LN release window</label>
@@ -148,9 +178,10 @@
           <label class="field check"><input type="checkbox" data-key="showPP" /> Show pp (rosu-pp): now, if FC, SS, and stars</label>
           <label class="field check"><input type="checkbox" data-key="showMods" /> Show mods next to the map name</label>
           <label class="field check"><input type="checkbox" data-key="showPB" /> Show your personal best on the map, and NEW PB when you beat it</label>
+          <label class="field check"><input type="checkbox" data-key="showPrediction" /> Predict my accuracy on the map from my saved plays (needs 6 finished plays of that key count with the dan calculator on)</label>
           <label class="field check"><input type="checkbox" data-key="showSession" /> Show this session's summary in the menus (plays, average, best, PBs, dan clears)</label>
           <div class="field col"><div class="btns"><button data-cmd="progress">Open progress and dans (Ctrl+Alt+P)</button></div><p class="hint">Your finished plays are saved on this PC only, in the app's data folder (history.jsonl).</p></div>
-          <label class="field check"><input type="checkbox" data-key="showPatterns" /> Show accuracy per pattern (streams, chords, jacks, chordjacks, long notes)</label>
+          <label class="field check"><input type="checkbox" data-key="showPatterns" /> Show accuracy per pattern (streams, jumpstream, handstream, jacks, chordjacks, long notes)</label>
           <label class="field check"><input type="checkbox" data-key="sectionColours" /> Colour the density bar by how each part of the map went</label>
           <label class="field check"><input type="checkbox" data-key="showMulti" /> In multiplayer, show your place and the other players</label>
           <label class="field check"><input type="checkbox" data-key="showCleared" /> Mark dan clears: a dan course map finished with no pauses at 96% or more</label>
@@ -168,6 +199,7 @@
     <script src="js/engine.js"></script>
     <script src="js/replay-core.js"></script>
     <script src="js/skinart.js"></script>
+    <script src="js/predict.js"></script>
     <script src="js/display.js"></script>
     <script src="js/shell.js"></script>
   </body>
