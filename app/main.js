@@ -131,6 +131,7 @@ const DEFAULTS = {
   lnBarBounds: null,
   ffmpegPath: "",
   hubOnStart: true,
+  theme: "lavender",
   toolsRefresh: true,
   hubBounds: null,
   ingame: false,
@@ -861,32 +862,113 @@ ipcMain.handle("toolsPickOsu", async (e, multi) => {
 });
 ipcMain.handle("toolsMapInfo", async (_e, file) => mapSummary(file, await readOsu(file)));
 // rate-changed copies next to the original: new .osu files and their audio
-ipcMain.handle("toolsRate", async (e, { file, rates, pitch }) => {
+// rate-changed copies: of one difficulty, or of every osu!mania difficulty in a folder (a song, or a
+// pack). Each audio file is re-encoded once per rate and shared by the difficulties that use it.
+async function osuFilesIn(dir) {
+  const out = [];
+  for (const n of await fs.promises.readdir(dir)) {
+    if (!/\.osu$/i.test(n)) continue;
+    const f = path.join(dir, n);
+    try {
+      const t = await fs.promises.readFile(f, "utf8");
+      const i = maptools.info(maptools.parseOsuFile(t));
+      // leave out rate copies already made
+      if (i.mode === 3 && !/\bkmt_rate\b/.test(i.tags)) out.push(f);
+    } catch {}
+  }
+  return out;
+}
+ipcMain.handle("toolsPickFolder", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a song or pack folder", defaultPath: currentMap ? path.dirname(currentMap.file) : undefined, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { folder: r.filePaths[0], maps: (await osuFilesIn(r.filePaths[0])).length };
+});
+ipcMain.handle("toolsRate", async (e, { file, folder, rates, pitch }) => {
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
-  const text = await readOsu(file);
-  const dir = path.dirname(file), src = maptools.info(maptools.parseOsuFile(text));
-  const audioSrc = path.join(dir, src.audio);
-  if (!src.audio || !fs.existsSync(audioSrc)) throw new Error(`The map's audio (${src.audio || "none"}) isn't in its folder.`);
+  const files = folder ? await osuFilesIn(folder) : [file];
+  if (!files.length) throw new Error("No osu!mania difficulties in that folder.");
   const list = [...new Set((rates || []).map((r) => Math.round(+r * 1000) / 1000))].filter((r) => r >= 0.25 && r <= 4 && r !== 1).slice(0, 128);
   const out = [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    const audioName = `${path.parse(src.audio).name} ${maptools.rateTag(r)}${pitch ? " pitch" : ""}.mp3`;
-    const res = maptools.rateMap(text, r, audioName, pitch);
-    const target = path.join(dir, maptools.osuName(res.info));
-    if (fs.existsSync(target)) {
-      out.push({ rate: r, file: target, skipped: "already there" });
+  const jobs = files.length * list.length;
+  let done = 0;
+  for (const f of files) {
+    const text = await readOsu(f);
+    const dir = path.dirname(f), src = maptools.info(maptools.parseOsuFile(text));
+    const audioSrc = path.join(dir, src.audio);
+    if (!src.audio || !fs.existsSync(audioSrc)) {
+      if (!folder) throw new Error(`The map's audio (${src.audio || "none"}) isn't in its folder.`);
+      out.push({ file: f, skipped: "audio missing" });
       continue;
     }
-    const audioDst = path.join(dir, audioName);
-    if (!fs.existsSync(audioDst)) await maptools.rateAudio(ff, audioSrc, audioDst, r, pitch, (f) => toolsProgress(e, { phase: "rate", i, n: list.length, f }));
-    await fs.promises.writeFile(target, res.text);
-    out.push({ rate: r, file: target });
-    toolsProgress(e, { phase: "rate", i: i + 1, n: list.length, f: 0 });
+    for (const r of list) {
+      const audioName = `${path.parse(src.audio).name} ${maptools.rateTag(r)}${pitch ? " pitch" : ""}.mp3`;
+      const res = maptools.rateMap(text, r, audioName, pitch);
+      const target = path.join(dir, maptools.osuName(res.info));
+      if (fs.existsSync(target)) {
+        out.push({ rate: r, file: target, skipped: "already there" });
+        done++;
+        continue;
+      }
+      const audioDst = path.join(dir, audioName);
+      if (!fs.existsSync(audioDst)) await maptools.rateAudio(ff, audioSrc, audioDst, r, pitch, (fr) => toolsProgress(e, { phase: "rate", i: done, n: jobs, f: fr }));
+      await fs.promises.writeFile(target, res.text);
+      out.push({ rate: r, file: target });
+      done++;
+      toolsProgress(e, { phase: "rate", i: done, n: jobs, f: 0 });
+    }
   }
-  if (out.some((x) => !x.skipped)) out.refreshed = await refreshOsu();
-  return { items: out, refreshed: out.refreshed || null };
+  return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+// a practice pack: difficulties copied (with their audio and background) into one song folder of
+// their own, "KMT Practice - name", which osu! lists as one set
+ipcMain.handle("toolsPack", async (_e, { file, pack }) => {
+  const name = maptools.safeName(pack || "Practice") || "Practice";
+  const text = await readOsu(file);
+  const doc = maptools.parseOsuFile(text), src = maptools.info(doc), dir = path.dirname(file);
+  const folder = path.join(songsDirFor(file), maptools.safeName(`KMT Practice - ${name}`));
+  await fs.promises.mkdir(folder, { recursive: true });
+  const tag = require("crypto").createHash("md5").update(dir).digest("hex").slice(0, 8);
+  if (src.audio && fs.existsSync(path.join(dir, src.audio))) {
+    const a = `${tag} ${path.basename(src.audio)}`;
+    if (!fs.existsSync(path.join(folder, a))) await fs.promises.copyFile(path.join(dir, src.audio), path.join(folder, a));
+    maptools.setKV(doc, "General", "AudioFilename", a);
+  }
+  const ev = doc.sections.find((x) => x.name === "Events");
+  if (ev) {
+    ev.lines = await Promise.all(
+      ev.lines.map(async (l) => {
+        const m = l.trim().match(/^0,0,"([^"]+)"(.*)$/);
+        if (!m || !fs.existsSync(path.join(dir, m[1]))) return l;
+        const b = `${tag} ${path.basename(m[1])}`;
+        if (!fs.existsSync(path.join(folder, b))) await fs.promises.copyFile(path.join(dir, m[1]), path.join(folder, b)).catch(() => {});
+        return `0,0,"${b}"${m[2]}`;
+      })
+    );
+  }
+  maptools.setKV(doc, "Metadata", "BeatmapID", "0");
+  maptools.setKV(doc, "Metadata", "BeatmapSetID", "-1");
+  const tags = maptools.getKV(doc, "Metadata", "Tags") || "";
+  if (!/\bkmt_practice\b/.test(tags)) maptools.setKV(doc, "Metadata", "Tags", `${tags} kmt_practice`.trim());
+  const target = path.join(folder, maptools.osuName(src));
+  if (fs.existsSync(target)) return { items: [{ file: target, skipped: "already in the pack" }], refreshed: null, folder };
+  await fs.promises.writeFile(target, maptools.writeOsuFile(doc));
+  return { items: [{ file: target }], refreshed: await refreshOsu(), folder };
+});
+ipcMain.handle("toolsPacks", async () => {
+  const songs = currentMap && currentMap.songs;
+  if (!songs || !fs.existsSync(songs)) return [];
+  const out = [];
+  for (const n of await fs.promises.readdir(songs)) {
+    const m = n.match(/^KMT Practice - (.+)$/);
+    if (!m) continue;
+    let maps = 0;
+    try {
+      maps = (await fs.promises.readdir(path.join(songs, n))).filter((x) => /\.osu$/i.test(x)).length;
+    } catch {}
+    out.push({ name: m[1], maps });
+  }
+  return out;
 });
 // split at breaks: one difficulty per part in the same folder, or separate songs with cut audio
 ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
@@ -1595,6 +1677,10 @@ ipcMain.handle("findReplayBeatmap", async (_event, beatmapHash, forceRebuild = f
   if (!match) { cache.misses.push(hash); try { await fs.promises.writeFile(cacheFile, JSON.stringify(cache)); } catch {} return { found: false, cached: false, reason: "hash-not-found", searched: candidates.length }; }
   const bytes = await fs.promises.readFile(match);
   return { found: true, cached: false, path: match, name: path.basename(match), bytes: new Uint8Array(bytes) };
+});
+ipcMain.handle("readOsuFile", async (_e, file) => {
+  if (!/\.osu$/i.test(String(file || ""))) throw new Error("Not an .osu file.");
+  return new Uint8Array(await fs.promises.readFile(String(file)));
 });
 ipcMain.handle("readBeatmapAsset", async (_e, beatmapFile, relativeName) => {
   const base = path.dirname(path.resolve(String(beatmapFile || "")));

@@ -38,7 +38,11 @@
         analysisAt = at;
         frameFor("analysis", `analysis.html?at=${at}`);
       }
-    } else if (PAGE_SRC[page]) frameFor(page, PAGE_SRC[page]);
+    } else if (page === "replay" && typeof arg === "string" && arg.startsWith("preview:")) frameFor("replay", `replay.html?preview=${encodeURIComponent(arg.slice(8))}`);
+    else if (PAGE_SRC[page]) {
+      const el = document.querySelector(`.page[data-page="${page}"] iframe`);
+      if (!el) frameFor(page, PAGE_SRC[page]);
+    }
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === page));
     document.querySelectorAll(".pages button").forEach((b) => b.classList.toggle("on", b.dataset.page === page));
     if (page === "home") refreshHome();
@@ -80,7 +84,7 @@
         <div class="stat"><div class="l">Stars</div><div class="n">${h.stars != null ? h.stars.toFixed(2) : "–"}<small>★</small></div><div class="x">${h.mods && h.mods.length ? "+" + esc(h.mods.join(" ")) : "no mods"}</div></div>
       </div>
       ${mixHTML(h.patterns)}
-      <div class="acts"><button data-go="tools">Rate copies of this map</button><button data-go="progress">Progress</button></div>`;
+      <div class="acts"><button data-preview="1">Preview</button><button data-go="tools">Rate copies</button><button data-tab="tools:pack">Add to a practice pack</button><button data-go="progress">Progress</button></div>`;
   }
   desk.on("hoverInfo", showHover);
 
@@ -189,12 +193,99 @@
 
   // ---------- clicks ----------
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-go], [data-analysis], [data-cmd]");
+    const b = e.target.closest("[data-go], [data-analysis], [data-cmd], [data-preview], [data-tab]");
     if (!b) return;
+    if (b.dataset.preview) return previewHovered();
+    if (b.dataset.tab) return run(ACTIONS.findIndex((x) => x[2] === b.dataset.tab));
     if (b.dataset.analysis) go("analysis", b.dataset.analysis);
     else if (b.dataset.go) go(b.dataset.go);
     else if (b.dataset.cmd) desk.windowCmd(b.dataset.cmd);
   });
+
+  // ---------- command palette (Ctrl+K) ----------
+  const ACTIONS = [
+    ["Home", "page", "home"], ["Progress", "page", "progress"], ["Analysis of the last play", "page", "analysis"], ["Map tools", "page", "tools"], ["Replay renderer", "page", "replay"], ["Settings", "page", "settings"],
+    ["Settings: Counter (what the overlay shows)", "pane", "counter"], ["Settings: Look (window, background, size, theme)", "pane", "look"], ["Settings: Windows (in-game overlay, LN window)", "pane", "windows"], ["Settings: Discord", "pane", "discord"], ["Settings: Progress & tools", "pane", "progress"], ["Settings: Connections (tosu, Hashi)", "pane", "connections"], ["Settings: Updates", "pane", "updates"],
+    ["Copy score", "cmd", "copyScore"], ["Send score to Discord", "cmd", "postDiscordMain"], ["Show the overlay", "cmd", "showOverlay"], ["Switch window / overlay mode", "cmd", "toggleMode"],
+    ["Move the in-game overlay", "cmd", "moveIngame"], ["Move the LN release window", "cmd", "moveLnBar"],
+    ["Preview the hovered map", "preview", ""], ["Rate copies of the hovered map", "page", "tools"], ["Add the hovered map to a practice pack", "tab", "tools:pack"],
+    ["Check for updates", "pane", "updates"],
+  ];
+  function openPalette() {
+    let box = $("#palette");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "palette";
+      box.innerHTML = `<div class="pal"><input placeholder="Type to find a page, setting or command…" spellcheck="false" /><div class="list"></div><div class="foot">↑ ↓ to choose · Enter to open · Esc to close</div></div>`;
+      document.body.appendChild(box);
+      box.addEventListener("click", (e) => e.target === box && closePalette());
+      const input = box.querySelector("input");
+      input.addEventListener("input", () => fill(input.value));
+      input.addEventListener("keydown", (e) => {
+        const items = [...box.querySelectorAll(".item")];
+        const i = items.findIndex((x) => x.classList.contains("on"));
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const n = items.length ? (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length : -1;
+          items.forEach((x, k) => x.classList.toggle("on", k === n));
+          if (items[n]) items[n].scrollIntoView({ block: "nearest" });
+        } else if (e.key === "Enter") {
+          const it = items[i >= 0 ? i : 0];
+          if (it) run(+it.dataset.i);
+        } else if (e.key === "Escape") closePalette();
+      });
+      box.querySelector(".list").addEventListener("click", (e) => {
+        const it = e.target.closest(".item");
+        if (it) run(+it.dataset.i);
+      });
+    }
+    box.hidden = false;
+    const input = box.querySelector("input");
+    input.value = "";
+    fill("");
+    input.focus();
+  }
+  function closePalette() {
+    const box = $("#palette");
+    if (box) box.hidden = true;
+  }
+  function fill(q) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = ACTIONS.map((a, i) => ({ a, i })).filter(({ a }) => words.every((w) => a[0].toLowerCase().includes(w)));
+    $("#palette .list").innerHTML = list.map(({ a, i }, k) => `<div class="item${k === 0 ? " on" : ""}" data-i="${i}"><span>${esc(a[0])}</span><em>${a[1] === "cmd" || a[1] === "preview" ? "command" : a[1] === "pane" ? "settings" : "page"}</em></div>`).join("") || `<div class="none">Nothing matches.</div>`;
+  }
+  async function run(i) {
+    const [, kind, arg] = ACTIONS[i];
+    closePalette();
+    if (kind === "page") go(arg);
+    else if (kind === "pane") {
+      go("settings");
+      const f = document.querySelector('.page[data-page="settings"] iframe');
+      const send = () => f.contentWindow.postMessage({ kmt: "pane", pane: arg }, "*");
+      setTimeout(send, 400);
+      setTimeout(send, 1200);
+    } else if (kind === "tab") {
+      const [page, tab] = arg.split(":");
+      go(page);
+      const f = document.querySelector(`.page[data-page="${page}"] iframe`);
+      const send = () => f.contentWindow.postMessage({ kmt: "tab", tab }, "*");
+      setTimeout(send, 400);
+      setTimeout(send, 1200);
+    } else if (kind === "preview") previewHovered();
+    else desk.windowCmd(arg);
+  }
+  async function previewHovered() {
+    const i = await desk.toolsInfo();
+    if (i && i.map) go("replay", `preview:${i.map.file}`);
+    else go("replay");
+  }
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openPalette();
+    }
+  });
+  window.addEventListener("message", (e) => e.data && e.data.kmt === "palette" && openPalette());
 
   async function loadHistory() {
     all = ((await desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);

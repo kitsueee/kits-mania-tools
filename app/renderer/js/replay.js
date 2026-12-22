@@ -306,6 +306,41 @@
     }
     ctx.restore();
   }
+  const popcount=(n)=>{let c=0;while(n){n&=n-1;c++;}return c;};
+  // how many times each key was pressed up to time t (counted once per replay, then looked up)
+  function pressCounts(t){
+    if(!st.replay)return[];
+    if(!st.pressIndex||st.pressIndex.replay!==st.replay){
+      const keys=st.map?st.map.keys:18,times=Array.from({length:keys},()=>[]);let prev=0;
+      for(const f of st.replay.frames){const k=f.keys>>>0;for(let c=0;c<keys;c++)if((k&(1<<c))&&!(prev&(1<<c)))times[c].push(f.time);prev=k;}
+      st.pressIndex={replay:st.replay,times};
+    }
+    return st.pressIndex.times.map((a)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<=t)lo=m+1;else hi=m;}return lo;});
+  }
+  // a perfect play of a map, for previewing it: each note pressed on time, long notes held to the end
+  function autoplayReplay(map,rate){
+    const ev=[];for(const n of map.notes){ev.push([n.start,n.lane,1]);ev.push([n.hold?n.end:n.start+Math.min(70,60),n.lane,0]);}
+    ev.sort((a,b)=>a[0]-b[0]||a[2]-b[2]);let k=0;const frames=[{time:-2000,keys:0}];
+    for(const [t,c,dn] of ev){k=dn?(k|(1<<c)):(k&~(1<<c));if(frames.length&&frames[frames.length-1].time===t)frames[frames.length-1].keys=k;else frames.push({time:t,keys:k});}
+    const n=map.notes.length;
+    return{frames,rate:rate||1,player:"Preview",mods:0,score:1000000,maxCombo:n,perfect:true,counts:{geki:n,n300:0,katu:0,n100:0,n50:0,miss:0},beatmapHash:map.hash,preview:true};
+  }
+  async function previewFile(file){
+    if(!file)return setLog("Hover a map in osu!'s song select first (tosu needs to be running).",true);
+    try{
+      setLog("Loading the map for a preview…");
+      const bytes=await window.desk.readOsuFile(file);
+      const map=core.parseMap(bytes);
+      st.replay=autoplayReplay(map,1);
+      st.autoBeatmapPath=file;
+      $("#replayStatus").textContent=`Preview · ${file.split(/[\\/]/).pop()}`;$("#replayStatus").classList.add("ready");
+      const pseudoFile={name:file.split(/[\\/]/).pop(),webkitRelativePath:file,arrayBuffer:async()=>bytes.buffer};
+      await loadMapFile(pseudoFile,[],bytes);
+      setTime(Math.max(-1500,(map.notes[0]?map.notes[0].start:0)-1500));
+      setLog("Preview ready: a perfect play of the map with your skin. Press play.");
+    }catch(e){setLog(e.message,true);}
+  }
+
   function render() {
     const W=canvas.width,H=canvas.height; ctx.clearRect(0,0,W,H); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,H);
     if(!st.map||!st.replay)return;
@@ -396,6 +431,16 @@
     }
     ctx.save();
     ctx.restore();
+    // key overlay: each key lit while it's held, presses per key, and keys per second
+    if($("#showKeys")?.checked!==false){
+      const fr=st.replay.frames;let lo2=0,hi2=fr.length;while(lo2<hi2){const m=(lo2+hi2)>>1;if(fr[m].time<st.t-1000*(st.replay.rate||1))lo2=m+1;else hi2=m;}
+      let kps=0,prevK=lo2>0?fr[lo2-1].keys>>>0:0;for(let i=lo2;i<fr.length&&fr[i].time<=st.t;i++){const k=fr[i].keys>>>0;kps+=popcount(k&~prevK);prevK=k;}
+      const counts=pressCounts(st.t);
+      const bw=Math.min(64,Math.max(34,(W*.16)/keys)),gap=8,total=keys*bw+(keys-1)*gap,bx=Math.min(W-total-48,left+fieldW+rightWidth+48),by=H-bw-70;
+      ctx.save();ctx.font=`700 ${Math.round(bw*.3)}px Segoe UI, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";
+      for(let c=0;c<keys;c++){const x=bx+c*(bw+gap);roundRect(x,by,bw,bw,10,press[c]?"rgba(182,243,255,.92)":"rgba(255,255,255,.1)");ctx.fillStyle=press[c]?"#0b0d14":"#e8ecf6";ctx.fillText(String(counts[c]),x+bw/2,by+bw/2);}
+      ctx.font="800 22px Segoe UI, sans-serif";ctx.textAlign="left";ctx.fillStyle="#e8ecf6";ctx.fillText(`${kps} KPS`,bx,by-22);ctx.restore();
+    }
     // replay HUD
     if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
     // timeline strip
@@ -595,6 +640,8 @@
     }
   }
 
+  $("#previewHovered").addEventListener("click",async()=>{const i=await window.desk.toolsInfo();previewFile(i&&i.map&&i.map.file);});
+  $("#showKeys").addEventListener("change",render);
   $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file)await loadReplayBuffer(await file.arrayBuffer(),file.name);});
   $("#pickReplayFolder").addEventListener("click",async()=>{setLog("Choose your osu! replay folder…");try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;$("#replayFolderPath").textContent="Scanning replay folder…";await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
   $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
@@ -619,4 +666,5 @@
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
+  {const pv=new URLSearchParams(location.search).get("preview");if(pv)setTimeout(()=>previewFile(pv),300);}
 })();

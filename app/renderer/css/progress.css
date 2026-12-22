@@ -79,7 +79,7 @@ header { padding: 16px 24px; gap: 12px 24px; }
 h1 { font-size: 21px; letter-spacing: -0.01em; }
 nav, .seg { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); }
 nav button, .seg button { font-family: inherit; font-size: 13.5px; }
-nav button.on, .seg button.on { background: rgba(143, 147, 230, 0.2); }
+nav button.on, .seg button.on { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 main { padding: 20px 24px 48px; max-width: 1240px; margin: 0 auto; }
 .tile, .card, table { border: 1px solid rgba(255, 255, 255, 0.06); }
 .card { padding: 14px 16px 10px; }

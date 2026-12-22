@@ -10,7 +10,7 @@ body { display: flex; }
 .pages button { display: flex; align-items: center; gap: 10px; border: 0; background: none; color: var(--dim); font: 700 14px "Outfit", "Segoe UI", sans-serif; padding: 9px 10px; border-radius: 9px; cursor: pointer; text-align: left; }
 .pages button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .pages button:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
-.pages button.on { color: var(--text); background: rgba(143, 147, 230, 0.18); }
+.pages button.on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .status { margin-top: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px 8px 2px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-size: 12.5px; color: var(--dim); font-weight: 600; }
 .status div { display: flex; align-items: center; gap: 8px; }
 .status i { width: 8px; height: 8px; border-radius: 50%; background: #55556a; flex: none; }
@@ -62,3 +62,15 @@ body { display: flex; }
 .cost b { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 @media (max-width: 1000px) { .homegrid { grid-template-columns: 1fr; } .side { width: 64px; } .pages button { font-size: 0; justify-content: center; } .brand div, .status span, .status a { display: none; } .status div { justify-content: center; } }
+
+/* command palette */
+#palette { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.45); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+#palette[hidden] { display: none; }
+.pal { width: min(620px, 90vw); background: #1b1b24; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); overflow: hidden; }
+.pal input { width: 100%; box-sizing: border-box; border: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); background: none; color: var(--text); font: 600 16px "Outfit", sans-serif; padding: 16px 18px; outline: none; }
+.pal .list { max-height: 50vh; overflow-y: auto; padding: 6px; }
+.pal .item { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.pal .item em { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.pal .item.on, .pal .item:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.pal .none { padding: 12px; color: var(--dim); }
+.pal .foot { padding: 8px 14px; border-top: 1px solid rgba(255, 255, 255, 0.06); font-size: 11.5px; color: var(--dim); }

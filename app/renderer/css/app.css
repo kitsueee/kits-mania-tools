@@ -290,7 +290,7 @@ body.pb #app { padding-bottom: 84px; }
 #playbar .done {
   -webkit-mask-image: linear-gradient(to right, #000 calc(var(--p) * 100%), transparent calc(var(--p) * 100%));
   mask-image: linear-gradient(to right, #000 calc(var(--p) * 100%), transparent calc(var(--p) * 100%));
-  filter: drop-shadow(0 0 6px rgba(143, 147, 230, 0.45));
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent));
 }
 #playbar .head {
   position: absolute;
@@ -301,7 +301,7 @@ body.pb #app { padding-bottom: 84px; }
   margin-left: -1px;
   border-radius: 2px;
   background: #fff;
-  box-shadow: 0 0 8px #fff, 0 0 16px rgba(143, 147, 230, 0.9);
+  box-shadow: 0 0 8px #fff, 0 0 16px color-mix(in srgb, var(--accent) 90%, transparent);
   display: none;
 }
 #playbar.going .head { display: block; }
@@ -357,15 +357,15 @@ body.settings-only #settings { background: #121218; backdrop-filter: none; }
 }
 #settings .tags { display: flex; flex-wrap: wrap; gap: 5px; }
 #settings .tags button {
-  border: 1px solid rgba(143, 147, 230, 0.4);
-  background: rgba(143, 147, 230, 0.12);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: #d4d6ff;
   border-radius: 6px;
   padding: 2px 7px;
   font: 600 12px Consolas, ui-monospace, monospace;
   cursor: pointer;
 }
-#settings .tags button:hover { background: rgba(143, 147, 230, 0.3); }
+#settings .tags button:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .hint-s { font-size: 12px; color: var(--dim); font-weight: 600; margin-top: 4px; }
 #tplPreview {
   white-space: pre-wrap;
@@ -388,7 +388,7 @@ body.settings-only #settings { background: #121218; backdrop-filter: none; }
 .s-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; width: 170px; flex: none; border-right: 1px solid rgba(255, 255, 255, 0.07); overflow-y: auto; }
 .s-nav button { text-align: left; border: 0; background: none; color: var(--dim); font: 700 14px "Outfit", "Segoe UI", sans-serif; padding: 9px 12px; border-radius: 9px; cursor: pointer; }
 .s-nav button:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
-.s-nav button.on { color: var(--text); background: rgba(143, 147, 230, 0.18); }
+.s-nav button.on { color: var(--text); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 #settings .s-body { display: block; padding: 6px 24px 32px; flex: 1 1 auto; }
 #settings .pane { display: none; max-width: 760px; }
 #settings .pane.on { display: block; }
@@ -439,7 +439,7 @@ label.srow:hover { background: rgba(255, 255, 255, 0.025); }
 .chip { cursor: pointer; }
 .chip input { display: none; }
 .chip span { display: inline-block; padding: 5px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); color: var(--dim); font-size: 13px; font-weight: 700; }
-.chip input:checked + span { background: rgba(143, 147, 230, 0.22); border-color: rgba(143, 147, 230, 0.6); color: var(--text); }
+.chip input:checked + span { background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--text); }
 #settings .pv { font-size: 12px; color: var(--dim); font-weight: 700; }
 #settings #verSettings { font-weight: 800; }
 /* narrow windows: the sections become a row of tabs */
@@ -470,5 +470,10 @@ label.srow:hover { background: rgba(255, 255, 255, 0.025); }
 /* settings inside the hub */
 body.in-hub #settings .s-head { display: none; }
 /* the toolbar's hub button, with its name */
-#bar button.hub { width: auto; display: flex; gap: 6px; padding: 0 10px 0 8px; font: 700 12.5px "Outfit", sans-serif; background: rgba(143, 147, 230, 0.22); }
-#bar button.hub:hover { background: rgba(143, 147, 230, 0.35); }
+#bar button.hub { width: auto; display: flex; gap: 6px; padding: 0 10px 0 8px; font: 700 12.5px "Outfit", sans-serif; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+#bar button.hub:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* theme picker */
+#settings .seg.themes { flex-wrap: wrap; }
+#settings .seg.themes button { display: inline-flex; align-items: center; gap: 6px; }
+#settings .seg.themes button i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

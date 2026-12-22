@@ -15,9 +15,16 @@
       document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("on", x === b));
       document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("on", s.id === b.dataset.tab));
       $("#mapCard").hidden = b.dataset.tab === "marathon" || b.dataset.tab === "meta";
+      if (b.dataset.tab === "pack") showPacks();
       if (b.dataset.tab === "meta") showBackups();
     })
   );
+
+  // the hub can open a tab
+  window.addEventListener("message", (e) => {
+    const b = e.data && e.data.kmt === "tab" && document.querySelector(`#tabs [data-tab="${e.data.tab}"]`);
+    if (b) b.click();
+  });
 
   // ---------- log ----------
   const fname = (f) => String(f).split(/[\\/]/).pop();
@@ -109,14 +116,55 @@
   }
   const showRates = () => ($("#rateChips").innerHTML = rateList().map((r) => `<span>${r}x</span>`).join("") || `<span class="hint">No rates</span>`);
   ["#rates", "#rFrom", "#rTo", "#rStep"].forEach((id) => $(id).addEventListener("input", showRates));
+  // what to rate: this difficulty, the whole song, or a folder you choose
+  let rateFolder = null;
+  document.querySelectorAll("input[name=rateWhat]").forEach((r) =>
+    r.addEventListener("change", async () => {
+      $("#rateFolder").textContent = "";
+      if (r.value === "folder" && r.checked) {
+        const f = await desk.toolsPickFolder();
+        if (!f) {
+          document.querySelector("input[name=rateWhat][value=one]").checked = true;
+          return;
+        }
+        rateFolder = f.folder;
+        $("#rateFolder").textContent = `${f.folder.split(/[\\/]/).pop()} · ${f.maps} difficult${f.maps === 1 ? "y" : "ies"}`;
+      }
+    })
+  );
   $("#doRate").addEventListener("click", (e) =>
     job(e.target, async () => {
-      needMap();
+      const what = document.querySelector("input[name=rateWhat]:checked").value;
+      if (what !== "folder") needMap();
       const rates = rateList();
       if (!rates.length) throw new Error("Enter at least one rate (not 1x).");
-      const { items: res, refreshed } = await desk.toolsRate({ file: map.file, rates, pitch: $("#pitch").checked });
+      const folder = what === "folder" ? rateFolder : what === "song" ? map.file.replace(/[\\/][^\\/]+$/, "") : null;
+      if (what === "folder" && !folder) throw new Error("Choose a folder first.");
+      const { items: res, refreshed } = await desk.toolsRate({ file: map && map.file, folder, rates, pitch: $("#pitch").checked });
       const made = res.filter((r) => !r.skipped).length;
       log(`Made ${made} rate cop${made === 1 ? "y" : "ies"}: ${res.map(fileLine).join(", ")}.${refreshNote(refreshed)}`, "okline");
+    })
+  );
+
+  // ---------- practice packs ----------
+  async function showPacks() {
+    const p = await desk.toolsPacks();
+    $("#packList").innerHTML = p.map((x) => `<option value="${esc(x.name)}"></option>`).join("");
+    $("#packs").textContent = p.length ? `Your packs: ${p.map((x) => `${x.name} (${x.maps})`).join(", ")}` : "";
+    try {
+      if (!$("#packName").value) $("#packName").value = localStorage.getItem("kmtPack") || "";
+    } catch {}
+  }
+  $("#doPack").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      needMap();
+      const pack = $("#packName").value.trim() || "Practice";
+      try {
+        localStorage.setItem("kmtPack", pack);
+      } catch {}
+      const { items, refreshed } = await desk.toolsPack({ file: map.file, pack });
+      log(`${items[0].skipped ? "Already in" : "Added to"} "${esc(pack)}": ${fileLine(items[0])}.${refreshNote(refreshed)}`, "okline");
+      showPacks();
     })
   );
 

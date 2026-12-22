@@ -12,6 +12,7 @@
       <h1>Map tools</h1>
       <nav id="tabs">
         <button data-tab="rate" class="on">Rate copies</button>
+        <button data-tab="pack">Practice pack</button>
         <button data-tab="split">Split</button>
         <button data-tab="marathon">Marathon</button>
         <button data-tab="meta">Metadata</button>
@@ -29,8 +30,23 @@
           <div class="row"><label>Rates <input id="rates" type="text" value="1.1, 1.2" placeholder="1.1, 1.2, 1.3" /></label><span class="hint">or a range:</span><label>from <input id="rFrom" type="number" step="0.05" min="0.5" max="2" placeholder="1.05" /></label><label>to <input id="rTo" type="number" step="0.05" min="0.5" max="2" placeholder="1.5" /></label><label>step <input id="rStep" type="number" step="0.01" min="0.01" max="0.5" placeholder="0.05" /></label></div>
           <div class="chips" id="rateChips"></div>
           <label class="check"><input type="checkbox" id="pitch" /> Change the pitch too</label>
+          <div class="row">
+            <label class="radio"><input type="radio" name="rateWhat" value="one" checked /> This difficulty</label>
+            <label class="radio"><input type="radio" name="rateWhat" value="song" /> Every difficulty in this song</label>
+            <label class="radio"><input type="radio" name="rateWhat" value="folder" /> Every difficulty in a folder (a pack)</label>
+            <span id="rateFolder" class="hint"></span>
+          </div>
           <div class="btns"><button class="go" id="doRate">Make rate copies</button></div>
           <p class="hint">New difficulties "[Version] 1.1x" go in the same song folder, and osu!'s song list refreshes by itself.</p>
+        </div>
+      </section>
+
+      <section id="pack" class="tab">
+        <div class="card">
+          <div class="row"><label>Pack <input id="packName" type="text" placeholder="Practice" list="packList" /></label><datalist id="packList"></datalist></div>
+          <div class="btns"><button class="go" id="doPack">Add the hovered map to the pack</button></div>
+          <p class="hint">Copies the difficulty, its audio and background into one song folder, "KMT Practice - name", so your practice maps sit together in song select. Make rate copies of it there too.</p>
+          <div id="packs" class="hint"></div>
         </div>
       </section>
 
@@ -98,6 +114,7 @@
         <div id="log"></div>
       </div>
     </main>
+    <script src="js/theme.js"></script>
     <script src="js/tools.js"></script>
   </body>
 </html>

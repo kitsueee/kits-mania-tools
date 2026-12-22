@@ -461,7 +461,7 @@ body.grad .pp .ppnow { background-image: linear-gradient(180deg, #ffffff, #c9cbf
 .pauses { text-align: center; font-size: 13px; font-weight: 700; color: var(--dim); margin: 0 0 4px; }
 .pauses .v { color: var(--text); }
 .pauses.live { color: #ffb36b; }
-.song .mods { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(143, 147, 230, 0.3); color: var(--text); font-weight: 800; }
+.song .mods { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); font-weight: 800; }
 .song .loved { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(255, 105, 180, 0.28); color: #ffc4de; font-weight: 800; }
 .mid .song.is-loved { color: #ff8fc8; }
 .song .cleared { margin-left: 8px; padding: 1px 7px; border-radius: 6px; background: rgba(80, 220, 140, 0.3); color: #c9ffd9; font-weight: 800; letter-spacing: 0.04em; }

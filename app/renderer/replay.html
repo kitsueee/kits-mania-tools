@@ -15,6 +15,7 @@
           <section class="panel" id="replaySlot">
             <h2>Replay</h2>
             <div class="buttonRow"><button id="pickReplayFolder" class="primary">Choose Replays folder</button><button id="loadLatest" disabled>Load latest</button></div>
+            <div class="buttonRow"><button id="previewHovered" title="Plays the map you're hovering in osu! with your skin, as a perfect play">Preview the hovered map</button></div>
             <div id="replayFolderPath" class="subtle">Choose the folder where osu! exports replays.</div>
             <label class="fieldLabel" for="savedReplays">Saved replays</label>
             <select id="savedReplays" disabled><option>Choose a Replays folder first</option></select>
@@ -43,7 +44,7 @@
             <label class="rangeField"><span>Music volume <output id="volumeOut">80%</output></span><input id="volume" type="range" min="0" max="100" step="1" value="80" /></label>
             <label class="fieldLabel" for="hitsoundSource">Hitsounds</label><select id="hitsoundSource"><option value="map">Map + skin (map's own sounds first)</option><option value="skin">Skin only</option></select>
             <label class="rangeField"><span>Hitsound volume <output id="hitsoundVolumeOut">60%</output></span><input id="hitsoundVolume" type="range" min="0" max="100" step="1" value="60" /></label>
-            <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label><label><input id="showCombo" type="checkbox" checked /> Combo</label></div>
+            <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label><label><input id="showCombo" type="checkbox" checked /> Combo</label><label><input id="showKeys" type="checkbox" checked /> Key overlay</label></div>
           </section>
           <section class="panel compact">
             <h2>Video export</h2>
@@ -60,6 +61,7 @@
         </main>
       </div>
     </div>
+    <script src="js/theme.js"></script>
     <script src="js/skinart.js"></script>
     <script src="js/vendor/mp4-muxer.js"></script>
     <script src="js/vendor/webm-muxer.js"></script>
