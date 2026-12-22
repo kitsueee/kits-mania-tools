@@ -87,7 +87,9 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
 
 ### The hub
-One window for everything that isn't the overlay. Open it with the **Hub** button on the overlay, **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens with the app too (turn that off in Settings → Look → Open the hub when the app starts).
+One window for everything that isn't the overlay. Open it with the **Hub** button on the overlay, **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens first when the app starts, with the overlay behind it (turn that off in Settings → Look → Open the hub when the app starts). Closing the overlay doesn't close the hub: the overlay hides, and **Show overlay** on Home or in the tray brings it back.
+
+The overlay's toolbar has the **Hub** button and **Copy score**.
 - **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix (on 4K maps also MinaCalc's eight skill ratings at your rate: overall, stream, jumpstream, handstream, stamina, jack speed, chordjack and technical, as small bars with the strongest one highlighted); your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
 - **Progress**, **Library**, **Music**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
 - **Command palette:** press **Ctrl+K** anywhere in the hub and type to jump to a page, a settings section or a command (copy score, send to Discord, preview the hovered map, the practice planner…)

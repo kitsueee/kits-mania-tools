@@ -214,7 +214,7 @@ function boundsFor(mode) {
   return visible ? saved : { width: saved.width, height: saved.height };
 }
 
-function createWindow() {
+function createWindow(opts = {}) {
   const overlay = settings.mode === "overlay";
   const b = boundsFor(settings.mode);
   win = new BrowserWindow({
@@ -244,7 +244,8 @@ function createWindow() {
     applyClickThrough();
   }
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
-  win.once("ready-to-show", () => win.show());
+  // at start-up the hub opens first and keeps the focus; the overlay shows up behind it
+  win.once("ready-to-show", () => (opts.behind ? win.showInactive() : win.show()));
 
   const remember = () => {
     if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized()) return;
@@ -256,8 +257,10 @@ function createWindow() {
   win.on("close", (e) => {
     remember();
     if (!quitting && tray) {
-      // the overlay lives on in the tray; the normal window quits the app
-      if (overlay) {
+      // closing the overlay never closes the hub: it hides (to the tray) while the hub is open,
+      // and in overlay mode always; the normal window quits the app when it's the last one
+      const hubOpen = hubWin && !hubWin.isDestroyed() && hubWin.isVisible();
+      if (overlay || hubOpen) {
         e.preventDefault();
         win.hide();
       } else {
@@ -566,7 +569,15 @@ function openHub(page, arg) {
   };
   hubWin.on("resized", keep);
   hubWin.on("moved", keep);
-  hubWin.on("closed", () => (hubWin = null));
+  hubWin.on("closed", () => {
+    hubWin = null;
+    // the hub was the last window open (the normal window was closed earlier): quit, as closing
+    // the normal window does. With the overlay, the app stays in the tray
+    if (!quitting && settings.mode !== "overlay" && win && !win.isDestroyed() && !win.isVisible()) {
+      quitting = true;
+      app.quit();
+    }
+  });
 }
 const fromHub = (e) => !!(hubWin && !hubWin.isDestroyed() && e && e.sender === hubWin.webContents);
 ipcMain.on("hoverInfo", (_e, info) => {
@@ -2157,7 +2168,7 @@ app.whenReady().then(() => {
   setTimeout(startHashi, 1500);
   if (settings.lnBar) setTimeout(openLnBar, 1200);
   if (settings.ingame) setTimeout(openIngame, 1400);
-  if (settings.hubOnStart !== false && !process.argv.includes("--hidden")) setTimeout(() => openHub("home"), 600);
+  const hubFirst = settings.hubOnStart !== false && !process.argv.includes("--hidden");
   if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
@@ -2166,7 +2177,18 @@ app.whenReady().then(() => {
     }
     done({ requestHeaders: headers });
   });
-  createWindow();
+  // the hub opens first; the overlay follows once the hub is on screen, without taking the focus
+  if (hubFirst) {
+    openHub("home");
+    let made = false;
+    const overlayNext = () => {
+      if (made) return;
+      made = true;
+      if (!win) createWindow({ behind: true });
+    };
+    if (hubWin) hubWin.once("ready-to-show", () => setTimeout(overlayNext, 250));
+    setTimeout(overlayNext, 4000); // in case the hub is slow to load
+  } else createWindow();
   buildTray();
   globalShortcut.register("CommandOrControl+Alt+L", () => setClickThrough(!settings.clickThrough));
   globalShortcut.register("CommandOrControl+Alt+M", () => setMode(settings.mode === "overlay" ? "window" : "overlay"));
