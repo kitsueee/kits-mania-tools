@@ -996,7 +996,9 @@ ipcMain.handle("toolsConvert", async (_e, { files, od }) => {
       }
       c.meta.audio = path.basename(c.meta.audio || "");
       c.meta.bg = c.meta.bg ? path.basename(c.meta.bg) : "";
-      const target = path.join(folder, maptools.osuName({ artist: c.meta.artist, title: c.meta.title, creator: c.meta.creator, version: c.meta.version }));
+      let target = path.join(folder, maptools.osuName({ artist: c.meta.artist, title: c.meta.title, creator: c.meta.creator, version: c.meta.version }));
+      // two charts with the same name (two Edits at the same level) get their own difficulties
+      for (let n = 2, v = c.meta.version; fs.existsSync(target); n++) target = path.join(folder, maptools.osuName({ artist: c.meta.artist, title: c.meta.title, creator: c.meta.creator, version: (c.meta.version = `${v} (${n})`) }));
       await fs.promises.writeFile(target, convert.toOsu(c, od != null && od !== "" && isFinite(+od) ? +od : null));
       out.push({ file: target, notes: c.notes.length, keys: c.keys });
     }
@@ -1229,6 +1231,12 @@ ipcMain.handle("audioBytes", async (_e, file, name) => {
   const base = path.dirname(path.resolve(String(file || "")));
   const full = path.resolve(base, String(name || ""));
   if (!full.startsWith(base + path.sep)) throw new Error("Outside the song's folder.");
+  // and the song's folder has to be in the Songs folder (the page could name any file as the map)
+  const inSongs = (r) => {
+    const rel = path.relative(path.resolve(r), full);
+    return !!rel && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
+  };
+  if (![songsFolder(), library.info().songs].filter(Boolean).some(inSongs)) throw new Error("Outside the Songs folder.");
   try { return new Uint8Array(await fs.promises.readFile(full)); }
   catch { return null; } // missing audio or background: the page shows nothing for it
 });

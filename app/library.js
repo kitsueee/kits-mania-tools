@@ -54,20 +54,23 @@ function classify(notes, rate) {
 }
 
 // one difficulty's entry (without MSD, which comes from the calculator)
-function describe(full, text) {
+function describe(full, text, bytes) {
   const doc = maptools.parseOsuFile(text);
   const i = maptools.info(doc);
   if (i.mode !== 3) return null;
   const m = engine.parseOsu(text);
   if (!m.notes.length) return null;
-  const first = Math.min(...m.notes.map((n) => n.time)), last = Math.max(...m.notes.map((n) => (n.end != null ? n.end : n.time)));
+  // (a loop: spreading 100k+ notes into Math.min overflows the stack)
+  let first = Infinity, last = -Infinity;
+  for (const n of m.notes) (first = Math.min(first, n.time)), (last = Math.max(last, n.end != null ? n.end : n.time));
   const pats = {};
   for (const k of classify(m.notes, 1)) pats[k] = (pats[k] || 0) + 1;
   const bgLine = (doc.sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
   return {
     file: full,
     folder: path.basename(path.dirname(full)),
-    md5: crypto.createHash("md5").update(text, "utf8").digest("hex"),
+    // osu!'s checksum is the MD5 of the file's bytes (not of the text, which differs for maps that aren't UTF-8)
+    md5: crypto.createHash("md5").update(bytes || Buffer.from(text, "utf8")).digest("hex"),
     title: i.title, artist: i.artist, creator: i.creator, version: i.version, tags: i.tags.slice(0, 300),
     keys: m.keys, od: i.od, hp: i.hp, audio: i.audio, bg: bgLine ? bgLine.split('"')[1] : "",
     notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first),
@@ -115,20 +118,24 @@ async function scan(songs, dan, onProgress) {
         continue;
       }
       try {
-        const text = await fs.promises.readFile(f, "utf8");
-        const rec = describe(f, text);
+        const bytes = await fs.promises.readFile(f);
+        const text = bytes.toString("utf8");
+        const rec = describe(f, text, bytes);
         if (rec) {
           rec.mtime = st.mtimeMs;
           rec.size = st.size;
           rec.added = old ? old.added : Date.now();
+          let retry = false;
           if (rec.keys >= 4 && rec.keys <= 8) {
             const r = await dan(text);
+            // the calculator not running (rather than this map) is tried again on the next scan
+            retry = !!(r && r.error && /^The calculator/.test(r.error));
             if (r && !r.error && r.msd != null) {
               rec.msd = Math.round(r.msd * 100) / 100;
               rec.dan = r.dan ? `${r.dan.label}${r.dan.ln ? " (LN)" : ""}` : null;
             }
           }
-          rec.msdDone = true;
+          rec.msdDone = !retry;
           cache.maps[f] = rec;
           added++;
         } else cache.maps[f] = { file: f, mtime: st.mtimeMs, size: st.size, msdDone: true, skip: true };

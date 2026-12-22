@@ -5,7 +5,7 @@
 // ---------- Quaver (.qua is YAML; only the parts charts use) ----------
 function parseQua(text) {
   const top = {}, lists = {};
-  let list = null, item = null;
+  let list = null, item = null, itemIndent = null;
   for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (!raw.trim() || raw.trim().startsWith("#")) continue;
     const indent = raw.length - raw.trimStart().length;
@@ -17,28 +17,34 @@ function parseQua(text) {
         list = m[1];
         lists[list] = [];
         item = null;
+        itemIndent = null;
       } else {
-        top[m[1]] = m[2].replace(/^['"]|['"]$/g, "");
+        const v = m[2];
+        top[m[1]] = /^'.*'$/.test(v) ? v.slice(1, -1).replace(/''/g, "'") : v.replace(/^['"]|['"]$/g, "");
         list = null;
       }
       continue;
     }
     if (!list) continue;
-    if (line.startsWith("- ") && indent <= 2) {
+    // items of nested lists (a note's KeySounds) aren't items of this list
+    if (line.startsWith("- ") && indent <= 2 && (itemIndent == null || indent === itemIndent)) {
+      itemIndent = indent;
       item = {};
       lists[list].push(item);
       const m = line.slice(2).match(/^([A-Za-z]+):\s*(.*)$/);
       if (m) item[m[1]] = m[2];
-    } else if (item && indent <= 4) {
+    } else if (item && indent === itemIndent + 2) {
       const m = line.match(/^([A-Za-z]+):\s*(.*)$/);
       if (m && !(m[1] in item)) item[m[1]] = m[2];
     }
   }
-  const keys = /Keys7/.test(top.Mode || "") ? 7 : /Keys4/.test(top.Mode || "") ? 4 : +String(top.Mode || "").replace(/\D/g, "") || 4;
+  // the scratch key is one more lane, after the others
+  const keys = (/Keys7/.test(top.Mode || "") ? 7 : /Keys4/.test(top.Mode || "") ? 4 : +String(top.Mode || "").replace(/\D/g, "") || 4) + (/^true$/i.test(top.HasScratchKey || "") ? 1 : 0);
   const num = (v, d = 0) => (v == null || v === "" ? d : +v);
   const bpms = (lists.TimingPoints || []).map((p) => ({ t: num(p.StartTime), bpm: num(p.Bpm, 120) })).filter((p) => p.bpm > 0).sort((a, b) => a.t - b.t);
-  const svs = (lists.SliderVelocities || []).map((p) => ({ t: num(p.StartTime), x: num(p.Multiplier, 1) })).sort((a, b) => a.t - b.t);
-  const notes = (lists.HitObjects || []).map((h) => ({ t: num(h.StartTime), lane: num(h.Lane, 1) - 1, end: h.EndTime != null && num(h.EndTime) > num(h.StartTime) ? num(h.EndTime) : null })).filter((n) => n.lane >= 0 && n.lane < keys);
+  // (Quaver leaves out a Multiplier of 0, like a StartTime of 0)
+  const svs = (lists.SliderVelocities || []).map((p) => ({ t: num(p.StartTime), x: num(p.Multiplier, 0) })).sort((a, b) => a.t - b.t);
+  const notes = (lists.HitObjects || []).map((h) => ({ t: num(h.StartTime), lane: num(h.Lane, 1) - 1, end: h.EndTime != null && num(h.EndTime) > num(h.StartTime) ? num(h.EndTime) : null })).filter((n) => n.lane >= 0 && n.lane < keys).sort((a, b) => a.t - b.t);
   return [{ meta: { title: top.Title || "", artist: top.Artist || "", creator: top.Creator || "", version: top.DifficultyName || "Converted", source: top.Source || "", tags: top.Tags || "", audio: top.AudioFile || "", bg: top.BackgroundFile || "", preview: num(top.SongPreviewTime, -1) }, keys, bpms, svs, notes }];
 }
 
@@ -59,8 +65,8 @@ const pairs = (s) =>
     .map((x) => x.trim().split("="))
     .filter((p) => p.length === 2 && isFinite(+p[0]) && isFinite(+p[1]))
     .map(([a, b]) => [+a, +b]);
-// beat → milliseconds, with BPM changes and stops
-function beatClock(offset, bpms, stops) {
+// beat → milliseconds, with BPM changes, stops (after the notes on their beat) and delays (before them)
+function beatClock(offset, bpms, stops, delays = []) {
   const B = bpms.length ? bpms.slice().sort((a, b) => a[0] - b[0]) : [[0, 120]];
   const S = stops.slice().sort((a, b) => a[0] - b[0]);
   return (beat) => {
@@ -76,6 +82,7 @@ function beatClock(offset, bpms, stops) {
     }
     t += ((beat - b) * 60) / bpm;
     for (const [sb, sec] of S) if (sb < beat) t += sec;
+    for (const [db, sec] of delays) if (db <= beat) t += sec;
     return t * 1000;
   };
 }
@@ -125,16 +132,27 @@ function parseSm(text, ssc) {
   for (const ch of charts) {
     const keys = STEPS_KEYS[String(ch.STEPSTYPE || "").trim().toLowerCase()];
     if (!keys || !ch.NOTES) continue;
-    const bpms = pairs(ch.BPMS || g.BPMS), stops = pairs(ch.STOPS || g.STOPS);
+    // a .ssc chart with its own #BPMS has its own timing (an empty #STOPS there means no stops)
+    const own = ch.BPMS != null;
+    const bpms = pairs(own ? ch.BPMS : g.BPMS), stops = pairs(own ? ch.STOPS : g.STOPS), delays = pairs(own ? ch.DELAYS : g.DELAYS);
     const off = ch.OFFSET != null ? +ch.OFFSET || 0 : offset;
-    const clock = beatClock(off, bpms, stops);
+    const clock = beatClock(off, bpms, stops, delays);
+    // timing points go where the beat goes on: after a stop on their beat. A stop gets one at its
+    // end too, so osu!'s beat grid lines up with the notes after it
+    const B = (bpms.length ? bpms : [[0, 120]]).slice().sort((a, b) => a[0] - b[0]);
+    const bpmAt = (beat) => B.reduce((v, [b, x]) => (b <= beat ? x : v), B[0][1]);
+    const resume = (beat) => clock(beat) + stops.reduce((s, [sb, sec]) => s + (sb === beat ? sec * 1000 : 0), 0);
+    const tps = [...B.map(([b]) => b), ...stops.filter(([, sec]) => sec > 0).map(([sb]) => sb)]
+      .sort((a, b) => a - b)
+      .filter((b, i, a) => i === 0 || b !== a[i - 1])
+      .map((b) => ({ t: resume(b), bpm: bpmAt(b) }));
     const notes = smNotes(ch.NOTES, keys, clock);
     if (!notes.length) continue;
     const name = [ch.DIFFICULTY, ch.METER && `(${ch.METER})`, ch.DESCRIPTION || ch.CHARTNAME].filter(Boolean).join(" ").trim();
     out.push({
       meta: { title: g.TITLE || "", artist: g.ARTIST || "", creator: ch.CREDIT || g.CREDIT || "StepMania", version: `${keys}K ${name || "Converted"}`, source: "", tags: "stepmania", audio: g.MUSIC || "", bg: g.BACKGROUND || "", preview: g.SAMPLESTART ? Math.round(+g.SAMPLESTART * 1000) : -1 },
       keys,
-      bpms: (bpms.length ? bpms : [[0, 120]]).map(([b, bpm]) => ({ t: clock(b), bpm })),
+      bpms: tps,
       svs: [],
       notes,
     });
@@ -146,12 +164,20 @@ function parseSm(text, ssc) {
 function toOsu(c, od) {
   const k = c.keys, m = c.meta;
   const x = (lane) => Math.floor(((lane + 0.5) * 512) / k);
-  const start = Math.min(0, ...c.notes.map((n) => n.t), ...c.bpms.map((b) => b.t));
-  const shift = start < 0 ? Math.ceil(-start) + 500 : 0; // osu! can't start before 0
-  const T = (t) => Math.round(t + shift);
+  // times stay as they are, against the audio: osu! takes timing points before 0, and moving the
+  // chart would put it out of sync with the music
+  const T = (t) => Math.round(t);
   const tps = [];
+  const sv = (t, x) => `${t},${x > 0 ? (-100 / x).toFixed(4) : "-10000.0000"},4,1,0,60,0,0`; // 0x: the slowest osu! has
   for (const b of c.bpms) tps.push([T(b.t), `${T(b.t)},${Number((60000 / b.bpm).toFixed(10))},4,1,0,60,1,0`]);
-  for (const s of c.svs) if (s.x > 0) tps.push([T(s.t) + 0.1, `${T(s.t)},${(-100 / s.x).toFixed(4)},4,1,0,60,0,0`]);
+  for (const s of c.svs) if (s.x >= 0) tps.push([T(s.t) + 0.1, sv(T(s.t), s.x)]);
+  // a timing point puts osu!'s scroll speed back to 1x; Quaver's speed carries on over BPM changes
+  for (const b of c.bpms) {
+    const tb = T(b.t);
+    let last = null;
+    for (const s of c.svs) if (s.x >= 0 && T(s.t) <= tb) last = s;
+    if (last && T(last.t) < tb && last.x !== 1) tps.push([tb + 0.05, sv(tb, last.x)]);
+  }
   tps.sort((a, b) => a[0] - b[0]);
   const hit = c.notes.map((n) => (n.end != null ? `${x(n.lane)},192,${T(n.t)},128,0,${T(n.end)}:0:0:0:0:` : `${x(n.lane)},192,${T(n.t)},1,0,0:0:0:0:`));
   const clean = (s) => String(s || "").replace(/[\r\n]/g, " ").trim();
@@ -160,7 +186,7 @@ function toOsu(c, od) {
     "",
     "[General]",
     `AudioFilename: ${clean(m.audio)}`,
-    `AudioLeadIn: ${shift ? 0 : 0}`,
+    "AudioLeadIn: 0",
     `PreviewTime: ${m.preview >= 0 ? T(m.preview) : -1}`,
     "Countdown: 0",
     "SampleSet: Normal",
