@@ -108,7 +108,7 @@ Progress also has a **Plays** tab with every saved play and its predicted accura
 The hub's **Library** page lists every mania map in your Songs folder. It reads them in the background the first time (later only new or changed maps), with each map's MSD, dan, length and pattern mix.
 - Search by title, artist, mapper, difficulty or tags, and filter by key count, MSD, the pattern it's mostly made of, length and whether you've played it. Rate copies are hidden unless you want them.
 - 4K maps also have MinaCalc's eight skill ratings (at 1x): the strongest one is shown under the MSD, hover the MSD for all eight, and you can sort by any of them (Sort, "Skill rating (4K)").
-- Each map shows your PB and its predicted accuracy, with buttons to **Preview** it, **Rate to…** an MSD you type (the app finds the rate that gets there and makes the copy; it says so if no rate between 0.5x and 2x reaches it) or add it to a **Pack**
+- Each map shows your PB and its predicted accuracy, with buttons to **Preview** it (a perfect play with your skin and its audio, in a panel right there in the library), **Rate to…** an MSD you type (the app finds the rate that gets there and makes the copy; it says so if no rate between 0.5x and 2x reaches it) or add it to a **Pack**
 - **Practice planner:** works out your level (the MSD where you'd get about 96%), which pattern family you're weakest at for that level, and picks maps around your level that are mostly that pattern. One button puts them in a practice pack.
 
 ### Music player

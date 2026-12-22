@@ -104,7 +104,7 @@
     const tr = e.target.closest("tr[data-i]");
     if (!b || !tr) return;
     const m = maps[+tr.dataset.i];
-    if (b.dataset.a === "preview") window.top.postMessage({ kmt: "go", page: "replay", arg: `preview:${m.file}` }, "*");
+    if (b.dataset.a === "preview") openPreview(m);
     else if (b.dataset.a === "pack") {
       let pack = "Practice";
       try {
@@ -240,4 +240,41 @@
   desk.on("libraryChanged", load);
   desk.on("historyChanged", load);
   load();
+  // ---- the preview panel: a perfect play of the map with your skin, right here ----
+  let pvMap = null, pvReady = false;
+  function openPreview(m) {
+    pvMap = m;
+    $("#pvTitle").textContent = `${m.title} [${m.version}]`;
+    $("#pvSub").textContent = `${m.artist} · ${m.creator} · ${m.keys}K${m.msd != null ? ` · MSD ${m.msd.toFixed(2)}` : ""}`;
+    $("#pvBox").hidden = false;
+    const fr = $("#pvFrame");
+    if (pvReady && fr.contentWindow) {
+      fr.contentWindow.postMessage({ kmt: "preview", file: m.file }, "*");
+      fr.focus();
+    }
+    else {
+      fr.onload = () => {
+        pvReady = fr.src !== "about:blank";
+        if (pvReady) fr.focus(); // so Space and the arrow keys reach the preview
+      };
+      fr.src = `replay.html?embed=1&preview=${encodeURIComponent(m.file)}`;
+    }
+  }
+  function closePreview() {
+    if ($("#pvBox").hidden) return;
+    $("#pvBox").hidden = true;
+    // unload it, so the music stops and nothing keeps drawing
+    pvReady = false;
+    $("#pvFrame").src = "about:blank";
+  }
+  $("#pvClose").addEventListener("click", closePreview);
+  $("#pvBox").addEventListener("click", (e) => e.target.id === "pvBox" && closePreview());
+  $("#pvFull").addEventListener("click", () => {
+    const m = pvMap;
+    closePreview();
+    if (m) window.top.postMessage({ kmt: "go", page: "replay", arg: `preview:${m.file}` }, "*");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePreview();
+  });
 })();

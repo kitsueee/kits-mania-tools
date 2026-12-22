@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'" />
     <title>Kits Mania Tools library</title>
     <link rel="stylesheet" href="css/progress.css" />
     <link rel="stylesheet" href="css/library.css" />
@@ -35,6 +35,17 @@
       <div id="toast" hidden></div>
     </main>
     <div id="tip" hidden></div>
+    <div id="pvBox" hidden>
+      <div class="pv-card">
+        <div class="pv-head">
+          <div class="pv-t"><b id="pvTitle"></b><span id="pvSub"></span></div>
+          <button id="pvFull" title="Open this preview in the Replay renderer, with all its settings and video export">Open in the Replay renderer</button>
+          <button id="pvClose" class="pv-x" title="Close (Esc)">Close</button>
+        </div>
+        <iframe id="pvFrame" title="Map preview"></iframe>
+        <div class="pv-note">A perfect play of the map with your skin. Space plays and pauses, ← and → skip 5 seconds.</div>
+      </div>
+    </div>
     <script src="js/theme.js"></script>
     <script src="js/predict.js"></script>
     <script src="js/library.js"></script>

@@ -666,5 +666,23 @@
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
-  {const pv=new URLSearchParams(location.search).get("preview");if(pv)setTimeout(()=>previewFile(pv),300);}
+  // ?embed=1: just the picture and the controls, for the Library's preview panel
+  const EMBED=new URLSearchParams(location.search).has("embed");
+  if(EMBED){
+    document.body.classList.add("embed");
+    const mini=document.createElement("span");mini.className="embedMini";
+    mini.innerHTML=`<label title="Scroll speed">Scroll <input id="eScroll" type="range" min="1" max="40" step="1" value="${$("#scrollSpeed").value}"></label><label title="Speed">Speed <input id="eSpeed" type="range" min="0.5" max="2" step="0.05" value="1"><output id="eSpeedOut">1.00×</output></label>`;
+    $("#controls").appendChild(mini);
+    $("#eScroll").addEventListener("input",e=>{$("#scrollSpeed").value=e.target.value;$("#scrollSpeed").dispatchEvent(new Event("input"));});
+    $("#eSpeed").addEventListener("input",e=>{$("#eSpeedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;$("#speed").value=e.target.value;$("#speed").dispatchEvent(new Event("input"));});
+    // the Library sends the next map to preview without reloading the page
+    window.addEventListener("message",e=>{const m=e.data;if(!m||m.kmt!=="preview")return;if(m.file)embedPreview(m.file);else if(m.stop&&st.playing)togglePlay();});
+  }
+  async function embedPreview(file){
+    if(st.playing)togglePlay();
+    await previewFile(file);
+    // start at once, a moment before the first note
+    if(EMBED&&st.map&&!st.playing&&!$("#play").disabled)togglePlay();
+  }
+  {const pv=new URLSearchParams(location.search).get("preview");if(pv)setTimeout(()=>EMBED?embedPreview(pv):previewFile(pv),300);}
 })();
