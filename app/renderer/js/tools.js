@@ -28,6 +28,15 @@
     d.innerHTML = html;
     $("#log").prepend(d);
   }
+  // what happened with osu!'s song list after making maps
+  function refreshNote(r) {
+    if (r === "ok") return " Added to osu!: the song list was refreshed.";
+    if (r === "off") return " Press F5 in osu!'s song select to see them.";
+    if (r === "not-song-select") return " Go to song select and press F5 to see them (osu! wasn't in song select).";
+    if (r === "no-osu") return " osu! isn't running; they'll be there next time it starts.";
+    if (r == null) return "";
+    return " Press F5 in osu!'s song select to see them.";
+  }
   function fileLine(r) {
     const a = `<a data-show="${esc(r.file)}">${esc(fname(r.file))}</a>`;
     return r.skipped ? `${a} <span class="hint">(${esc(r.skipped)})</span>` : a;
@@ -105,8 +114,9 @@
       needMap();
       const rates = rateList();
       if (!rates.length) throw new Error("Enter at least one rate (not 1x).");
-      const res = await desk.toolsRate({ file: map.file, rates, pitch: $("#pitch").checked });
-      log(`Made ${res.filter((r) => !r.skipped).length} rate cop${res.length === 1 ? "y" : "ies"}: ${res.map(fileLine).join(", ")}`, "okline");
+      const { items: res, refreshed } = await desk.toolsRate({ file: map.file, rates, pitch: $("#pitch").checked });
+      const made = res.filter((r) => !r.skipped).length;
+      log(`Made ${made} rate cop${made === 1 ? "y" : "ies"}: ${res.map(fileLine).join(", ")}.${refreshNote(refreshed)}`, "okline");
     })
   );
 
@@ -115,8 +125,8 @@
     job(e.target, async () => {
       needMap();
       const mode = document.querySelector("input[name=splitMode]:checked").value;
-      const res = await desk.toolsSplit({ file: map.file, mode, minGap: (+$("#minGap").value || 4) * 1000 });
-      log(`Split into ${res.length} parts: ${res.map((r) => `${fileLine(r)}${r.notes ? ` (${r.notes} notes)` : ""}`).join(", ")}`, "okline");
+      const { items: res, refreshed } = await desk.toolsSplit({ file: map.file, mode, minGap: (+$("#minGap").value || 4) * 1000 });
+      log(`Split into ${res.length} parts: ${res.map((r) => `${fileLine(r)}${r.notes ? ` (${r.notes} notes)` : ""}`).join(", ")}.${refreshNote(refreshed)}`, "okline");
     })
   );
 
@@ -151,8 +161,8 @@
   $("#doMarathon").addEventListener("click", (e) =>
     job(e.target, async () => {
       if (marathon.length < 2) throw new Error("Add at least two maps.");
-      const res = await desk.toolsMarathon({ files: marathon.map((m) => m.file), gap: (+$("#mGap").value || 0) * 1000, title: $("#mTitle").value.trim(), artist: $("#mArtist").value.trim(), creator: $("#mCreator").value.trim(), version: $("#mVersion").value.trim(), od: $("#mOD").value, hp: $("#mHP").value });
-      log(`Made a ${res[0].minutes}-minute marathon of ${res[0].songs} songs: ${fileLine(res[0])}`, "okline");
+      const { items: res, refreshed } = await desk.toolsMarathon({ files: marathon.map((m) => m.file), gap: (+$("#mGap").value || 0) * 1000, title: $("#mTitle").value.trim(), artist: $("#mArtist").value.trim(), creator: $("#mCreator").value.trim(), version: $("#mVersion").value.trim(), od: $("#mOD").value, hp: $("#mHP").value });
+      log(`Made a ${res[0].minutes}-minute marathon of ${res[0].songs} songs: ${fileLine(res[0])}.${refreshNote(refreshed)}`, "okline");
     })
   );
 
@@ -215,7 +225,7 @@
       if (!Object.keys(changes).length) throw new Error("Fill in at least one field to change.");
       if (!confirm(`Change ${metaSel.size} map${metaSel.size === 1 ? "" : "s"}? They're backed up first, and you can restore them below.`)) return;
       const r = await desk.metaApply({ files: [...metaSel], changes });
-      log(`Changed ${r.changed} map${r.changed === 1 ? "" : "s"} (backup kept).`, "okline");
+      log(`Changed ${r.changed} map${r.changed === 1 ? "" : "s"} (backup kept).${refreshNote(r.refreshed)}`, "okline");
       const folder = ($("#metaFolder").textContent.split(" · ")[0] || "").trim();
       if (folder) (metaRows = await desk.metaScan(folder)), showMeta();
       showBackups();

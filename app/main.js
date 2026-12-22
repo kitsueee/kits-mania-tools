@@ -131,6 +131,7 @@ const DEFAULTS = {
   lnBarBounds: null,
   ffmpegPath: "",
   hubOnStart: true,
+  toolsRefresh: true,
   hubBounds: null,
   ingame: false,
   ingamePlace: null,
@@ -738,7 +739,13 @@ ipcMain.handle("analysisExport", async (e, at, kind) => {
 let currentMap = null; // the selected map in osu!, from tosu: { file, songs, game, player }
 let osuGame = null; // the osu! folder and your name, for scores.db
 ipcMain.on("currentMap", (_e, m) => {
-  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) currentMap = { file: m.file, songs: typeof m.songs === "string" ? m.songs : "", game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "" };
+  // tosu gives the map's path inside the Songs folder ("123 Artist - Title\\map.osu") and the Songs
+  // folder on its own
+  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) {
+    const songs = typeof m.songs === "string" ? m.songs : "";
+    const file = path.isAbsolute(m.file) ? m.file : songs ? path.join(songs, m.file) : m.file;
+    currentMap = { file, songs, game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "" };
+  }
   if (m && m.game) osuGame = { folder: m.game, player: m.player || (osuGame && osuGame.player) || "" };
 });
 const ownFfmpeg = () => path.join(app.getPath("userData"), "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
@@ -791,6 +798,32 @@ const toolsProgress = (e, msg) => {
     else if (!e.sender.isDestroyed()) e.sender.send("toolsProgress", msg);
   } catch {}
 };
+// after making maps: switch to osu! and press F5 in song select, which makes osu!stable read the
+// Songs folder again (new difficulties and new song folders show up). Only in song select, and only
+// when osu!'s window could be brought to the front.
+function refreshOsu() {
+  return new Promise((resolve) => {
+    if (settings.toolsRefresh === false) return resolve("off");
+    if (process.platform !== "win32") return resolve("unsupported");
+    const state = hoverInfo && hoverInfo.state;
+    if (state !== 5 && state !== 4) return resolve("not-song-select");
+    const script = `$ErrorActionPreference='SilentlyContinue'
+$p = Get-Process -Name 'osu!' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $p) { 'no-osu'; exit }
+$ws = New-Object -ComObject WScript.Shell
+if ($ws.AppActivate($p.Id)) { Start-Sleep -Milliseconds 350; $ws.SendKeys('{F5}'); 'ok' } else { 'no-focus' }`;
+    let out = "";
+    try {
+      const ps = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true });
+      ps.stdout.on("data", (d) => (out += d));
+      ps.on("error", () => resolve("failed"));
+      ps.on("close", () => resolve(out.trim() || "failed"));
+      setTimeout(() => resolve("failed"), 8000);
+    } catch {
+      resolve("failed");
+    }
+  });
+}
 const songsDirFor = (file) => (currentMap && currentMap.songs && fs.existsSync(currentMap.songs) ? currentMap.songs : path.dirname(path.dirname(file)));
 async function uniqueDir(base) {
   let dir = base, n = 2;
@@ -852,7 +885,8 @@ ipcMain.handle("toolsRate", async (e, { file, rates, pitch }) => {
     out.push({ rate: r, file: target });
     toolsProgress(e, { phase: "rate", i: i + 1, n: list.length, f: 0 });
   }
-  return out;
+  if (out.some((x) => !x.skipped)) out.refreshed = await refreshOsu();
+  return { items: out, refreshed: out.refreshed || null };
 });
 // split at breaks: one difficulty per part in the same folder, or separate songs with cut audio
 ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
@@ -871,7 +905,7 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
         out.push({ file: target, notes: parts[i].objs.length });
       }
     }
-    return out;
+    return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
   }
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
@@ -895,7 +929,7 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
     await fs.promises.writeFile(target, t);
     out.push({ file: target, notes: p.objs.length });
   }
-  return out;
+  return { items: out, refreshed: await refreshOsu() };
 });
 // a marathon: maps of the same key count one after another, in a new song folder
 ipcMain.handle("toolsMarathon", async (e, { files, gap, title, artist, creator, version, od, hp }) => {
@@ -930,7 +964,7 @@ ipcMain.handle("toolsMarathon", async (e, { files, gap, title, artist, creator, 
   const text = maptools.marathonMap(maps, meta);
   const target = path.join(folder, maptools.osuName(meta));
   await fs.promises.writeFile(target, text);
-  return [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000) }];
+  return { items: [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000) }], refreshed: await refreshOsu() };
 });
 // batch metadata: every .osu in a folder (and its folders, two levels down)
 ipcMain.handle("metaPickFolder", async (e) => {
@@ -981,7 +1015,7 @@ ipcMain.handle("metaApply", async (_e, { files, changes }) => {
     n++;
   }
   await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify({ at: Date.now(), changes, files: manifest }, null, 2));
-  return { changed: n, backup: stamp };
+  return { changed: n, backup: stamp, refreshed: n ? await refreshOsu() : null };
 });
 ipcMain.handle("metaBackups", async () => {
   try {

@@ -118,7 +118,7 @@ Open it from Settings → Progress & tools, the wrench button in the toolbar or 
 - **Marathon:** maps of the same key count one after another, with a gap you choose, in a new song folder "KMT Marathon - title". Each song keeps its own timing and scroll speed.
 - **Metadata:** change title, artist, creator, difficulty name, source, tags, OD or HP on many maps at once, with `{v}` standing for the old value (like `{v} practice`). Every file is backed up first and you can restore any change. This edits the .osu files themselves, so osu! sees them as edited maps.
 
-Originals are never changed except by the metadata editor. Press F5 in osu!'s song select to see new maps. FFmpeg comes with the app for the audio work, nothing to install.
+Originals are never changed except by the metadata editor. New maps go into osu! by themselves: the app switches to osu! and presses F5 in song select to refresh the song list (only in song select; turn it off in Settings → Progress & tools). FFmpeg comes with the app for the audio work, nothing to install.
 
 ### LN release window
 A small window that floats over osu! and shows how you're releasing long notes: **gold** on time, fading to fully **blue** when you release early and fully **red** when late. Pick **Colour** (just the colour) or **Bar** (a UR bar of your recent releases on top of the colour). It's see-through, and clicks pass through it, unless you're playing a map with long notes.
