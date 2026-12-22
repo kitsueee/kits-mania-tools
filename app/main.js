@@ -654,7 +654,13 @@ ipcMain.handle("analysisExport", async (e, at, kind) => {
 let currentMap = null; // the selected map in osu!, from tosu: { file, songs, game, player }
 let osuGame = null; // the osu! folder and your name, for scores.db
 ipcMain.on("currentMap", (_e, m) => {
-  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) currentMap = { file: m.file, songs: typeof m.songs === "string" ? m.songs : "", game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "" };
+  // tosu gives the map's path inside the Songs folder ("123 Artist - Title\\map.osu") and the Songs
+  // folder on its own
+  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) {
+    const songs = typeof m.songs === "string" ? m.songs : "";
+    const file = path.isAbsolute(m.file) ? m.file : songs ? path.join(songs, m.file) : m.file;
+    currentMap = { file, songs, game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "" };
+  }
   if (m && m.game) osuGame = { folder: m.game, player: m.player || (osuGame && osuGame.player) || "" };
 });
 const ownFfmpeg = () => path.join(app.getPath("userData"), "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
