@@ -31,7 +31,7 @@
     c.height = Math.round(h * dpr);
     const g = c.getContext("2d", { willReadFrequently: true });
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.font = "11px Segoe UI, system-ui, sans-serif";
+    g.font = "600 11px Outfit, Segoe UI, sans-serif";
     return { c, g, w, h };
   }
   const noData = (el, t) => (el.innerHTML = `<div class="nodata">${esc(t)}</div>`);
@@ -128,7 +128,7 @@
     legend(el, []);
     if (!rows.length) return noData(el, "Nothing to show");
     const { c, g, w, h } = canvasIn(el);
-    g.font = "12px Segoe UI, system-ui, sans-serif";
+    g.font = "600 12px Outfit, Segoe UI, sans-serif";
     const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = 70;
     const vmin = lo != null ? lo : Math.max(0, Math.floor(Math.min(...rows.map((r) => r.value)) - 1));
     const vmax = hi != null ? hi : Math.max(...rows.map((r) => r.value)) || 1;
@@ -284,7 +284,7 @@
         g.fillRect(k * bwPx + 0.5, h - 12 - bh, Math.max(1, bwPx - 1), bh);
       });
       g.fillStyle = css("--dim");
-      g.font = "10px Segoe UI, system-ui, sans-serif";
+      g.font = "600 10px Outfit, Segoe UI, sans-serif";
       g.textBaseline = "bottom";
       g.textAlign = "left";
       g.fillText("0", 0, h);

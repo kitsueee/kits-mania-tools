@@ -43,8 +43,6 @@ contextBridge.exposeInMainWorld("desk", {
   toolsInfo: () => ipcRenderer.invoke("toolsInfo"),
   toolsPickOsu: (multi) => ipcRenderer.invoke("toolsPickOsu", multi),
   toolsMapInfo: (file) => ipcRenderer.invoke("toolsMapInfo", file),
-  ffmpegChoose: () => ipcRenderer.invoke("ffmpegChoose"),
-  ffmpegDownload: () => ipcRenderer.invoke("ffmpegDownload"),
   toolsRate: (o) => ipcRenderer.invoke("toolsRate", o),
   toolsSplit: (o) => ipcRenderer.invoke("toolsSplit", o),
   toolsMarathon: (o) => ipcRenderer.invoke("toolsMarathon", o),

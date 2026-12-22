@@ -1,3 +1,7 @@
+@font-face { font-family: "Outfit"; font-weight: 500; src: url("../fonts/Outfit-500.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 600; src: url("../fonts/Outfit-600.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 700; src: url("../fonts/Outfit-700.woff2") format("woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 800; src: url("../fonts/Outfit-800.woff2") format("woff2"); }
 /* the progress window: charts of your plays, maps and PBs, dans */
 :root {
   --bg: #121218;
@@ -13,10 +17,11 @@
   --s6: #0aac23;
   --s7: #9887ef;
   --gold: #ffd76a;
+  --accent: #8f93e6;
   --good: #8fe39a;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 500 14px/1.45 "Outfit", "Segoe UI", system-ui, sans-serif; }
 header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px 22px; background: rgba(18, 18, 24, 0.96); border-bottom: 1px solid var(--line); }
 h1 { margin: 0; font-size: 20px; font-weight: 800; }
 nav, .seg { display: flex; gap: 2px; background: #0c0c11; border-radius: 9px; padding: 3px; }
@@ -68,3 +73,19 @@ tr:last-child td { border-bottom: 0; }
 .legend i.dot { width: 8px; height: 8px; border-radius: 50%; opacity: 0.7; }
 button.open { border: 1px solid var(--line); background: #22222d; color: var(--text); font: inherit; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
 button.open:hover { background: #2d2d3b; }
+
+/* shared look for the progress, analysis and tools windows */
+header { padding: 16px 24px; gap: 12px 24px; }
+h1 { font-size: 21px; letter-spacing: -0.01em; }
+nav, .seg { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); }
+nav button, .seg button { font-family: inherit; font-size: 13.5px; }
+nav button.on, .seg button.on { background: rgba(143, 147, 230, 0.2); }
+main { padding: 20px 24px 48px; max-width: 1240px; margin: 0 auto; }
+.tile, .card, table { border: 1px solid rgba(255, 255, 255, 0.06); }
+.card { padding: 14px 16px 10px; }
+figcaption { font-size: 14.5px; margin-bottom: 8px; }
+.tile .v { font-weight: 800; }
+th { font-size: 10.5px; }
+td { font-size: 13.5px; }
+button.open { font-family: inherit; }
+#tip { font-family: inherit; }

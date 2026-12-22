@@ -16,22 +16,21 @@
         <button data-tab="marathon">Marathon</button>
         <button data-tab="meta">Metadata</button>
       </nav>
-      <div class="filters ff"><span id="ffState">FFmpeg: checking…</span><button class="act" id="ffGet" hidden>Download FFmpeg (about 90 MB)</button><button class="act" id="ffPick" hidden>Choose ffmpeg.exe…</button></div>
+      <div class="filters ff"><span id="ffState" hidden></span></div>
     </header>
     <main>
       <div class="card mapcard" id="mapCard">
-        <div class="k">Map</div>
-        <div id="mapName" class="mapname">Select a map in osu! (with tosu running), or choose one.</div>
-        <div class="btns"><button class="act" id="pickMap">Choose a map…</button><button class="act" id="useCurrent">Use the map selected in osu!</button></div>
+        <div class="k">Hovered in osu!</div>
+        <div id="mapName" class="mapname"></div>
       </div>
 
       <section id="rate" class="tab on">
         <div class="card">
           <div class="row"><label>Rates <input id="rates" type="text" value="1.1, 1.2" placeholder="1.1, 1.2, 1.3" /></label><span class="hint">or a range:</span><label>from <input id="rFrom" type="number" step="0.05" min="0.5" max="2" placeholder="1.05" /></label><label>to <input id="rTo" type="number" step="0.05" min="0.5" max="2" placeholder="1.5" /></label><label>step <input id="rStep" type="number" step="0.01" min="0.01" max="0.5" placeholder="0.05" /></label></div>
           <div class="chips" id="rateChips"></div>
-          <label class="check"><input type="checkbox" id="pitch" /> Change the pitch too (nightcore / daycore style). Off keeps the pitch.</label>
+          <label class="check"><input type="checkbox" id="pitch" /> Change the pitch too</label>
           <div class="btns"><button class="go" id="doRate">Make rate copies</button></div>
-          <p class="hint">Each rate becomes a new difficulty in the same song folder, called "[Version] 1.1x", with its own audio file. The original is never changed. Up to 128 rates at once. Storyboards aren't changed with the rate. Press F5 in osu!'s song select to see new maps.</p>
+          <p class="hint">New difficulties "[Version] 1.1x" go in the same song folder. Press F5 in song select to see them.</p>
         </div>
       </section>
 
@@ -43,7 +42,7 @@
           </div>
           <div class="row"><label>Also split at gaps with no notes for at least <input id="minGap" type="number" min="1" max="60" step="0.5" value="4" /> seconds</label></div>
           <div class="btns"><button class="go" id="doSplit">Split the map</button></div>
-          <p class="hint">The map is split at its breaks, and at long gaps with no notes. The original is never changed.</p>
+          <p class="hint">Splits at breaks and long gaps. The original stays as it is.</p>
         </div>
       </section>
 
@@ -51,7 +50,7 @@
         <div class="card">
           <div class="k">Songs, in order</div>
           <ol id="marList" class="marlist"></ol>
-          <div class="btns"><button class="act" id="marAddCur">Add the map selected in osu!</button><button class="act" id="marAdd">Add maps…</button></div>
+          <div class="btns"><button class="act" id="marAddCur">Add the hovered map</button><button class="act" id="marAdd">Add maps…</button></div>
           <div class="row">
             <label>Title <input id="mTitle" type="text" placeholder="Marathon" /></label>
             <label>Artist <input id="mArtist" type="text" placeholder="Various Artists" /></label>
@@ -64,7 +63,7 @@
             <label>HP <input id="mHP" type="number" min="0" max="10" step="0.1" placeholder="first map's" /></label>
           </div>
           <div class="btns"><button class="go" id="doMarathon">Make the marathon</button></div>
-          <p class="hint">All the maps need the same key count. The marathon goes in a new song folder ("KMT Marathon - title") in your Songs folder, with the first map's background. Each song keeps its own timing and scroll speed. Custom hitsound files aren't copied.</p>
+          <p class="hint">Same key count for every map. It goes in a new song folder, "KMT Marathon - title".</p>
         </div>
       </section>
 
@@ -73,7 +72,7 @@
           <div class="btns"><button class="act" id="metaPick">Choose a folder…</button><span id="metaFolder" class="hint"></span></div>
           <div class="bar"><input id="metaQ" type="search" placeholder="Filter by title, artist, creator, difficulty or tags" /><label class="check"><input type="checkbox" id="metaAll" /> Select all shown</label><span id="metaCount" class="hint"></span></div>
           <div class="tablewrap metawrap"><table id="metaTable"><thead><tr><th></th><th>Artist - Title</th><th>Difficulty</th><th>Creator</th><th>Keys</th><th>OD</th><th>HP</th></tr></thead><tbody></tbody></table></div>
-          <div class="k" style="margin-top:12px">Change the chosen maps (empty fields stay as they are; {v} is the old value)</div>
+          <div class="k" style="margin-top:14px">Change <span class="lc">(empty stays the same, {v} is the old value)</span></div>
           <div class="row">
             <label>Title <input data-meta="title" type="text" /></label>
             <label>Artist <input data-meta="artist" type="text" /></label>
@@ -87,7 +86,7 @@
             <label>HP <input data-meta="hp" type="number" min="0" max="10" step="0.1" /></label>
           </div>
           <div class="btns"><button class="go" id="doMeta">Change the chosen maps</button></div>
-          <p class="hint">This changes the .osu files themselves, so osu! sees them as edited maps (they lose their online ranked status and need an F5 in song select). Every file is backed up first, and you can restore a change below.</p>
+          <p class="hint">Edits the .osu files themselves (osu! then sees them as edited maps). Each file is backed up first.</p>
           <div class="k" style="margin-top:12px">Backups</div>
           <div id="backups"></div>
         </div>

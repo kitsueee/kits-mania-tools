@@ -71,6 +71,32 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked
 
+      # FFmpeg for the map tools (rate copies, split, marathon): BtbN's LGPL build if it can encode
+      # mp3 (libmp3lame), otherwise their GPL build
+      - name: Get FFmpeg
+        if: steps.ver.outputs.skip != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force ffmpeg | Out-Null
+          foreach ($v in @("lgpl", "gpl")) {
+            Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-$v.zip" -OutFile ffmpeg.zip
+            Expand-Archive ffmpeg.zip -DestinationPath ffx -Force
+            $exe = Get-ChildItem ffx -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+            $enc = (& $exe.FullName -hide_banner -encoders 2>&1 | Out-String)
+            if ($enc -match "libmp3lame") {
+              Copy-Item $exe.FullName ffmpeg/ffmpeg.exe
+              $lic = Get-ChildItem ffx -Recurse -Filter LICENSE.txt | Select-Object -First 1
+              if ($lic) { Copy-Item $lic.FullName ffmpeg/FFMPEG-LICENSE.txt }
+              "FFmpeg: BtbN $v build"
+              break
+            }
+            Remove-Item ffx -Recurse -Force
+            Remove-Item ffmpeg.zip -Force
+          }
+          if (!(Test-Path ffmpeg/ffmpeg.exe)) { throw "No FFmpeg build with libmp3lame found" }
+          $global:LASTEXITCODE = 0
+
       - uses: actions/setup-node@v4
         if: steps.ver.outputs.skip != 'true'
         with:
@@ -89,9 +115,10 @@ jobs:
           npx @electron/packager . "Kits Mania Tools" --platform=win32 --arch=x64 --out=../out --overwrite `
             --icon=assets/icon.ico --app-version=$env:VERSION --build-version=$($env:VERSION -replace '-.*$', '') --asar `
             --win32metadata.CompanyName=kitsueee --win32metadata.ProductName="Kits Mania Tools" --win32metadata.FileDescription="Kits Mania Tools" `
-            --ignore="^/bin" --ignore="^/node_modules" --extra-resource=bin/dancalc.exe
+            --ignore="^/bin" --ignore="^/node_modules" --extra-resource=bin/dancalc.exe --extra-resource=../ffmpeg/ffmpeg.exe
           if ($LASTEXITCODE -ne 0) { throw "packager failed" }
           Copy-Item THIRD_PARTY_NOTICES.txt "../out/Kits Mania Tools-win32-x64/"
+          if (Test-Path ../ffmpeg/FFMPEG-LICENSE.txt) { Copy-Item ../ffmpeg/FFMPEG-LICENSE.txt "../out/Kits Mania Tools-win32-x64/" }
 
       - name: Zip
         if: steps.ver.outputs.skip != 'true'
@@ -101,6 +128,7 @@ jobs:
           if (!(Test-Path "$dir/Kits Mania Tools.exe")) { throw "app exe missing" }
           if (!(Test-Path "$dir/resources/dancalc.exe")) { throw "dancalc.exe missing" }
           if (!(Test-Path "$dir/resources/app.asar")) { throw "app.asar missing" }
+          if (!(Test-Path "$dir/resources/ffmpeg.exe")) { throw "ffmpeg.exe missing" }
           # files at the top of the zip, no folder around them (the in-app updater expects either)
           Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Mania-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
           git archive --format=zip --prefix="kits-mania-tools-$env:VERSION/" -o "Kits-Mania-Tools-source-$env:VERSION.zip" HEAD

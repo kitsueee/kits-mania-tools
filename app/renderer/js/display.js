@@ -584,7 +584,8 @@
       if (r.isNew) return `<div class="pbline new">NEW PB <span class="v">+${r.delta.toFixed(2)}%</span> <span class="was">was ${fmtPct(r.prev)}</span></div>`;
       return `<div class="pbline">PB ${fmtPct(r.prev)} <span class="was">${r.delta != null ? (r.delta >= 0 ? "+" : "") + r.delta.toFixed(2) + "%" : ""}</span></div>`;
     }
-    return `<div class="pbline">PB ${fmtPct(p.best.acc)} <span class="was">${p.best.plays} play${p.best.plays === 1 ? "" : "s"}</span></div>`;
+    const note = p.best.plays ? `${p.best.plays} play${p.best.plays === 1 ? "" : "s"}${p.best.local ? " · local score" : ""}` : "local score";
+    return `<div class="pbline">PB ${fmtPct(p.best.acc)} <span class="was">${note}</span></div>`;
   }
   function fmtDur(ms) {
     const m = Math.round(ms / 60000);
@@ -835,7 +836,7 @@
       st.map = E.parseOsu(text);
       st.mapText = text;
       const v2 = st.v2 || {};
-      if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "" });
+      if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "", game: (v2.folders && v2.folders.game) || "", player: (v2.profile && v2.profile.name) || "" });
       st.pp = null;
       st.ppSig = null;
       st.density = density(st.map.notes);

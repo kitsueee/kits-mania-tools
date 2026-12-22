@@ -167,6 +167,20 @@
     })
   );
 
+  // settings sections
+  function showPane(k) {
+    $$("#settings .s-nav button").forEach((b) => b.classList.toggle("on", b.dataset.pane === k));
+    $$("#settings .pane").forEach((p) => p.classList.toggle("on", p.dataset.pane === k));
+    try {
+      localStorage.setItem("kmtPane", k);
+    } catch {}
+  }
+  $$("#settings .s-nav button").forEach((b) => b.addEventListener("click", () => showPane(b.dataset.pane)));
+  try {
+    const k = localStorage.getItem("kmtPane");
+    if (k && document.querySelector(`#settings .pane[data-pane="${k}"]`)) showPane(k);
+  } catch {}
+
   function openSettings() {
     fillForm();
     $("#settings").hidden = false;

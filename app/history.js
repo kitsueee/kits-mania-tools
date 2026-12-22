@@ -41,12 +41,14 @@ function bestBefore(rec) {
 }
 
 // add a play; tells you whether it's a personal best and how the session stands
-function add(rec) {
+// localPrev: your best from osu!'s own local scores before this play (or null)
+function add(rec, localPrev) {
   load();
   // the same play from a second window, or sent twice
   if (plays.some((p) => sameChart(p, rec) && Math.abs(p.at - rec.at) < 20000 && p.stableAcc === rec.stableAcc)) return { dup: true, pb: pbInfo(rec), session: session() };
   const lazer = rec.lazerAcc != null;
-  const prev = bestBefore(rec);
+  let prev = bestBefore(rec);
+  if (localPrev != null && rec.lazerAcc == null && (prev == null || localPrev > prev)) prev = localPrev;
   const now = pbAcc(rec, lazer);
   rec.pb = now != null && (prev == null || now > prev + 1e-9);
   rec.prevBest = prev;
@@ -65,14 +67,14 @@ function pbInfo(rec) {
   return { isNew: !!rec.pb, first: prev == null, acc: now, prev, delta: prev != null && now != null ? now - prev : null, plays: load().filter((p) => sameChart(p, rec)).length };
 }
 
-// the best so far on a chart (for showing before/while you play it)
-function best(checksum, rate, lazer) {
-  let b = null, n = 0;
+// the best so far on a chart (for showing before/while you play it); local: osu!'s best local score
+function best(checksum, rate, lazer, local) {
+  let b = local && !lazer ? { acc: local.acc, at: local.at, local: true } : null, n = 0;
   for (const p of load()) {
     if (!sameChart(p, { checksum, rate })) continue;
     n++;
     const a = pbAcc(p, lazer);
-    if (a != null && (b == null || a > b.acc)) b = { acc: a, at: p.at };
+    if (a != null && (b == null || a > b.acc)) b = { acc: a, at: p.at, local: false };
   }
   return b ? { ...b, plays: n } : null;
 }

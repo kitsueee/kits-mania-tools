@@ -225,11 +225,11 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
 --------------------------------------------------------------------------------
-FFmpeg (not included)
+FFmpeg
 --------------------------------------------------------------------------------
-The map tools run FFmpeg (https://ffmpeg.org) for audio. It is not part of Kits Mania Tools: you
-choose an ffmpeg.exe you have, or the app downloads a build from
-https://github.com/BtbN/FFmpeg-Builds when you ask it to. FFmpeg is licensed under the LGPL/GPL;
-see that project for its licence and source code.
+resources\ffmpeg.exe is FFmpeg (https://ffmpeg.org), an unmodified Windows build from
+https://github.com/BtbN/FFmpeg-Builds (its LGPL build when that can encode mp3, otherwise its GPL
+build), used by the map tools for audio. FFmpeg is licensed under the GNU LGPL 2.1 or later (the
+GPL build under the GNU GPL 3). FFMPEG-LICENSE.txt next to the app has its licence. FFmpeg's source
+code is at https://ffmpeg.org/download.html and BtbN's build scripts at the address above.

@@ -120,7 +120,7 @@
     y0 -= pad;
     y1 += pad;
     const ticks = niceTicks(y0, y1, 4);
-    g.font = "11px Segoe UI, system-ui, sans-serif";
+    g.font = "600 11px Outfit, Segoe UI, sans-serif";
     const L = Math.max(...ticks.map((t) => g.measureText(fmt(t)).width)) + 12, R = 12, T = 8, B = 22;
     const X = (x) => L + ((x - x0) / (x1 - x0)) * (w - L - R);
     const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (h - T - B);
@@ -214,7 +214,7 @@
     legend(el, []);
     if (!rows.length) return noData(el);
     const { c, g, w, h } = canvasIn(el);
-    g.font = "12px Segoe UI, system-ui, sans-serif";
+    g.font = "600 12px Outfit, Segoe UI, sans-serif";
     const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = 64;
     const lo = Math.max(0, Math.floor(Math.min(...rows.map((r) => r.value)) - 1)), hi = 100;
     const band = Math.min(30, (h - 6) / rows.length), bh = Math.max(8, band - 8);

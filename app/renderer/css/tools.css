@@ -1,10 +1,10 @@
 /* the map tools window (on top of progress.css) */
 .ff { align-items: center; color: var(--dim); font-weight: 600; font-size: 13px; }
 .ff .ok { color: var(--good); }
-button.act, button.go { border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 9px; cursor: pointer; }
+button.act, button.go { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 9px; cursor: pointer; }
 button.act:hover { background: #262632; }
-button.go { background: #3b3fb0; border-color: #4b50d0; }
-button.go:hover { background: #474cc8; }
+button.go { background: var(--accent); border-color: var(--accent); color: #14141c; }
+button.go:hover { filter: brightness(1.08); }
 button:disabled { opacity: 0.5; cursor: default; }
 .card { background: var(--card); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
 .card .k { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: var(--dim); text-transform: uppercase; margin-bottom: 6px; }
@@ -37,3 +37,11 @@ input[type="text"] { width: 170px; }
 #progFill { height: 100%; width: 0; background: #6b70ff; transition: width 0.2s; }
 #backups div { font-size: 13px; padding: 4px 0; display: flex; gap: 10px; align-items: center; color: var(--dim); }
 #backups button { border: 1px solid var(--line); background: #22222d; color: var(--text); border-radius: 6px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 12px; }
+.mapcard { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.mapcard .k { margin: 0; }
+.mapcard .mapname { margin: 0; }
+.mapname .v { color: var(--text); font-weight: 600; }
+.lc { text-transform: none; letter-spacing: 0; font-weight: 600; }
+#ffState { color: #ff8a8a; font-weight: 700; }
+.hint { margin: 10px 0 2px; }
+input[type="text"], input[type="number"] { font-family: inherit; }

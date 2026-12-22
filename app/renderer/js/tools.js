@@ -40,9 +40,7 @@
     $("#progFill").style.width = `${Math.round((p || 0) * 100)}%`;
   }
   desk.on("toolsProgress", (m) => {
-    if (m.phase === "ffmpeg") progress(m.total ? m.done / m.total : 0);
-    else if (m.phase === "ffmpeg-unpack") progress(1);
-    else if (m.phase === "rate") progress((m.i + (m.f || 0)) / m.n);
+    if (m.phase === "rate") progress((m.i + (m.f || 0)) / m.n);
     else if (m.phase === "split") progress(m.i / m.n);
     else if (m.phase === "marathon") progress(m.f || 0);
   });
@@ -66,49 +64,25 @@
   }
 
   // ---------- the map and FFmpeg ----------
+  // the map hovered in osu!'s song select (from tosu), followed live
   function showMap() {
     $("#mapName").innerHTML = map
-      ? `${esc(map.artist)} - ${esc(map.title)} [${esc(map.version)}] <span class="a">· ${map.keys}K${map.mode !== 3 ? " · not an osu!mania map" : ""}${map.audioExists ? "" : " · audio missing"}</span>`
-      : "Select a map in osu! (with tosu running), or choose one.";
-    $("#useCurrent").hidden = !current || (map && current.file === map.file);
+      ? `${esc(map.artist)} - ${esc(map.title)} <span class="v">[${esc(map.version)}]</span> <span class="a">${map.keys}K${map.mode !== 3 ? " · not osu!mania" : ""}${map.audioExists ? "" : " · audio missing"}</span>`
+      : `<span class="a">Hover a map in osu!'s song select (tosu needs to be running).</span>`;
   }
   function showFfmpeg() {
-    $("#ffState").innerHTML = ffmpeg ? `FFmpeg: <span class="ok">ready</span>` : "FFmpeg: not found (needed for audio)";
-    $("#ffGet").hidden = !!ffmpeg;
-    $("#ffPick").hidden = !!ffmpeg;
+    $("#ffState").hidden = !!ffmpeg;
+    $("#ffState").textContent = ffmpeg ? "" : "FFmpeg is missing from this install";
   }
   async function refresh() {
     const i = await desk.toolsInfo();
-    current = i.map;
+    current = map = i.map;
     ffmpeg = i.ffmpeg;
-    if (!map && current) map = current;
     showMap();
     showFfmpeg();
   }
-  $("#pickMap").addEventListener("click", async () => {
-    const r = await desk.toolsPickOsu(false);
-    if (r && r[0]) (map = r[0]), showMap();
-  });
-  $("#useCurrent").addEventListener("click", async () => {
-    await refresh();
-    if (current) (map = current), showMap();
-  });
-  $("#ffGet").addEventListener("click", (e) =>
-    job(e.target, async () => {
-      log("Downloading FFmpeg from github.com/BtbN/FFmpeg-Builds…");
-      ffmpeg = await desk.ffmpegDownload();
-      log("FFmpeg is ready.", "okline");
-      showFfmpeg();
-    })
-  );
-  $("#ffPick").addEventListener("click", (e) =>
-    job(e.target, async () => {
-      const f = await desk.ffmpegChoose();
-      if (f) (ffmpeg = f), showFfmpeg(), log(`Using ${esc(f)}`, "okline");
-    })
-  );
   const needMap = () => {
-    if (!map) throw new Error("Choose a map first.");
+    if (!map) throw new Error("Hover a map in osu!'s song select first.");
     if (map.mode !== 3) throw new Error("That isn't an osu!mania map.");
   };
 
@@ -250,5 +224,5 @@
   showRates();
   showMarathon();
   refresh();
-  setInterval(() => !busy && desk.toolsInfo().then((i) => ((current = i.map), (ffmpeg = i.ffmpeg), showMap(), showFfmpeg())), 4000);
+  setInterval(() => !busy && refresh(), 1000);
 })();

@@ -16,7 +16,7 @@ const { pipeline } = require("stream/promises");
 const { Readable, Transform } = require("stream");
 
 // ---------- download ----------
-async function download(netFetch, url, dest, onProgress) {
+async function download(netFetch, url, dest, onProgress = () => {}) {
   const res = await netFetch(url, { headers: { "User-Agent": "Kits-Mania-Tools-Updater" } });
   if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status})`);
   const total = Number(res.headers.get("content-length")) || 0;
@@ -42,7 +42,7 @@ async function download(netFetch, url, dest, onProgress) {
 // ---------- unzip ----------
 // A small reader for ordinary zip files (what Compress-Archive, 7-Zip and Explorer make).
 // Accepts both / and \ in names, refuses anything that would land outside the folder.
-async function extractZip(zipPath, destDir, onProgress) {
+async function extractZip(zipPath, destDir, onProgress = () => {}) {
   const fh = await fs.promises.open(zipPath, "r");
   try {
     const { size } = await fh.stat();

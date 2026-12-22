@@ -382,3 +382,72 @@ body.settings-only #settings { background: #121218; backdrop-filter: none; }
 .field.col input[type="text"] { max-width: none; width: 100%; }
 #verLatest.ver-new { margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(240, 185, 74, 0.3); color: #ffe7b0; font-weight: 800; }
 #verLatest.ver-ok { margin-left: 6px; color: var(--dim); font-weight: 600; }
+
+/* ---------- settings: sections in a sidebar, one card of rows per group ---------- */
+.s-wrap { display: flex; flex: 1 1 auto; min-height: 0; }
+.s-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; width: 170px; flex: none; border-right: 1px solid rgba(255, 255, 255, 0.07); overflow-y: auto; }
+.s-nav button { text-align: left; border: 0; background: none; color: var(--dim); font: 700 14px "Outfit", "Segoe UI", sans-serif; padding: 9px 12px; border-radius: 9px; cursor: pointer; }
+.s-nav button:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.s-nav button.on { color: var(--text); background: rgba(143, 147, 230, 0.18); }
+#settings .s-body { display: block; padding: 6px 24px 32px; flex: 1 1 auto; }
+#settings .pane { display: none; max-width: 760px; }
+#settings .pane.on { display: block; }
+#settings .pane > h3 { margin: 14px 0 4px; font-size: 22px; font-weight: 800; letter-spacing: 0; text-transform: none; color: var(--text); }
+.sgroup { margin-top: 18px; }
+.sgroup h4 { margin: 0 0 8px 2px; font-size: 11.5px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.sgroup .gnote { margin: -4px 0 8px 2px; font-size: 12.5px; color: var(--dim); }
+.gcard { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 12px; overflow: hidden; }
+.srow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 14px; min-height: 26px; border-top: 1px solid rgba(255, 255, 255, 0.05); font-size: 14px; }
+.gcard > .srow:first-child { border-top: 0; }
+label.srow { cursor: pointer; }
+label.srow:hover { background: rgba(255, 255, 255, 0.025); }
+.srow .st { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.srow .st b { font-weight: 700; color: var(--text); }
+.srow .st small { font-size: 12px; font-weight: 500; color: var(--dim); line-height: 1.35; }
+.srow .sc { display: flex; align-items: center; gap: 8px; flex: none; max-width: 60%; }
+.srow.stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.srow.stack .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+/* switches */
+.sw { position: relative; flex: none; width: 38px; height: 22px; }
+.sw input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.sw i { position: absolute; inset: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.16); transition: background 0.15s; pointer-events: none; }
+.sw i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+.sw input:checked + i { background: var(--accent); }
+.sw input:checked + i::after { transform: translateX(16px); }
+.sw input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* controls */
+#settings select, #settings input[type="text"], #settings input[type="password"], #settings input.num {
+  background: rgba(255, 255, 255, 0.07); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 7px 10px; font: 600 13px "Outfit", "Segoe UI", sans-serif; min-width: 0;
+}
+#settings select option { background: #1b1b24; }
+#settings .srow.stack input[type="text"], #settings .srow.stack input[type="password"] { width: 100%; box-sizing: border-box; }
+#settings .srow.stack input[type="password"] { font-family: Consolas, ui-monospace, monospace; }
+#settings input.num { width: 70px; }
+#settings .unit { color: var(--dim); font-size: 13px; }
+#settings .range { display: flex; align-items: center; gap: 10px; }
+#settings .range input { width: 180px; accent-color: var(--accent); }
+#settings .range output { width: 44px; text-align: right; color: var(--dim); font-size: 13px; }
+#settings .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(0, 0, 0, 0.3); }
+#settings .seg button { border: 0; background: none; color: var(--dim); font: 700 13px "Outfit", "Segoe UI", sans-serif; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+#settings .seg button.on { background: rgba(255, 255, 255, 0.14); color: var(--text); }
+#settings .sc > button, #settings .btns button { border: 0; border-radius: 8px; padding: 7px 14px; font: 700 13px "Outfit", "Segoe UI", sans-serif; color: var(--text); background: rgba(255, 255, 255, 0.1); cursor: pointer; }
+#settings .sc > button:hover, #settings .btns button:hover { background: rgba(255, 255, 255, 0.16); filter: none; }
+#settings .sc > button + button { background: rgba(255, 255, 255, 0.1); }
+#settings .path { font: 500 12.5px Consolas, ui-monospace, monospace; background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 7px 10px; word-break: break-all; }
+#settings .tosu-status { gap: 8px; font-weight: 600; }
+.chipset { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { cursor: pointer; }
+.chip input { display: none; }
+.chip span { display: inline-block; padding: 5px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.14); color: var(--dim); font-size: 13px; font-weight: 700; }
+.chip input:checked + span { background: rgba(143, 147, 230, 0.22); border-color: rgba(143, 147, 230, 0.6); color: var(--text); }
+#settings .pv { font-size: 12px; color: var(--dim); font-weight: 700; }
+#settings #verSettings { font-weight: 800; }
+/* narrow windows: the sections become a row of tabs */
+@media (max-width: 640px) {
+  .s-wrap { flex-direction: column; }
+  .s-nav { flex-direction: row; width: auto; border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.07); overflow-x: auto; padding: 6px 10px; }
+  .s-nav button { white-space: nowrap; padding: 7px 10px; }
+  #settings .s-body { padding: 4px 14px 24px; }
+  .srow .sc { max-width: 70%; }
+  #settings .range input { width: 120px; }
+}

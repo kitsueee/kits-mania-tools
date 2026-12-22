@@ -11,6 +11,7 @@ const updater = require("./updater");
 const history = require("./history");
 const fgwatch = require("./fgwatch");
 const maptools = require("./maptools");
+const localscores = require("./localscores");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
 const selfInstall = updater.selfInstallArgs(process.argv);
@@ -549,12 +550,23 @@ function openProgressWindow() {
   progressWin.on("closed", () => (progressWin = null));
 }
 
+// your best in osu!'s local scores on a map (whatever the song select leaderboard shows)
+function localBest(checksum, rate, before) {
+  if (!osuGame || !osuGame.folder) return null;
+  try {
+    return localscores.bestLocal(osuGame.folder, checksum, rate, osuGame.player, before);
+  } catch {
+    return null;
+  }
+}
 ipcMain.handle("historyAdd", (_e, rec) => {
-  const r = history.add(rec);
+  // osu! has usually written this play to scores.db already: only scores from before it count
+  const lb = rec && rec.checksum ? localBest(rec.checksum, rec.rate || 1, (rec.at || Date.now()) - 60000) : null;
+  const r = history.add(rec, lb ? lb.acc : null);
   if (!r.dup && progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
   return r;
 });
-ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer));
+ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer, lazer ? null : localBest(checksum, rate)));
 ipcMain.handle("historySession", () => history.session());
 ipcMain.handle("historyAll", () => history.all());
 
@@ -637,11 +649,12 @@ ipcMain.handle("analysisExport", async (e, at, kind) => {
 });
 
 // ---------- map tools (rate copies, split, marathon, metadata) ----------
-let currentMap = null; // the selected map in osu!, from tosu: { file, songs }
+let currentMap = null; // the selected map in osu!, from tosu: { file, songs, game, player }
+let osuGame = null; // the osu! folder and your name, for scores.db
 ipcMain.on("currentMap", (_e, m) => {
-  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) currentMap = { file: m.file, songs: typeof m.songs === "string" ? m.songs : "" };
+  if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) currentMap = { file: m.file, songs: typeof m.songs === "string" ? m.songs : "", game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "" };
+  if (m && m.game) osuGame = { folder: m.game, player: m.player || (osuGame && osuGame.player) || "" };
 });
-const FFMPEG_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip";
 const ownFfmpeg = () => path.join(app.getPath("userData"), "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
 function ffmpegWorks(bin) {
   return new Promise((resolve) => {
@@ -654,8 +667,10 @@ function ffmpegWorks(bin) {
     }
   });
 }
+// FFmpeg comes with the app (resources\ffmpeg.exe); a copy on PATH is used when running from source
+const bundledFfmpeg = () => (app.isPackaged ? path.join(process.resourcesPath, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg") : null);
 async function findFfmpeg() {
-  for (const bin of [settings.ffmpegPath, ownFfmpeg(), "ffmpeg"].filter(Boolean)) {
+  for (const bin of [bundledFfmpeg(), settings.ffmpegPath, ownFfmpeg(), "ffmpeg"].filter(Boolean)) {
     if (bin !== "ffmpeg" && !fs.existsSync(bin)) continue;
     if (await ffmpegWorks(bin)) return bin;
   }
@@ -722,45 +737,10 @@ ipcMain.handle("toolsPickOsu", async (e, multi) => {
   return out;
 });
 ipcMain.handle("toolsMapInfo", async (_e, file) => mapSummary(file, await readOsu(file)));
-ipcMain.handle("ffmpegChoose", async (e) => {
-  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose ffmpeg.exe", properties: ["openFile"], filters: process.platform === "win32" ? [{ name: "ffmpeg.exe", extensions: ["exe"] }] : [] });
-  if (r.canceled || !r.filePaths[0]) return null;
-  if (!(await ffmpegWorks(r.filePaths[0]))) throw new Error("That file isn't a working FFmpeg.");
-  settings.ffmpegPath = r.filePaths[0];
-  saveSettings();
-  return r.filePaths[0];
-});
-// FFmpeg from BtbN's builds on GitHub (only ffmpeg.exe is kept, in the app's data folder)
-ipcMain.handle("ffmpegDownload", async (e) => {
-  if (process.platform !== "win32") throw new Error("Install FFmpeg with your package manager.");
-  const work = path.join(app.getPath("temp"), "kits-mania-ffmpeg");
-  await updater.fs.promises.rm(work, { recursive: true, force: true }).catch(() => {});
-  await updater.fs.promises.mkdir(work, { recursive: true });
-  const zip = path.join(work, "ffmpeg.zip");
-  await updater.download(net.fetch, FFMPEG_URL, zip, (got, total) => toolsProgress(e, { phase: "ffmpeg", done: got, total }));
-  toolsProgress(e, { phase: "ffmpeg-unpack" });
-  await updater.extractZip(zip, path.join(work, "x"));
-  const find = (dir) => {
-    for (const n of fs.readdirSync(dir)) {
-      const f = path.join(dir, n);
-      if (fs.statSync(f).isDirectory()) {
-        const x = find(f);
-        if (x) return x;
-      } else if (n.toLowerCase() === "ffmpeg.exe") return f;
-    }
-    return null;
-  };
-  const exe = find(path.join(work, "x"));
-  if (!exe) throw new Error("The download didn't contain ffmpeg.exe.");
-  await fs.promises.mkdir(path.dirname(ownFfmpeg()), { recursive: true });
-  await fs.promises.copyFile(exe, ownFfmpeg());
-  await updater.fs.promises.rm(work, { recursive: true, force: true }).catch(() => {});
-  return ownFfmpeg();
-});
 // rate-changed copies next to the original: new .osu files and their audio
 ipcMain.handle("toolsRate", async (e, { file, rates, pitch }) => {
   const ff = await findFfmpeg();
-  if (!ff) throw new Error("FFmpeg is needed for the audio. Download it in the tools window first.");
+  if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
   const text = await readOsu(file);
   const dir = path.dirname(file), src = maptools.info(maptools.parseOsuFile(text));
   const audioSrc = path.join(dir, src.audio);
@@ -804,7 +784,7 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
     return out;
   }
   const ff = await findFfmpeg();
-  if (!ff) throw new Error("FFmpeg is needed to cut the audio. Download it in the tools window first.");
+  if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
   const dir = path.dirname(file), audioSrc = path.join(dir, src.audio);
   if (!fs.existsSync(audioSrc)) throw new Error(`The map's audio (${src.audio}) isn't in its folder.`);
   const bgLine = (maptools.parseOsuFile(text).sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
@@ -831,7 +811,7 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
 ipcMain.handle("toolsMarathon", async (e, { files, gap, title, artist, creator, version, od, hp }) => {
   if (!files || files.length < 2) throw new Error("Choose at least two maps.");
   const ff = await findFfmpeg();
-  if (!ff) throw new Error("FFmpeg is needed to join the audio. Download it in the tools window first.");
+  if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
   const maps = [];
   for (const f of files) {
     const text = await readOsu(f);

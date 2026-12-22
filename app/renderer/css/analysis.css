@@ -4,7 +4,7 @@
 .meta { color: var(--dim); font-size: 13px; font-weight: 600; }
 .meta b { color: var(--text); }
 .meta .pbv { margin-left: 6px; }
-button.act { border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 9px; cursor: pointer; }
+button.act { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: inherit; font-weight: 700; padding: 7px 14px; border-radius: 9px; cursor: pointer; }
 button.act:hover { background: #262632; }
 .chart.short { height: 170px; }
 .holds { display: grid; gap: 6px 14px; height: 100%; }
