@@ -218,3 +218,8 @@ Each version's changes are on the [Releases page](https://github.com/kitsueee/ki
 ## Credits
 
 Dan ratings use the dan calculator from [mania-hub](https://github.com/aleju03/mania-hub) (MIT), pp uses [rosu-pp](https://github.com/MaxOhn/rosu-pp), and live data comes from [tosu](https://github.com/tosuapp/tosu). The map tools use [FFmpeg](https://ffmpeg.org) (a build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds), included with the app). See `app/THIRD_PARTY_NOTICES.txt`.
+
+
+## Donate
+Consider buying me a coffee
+https://ko-fi.com/kitsue
