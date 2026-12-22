@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld("desk", {
   historySession: () => ipcRenderer.invoke("historySession"),
   historyAll: () => ipcRenderer.invoke("historyAll"),
   historyGet: (at) => ipcRenderer.invoke("historyGet", at),
+  openInOsu: (m) => ipcRenderer.invoke("openInOsu", m),
   playSave: (at, data) => ipcRenderer.invoke("playSave", at, data),
   playLoad: (at) => ipcRenderer.invoke("playLoad", at),
   playsWithAnalysis: () => ipcRenderer.invoke("playsWithAnalysis"),

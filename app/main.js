@@ -858,16 +858,21 @@ const toolsProgress = (e, msg) => {
 // Songs folder again (new difficulties and new song folders show up). Only in song select, and only
 // when osu!'s window could be brought to the front.
 function refreshOsu() {
+  if (settings.toolsRefresh === false) return Promise.resolve("off");
+  return osuKeys("{F5}");
+}
+// switches to osu! and presses keys there (SendKeys syntax), in song select only
+function osuKeys(keys) {
   return new Promise((resolve) => {
-    if (settings.toolsRefresh === false) return resolve("off");
     if (process.platform !== "win32") return resolve("unsupported");
     const state = hoverInfo && hoverInfo.state;
     if (state !== 5 && state !== 4) return resolve("not-song-select");
+    const lit = String(keys).replace(/'/g, "''");
     const script = `$ErrorActionPreference='SilentlyContinue'
 $p = Get-Process -Name 'osu!' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { 'no-osu'; exit }
 $ws = New-Object -ComObject WScript.Shell
-if ($ws.AppActivate($p.Id)) { Start-Sleep -Milliseconds 350; $ws.SendKeys('{F5}'); 'ok' } else { 'no-focus' }`;
+if ($ws.AppActivate($p.Id)) { Start-Sleep -Milliseconds 350; $ws.SendKeys('${lit}'); 'ok' } else { 'no-focus' }`;
     let out = "";
     try {
       const ps = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true });
@@ -883,6 +888,20 @@ if ($ws.AppActivate($p.Id)) { Start-Sleep -Milliseconds 350; $ws.SendKeys('{F5}'
     }
   });
 }
+// shows a map in osu!'s song select: clears the search there and types the map's title and
+// difficulty, which selects it
+ipcMain.handle("openInOsu", async (_e, m) => {
+  const words = `${(m && m.title) || ""} ${(m && m.version) || ""}`
+    .replace(/[=<>!]/g, " ") // osu!'s search filters (ar=9, stars>5)
+    .replace(/[^\x20-\x7e]/g, " ") // typed keys: plain characters only
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 80);
+  if (!words) return "no-name";
+  const typed = words.replace(/[+^%~(){}\[\]]/g, (c) => `{${c}}`);
+  return osuKeys(`{BACKSPACE 100}${typed}`);
+});
 const songsDirFor = (file) => (currentMap && currentMap.songs && fs.existsSync(currentMap.songs) ? currentMap.songs : path.dirname(path.dirname(file)));
 async function uniqueDir(base) {
   let dir = base, n = 2;

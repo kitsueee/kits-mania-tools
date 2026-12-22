@@ -47,3 +47,8 @@ button.act:hover, .row button:hover, .plan button:hover { background: rgba(255, 
 .pv-head button { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: 700 13px "Outfit", "Segoe UI", sans-serif; padding: 7px 12px; border-radius: 8px; cursor: pointer; }
 .pv-head button:hover { background: rgba(255, 255, 255, 0.12); }
 .pv-head button.pv-x { background: var(--accent); border-color: var(--accent); color: #14141c; }
+
+#maps td.map { cursor: pointer; }
+#maps td.map:hover { color: var(--accent); }
+#maps td.stars small { margin-left: 2px; color: var(--dim); font-size: 11px; }
+#plan [data-plan] { cursor: pointer; }

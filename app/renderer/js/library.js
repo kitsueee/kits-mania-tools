@@ -48,10 +48,11 @@
     buildKeys();
     render();
   });
-  ["#q", "#msdMin", "#msdMax", "#focus", "#lenMin", "#lenMax", "#played", "#hideRates", "#sort"].forEach((id) => $(id).addEventListener("input", render));
+  ["#q", "#msdMin", "#msdMax", "#starMin", "#starMax", "#focus", "#lenMin", "#lenMax", "#played", "#hideRates", "#sort"].forEach((id) => $(id).addEventListener("input", render));
   function filtered() {
     const q = $("#q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const lo = parseFloat($("#msdMin").value), hi = parseFloat($("#msdMax").value);
+    const slo = parseFloat($("#starMin").value), shi = parseFloat($("#starMax").value);
     const lmin = parseFloat($("#lenMin").value) * 60000, lmax = parseFloat($("#lenMax").value) * 60000;
     const focus = $("#focus").value, played = $("#played").value, hide = $("#hideRates").checked;
     return maps.filter((m) => {
@@ -59,6 +60,8 @@
       if (hide && m.rate) return false;
       if (isFinite(lo) && !(m.msd >= lo)) return false;
       if (isFinite(hi) && !(m.msd <= hi)) return false;
+      if (isFinite(slo) && !(m.stars >= slo)) return false;
+      if (isFinite(shi) && !(m.stars <= shi)) return false;
       if (isFinite(lmin) && m.length < lmin) return false;
       if (isFinite(lmax) && m.length > lmax) return false;
       if (focus && share(m, focus) < 0.35) return false;
@@ -79,8 +82,8 @@
       // highest first; maps without skill ratings (not 4K) at the end
       rows.sort((a, b) => ((b.skills && b.skills[skill]) ?? -1) - ((a.skills && a.skills[skill]) ?? -1));
     } else {
-    const key = { msd: (m) => m.msd ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => (m._pred = predicted(m)) ?? -1, added: (m) => m.added || 0 }[sort];
-    rows.sort((a, b) => (sort === "title" ? (key(a) < key(b) ? -1 : 1) : key(b) - key(a)) * (sort === "msd" ? -1 : 1));
+    const key = { msd: (m) => m.msd ?? -1, stars: (m) => m.stars ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => (m._pred = predicted(m)) ?? -1, added: (m) => m.added || 0 }[sort];
+    rows.sort((a, b) => (sort === "title" ? (key(a) < key(b) ? -1 : 1) : key(b) - key(a)) * (sort === "msd" || sort === "stars" ? -1 : 1));
     }
     $("#count").textContent = `${rows.length} of ${maps.length} maps${rows.length > 400 ? " (first 400 shown)" : ""}`;
     $("#maps tbody").innerHTML =
@@ -93,9 +96,9 @@
           // under the MSD: the skill being sorted by, or else the map's strongest skill
           const sk = m.skills ? (skill || topSkill(m)) : null;
           const skTitle = m.skills ? ` title="Skill ratings (MinaCalc, 1x)&#10;${Object.entries(SKILLS).map(([k, n]) => `${n}: ${(m.skills[k] || 0).toFixed(2)}`).join("&#10;")}"` : "";
-          return `<tr data-i="${maps.indexOf(m)}"><td class="map">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
+          return `<tr data-i="${maps.indexOf(m)}"><td class="map" title="Show it in osu!'s song select">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="stars">${m.stars != null ? `${m.stars.toFixed(2)}<small>★</small>` : "–"}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
         })
-        .join("") || `<tr><td colspan="8" class="notyet">${maps.length ? "No maps match." : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
+        .join("") || `<tr><td colspan="9" class="notyet">${maps.length ? "No maps match." : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
   }
 
   // ---------- row actions ----------
@@ -187,10 +190,7 @@
   }
   $("#plan").addEventListener("click", async (e) => {
     const p = e.target.closest("[data-plan]");
-    if (p) {
-      $("#q").value = maps[+p.dataset.plan].title;
-      return render();
-    }
+    if (p) return showInOsu(maps[+p.dataset.plan]);
     if (e.target.id === "planPack") {
       const el = $("#plan"), pack = `Practice - ${PAT[el.dataset.weakest][0]}`;
       e.target.disabled = true;
@@ -276,5 +276,24 @@
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closePreview();
+  });
+  // ---- show a map in osu!: osu! comes to the front with the map selected in song select ----
+  async function showInOsu(m) {
+    if (!m || !desk.openInOsu) return;
+    const r = await desk.openInOsu({ title: m.title, version: m.version });
+    const msg = {
+      ok: `Showing ${m.title} [${m.version}] in osu!`,
+      "not-song-select": "Go to song select in osu! first, then click the map again.",
+      "no-osu": "osu! isn't running.",
+      "no-focus": "Couldn't switch to osu!. Click on osu! once, then try again.",
+      unsupported: "This only works on Windows.",
+      "no-name": "This map has no title to search for.",
+    }[r] || "Couldn't reach osu!.";
+    toast(msg, r !== "ok");
+  }
+  $("#maps tbody").addEventListener("click", (e) => {
+    const td = e.target.closest("td.map");
+    const tr = td && td.closest("tr[data-i]");
+    if (tr) showInOsu(maps[+tr.dataset.i]);
   });
 })();

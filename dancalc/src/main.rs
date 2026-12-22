@@ -76,7 +76,14 @@ fn rate_text(text: &str, rate: f64, od: Option<dan_calc::PlayedOd>) -> Value {
     } else {
         None
     };
+    // osu!stable's star rating at this rate, for the library
+    let stars = rosu_pp::Beatmap::from_bytes(text.as_bytes())
+        .ok()
+        .map(|m| rosu_pp::Difficulty::new().clock_rate(rate).lazer(false).calculate(&m).stars())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .map(|s| (s * 100.0).round() / 100.0);
     json!({
+        "stars": stars,
         "keys": e.key_count,
         "supported": e.supported,
         "rate": rate,
