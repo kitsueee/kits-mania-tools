@@ -118,3 +118,13 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; color: var(--text); -webki
 .patrow .pp em { font-style: normal; font-size: 12px; font-weight: 800; margin-right: 5px; }
 .patrow .pp b { color: var(--text); }
 .chip.pb { background: rgba(255, 200, 80, 0.3); color: #ffe7a8; letter-spacing: 0.04em; }
+
+/* the density bar's key */
+.dkey { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 12px; font-weight: 700; color: var(--dim); }
+.dkey em { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: #b9bcff; }
+.dkey .scale { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; }
+.dkey .scale i { display: inline-block; width: 90px; height: 7px; border-radius: 4px; }
+.dkey .weak { margin-left: auto; }
+.dkey .weak b { color: var(--text); }
+.dkey + .density { margin-top: 8px; position: relative; }
+.density .dmark { position: absolute; top: -8px; width: 0; height: 0; transform: translateX(-50%); border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #fff; }

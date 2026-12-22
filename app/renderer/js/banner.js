@@ -63,7 +63,8 @@
           rel ? `<span class="lt2">RELEASE</span>${relPart("All", rel.all)}${relPart("Left", rel.L)}${relPart("Right", rel.R)}` : `<span class="rp dimmed">osu! didn't report release timing</span>`
         }</div>`
       : "";
-    const density = d.density ? `<div class="density">${d.density.map((v, i) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%${d.sections && d.sections[i] ? `;background:${d.sections[i]}` : ""}"></i>`).join("")}</div>` : "";
+    const dkey = d.density && d.sections && d.sectionScale ? `<div class="dkey"><em>ACCURACY THROUGH THE MAP</em><span class="scale"><span>90%</span><i style="background:${d.sectionScale}"></i><span>100%</span></span>${d.weakest ? `<span class="weak">weakest ${esc(d.weakest.at)} · <b>${d.weakest.acc.toFixed(2)}%</b></span>` : ""}</div>` : "";
+    const density = d.density ? `${dkey}<div class="density">${d.weakest ? `<b class="dmark" style="left:${(d.weakest.x * 100).toFixed(2)}%"></b>` : ""}${d.density.map((v, i) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%${d.sections && d.sections[i] ? `;background:${d.sections[i]};opacity:1` : ""}"></i>`).join("")}</div>` : "";
     const patterns = d.patterns && d.patterns.length ? `<div class="patrow"><span class="lt">PATTERNS</span>${d.patterns.map((p) => `<span class="pp"><em>${esc(p.label)}</em><b>${p.acc.toFixed(2)}%</b></span>`).join("")}</div>` : "";
     root.innerHTML = `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
       <div class="inner${d.fingers.length >= 6 ? " many" : ""}">

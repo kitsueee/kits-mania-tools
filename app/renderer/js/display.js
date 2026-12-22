@@ -329,25 +329,74 @@
       if (bins) bins[Math.min(bins.length - 1, Math.max(0, Math.floor((notes[i].time - d.from) / width)))][j]++;
     }
     const patterns = PATTERNS.map(([k, label]) => ({ k, label, n: pat[k] ? pat[k].reduce((a, b) => a + b, 0) : 0, acc: pat[k] ? accOf(pat[k]) : null })).filter((p) => p.n >= 10);
-    const sections = bins ? bins.map((c) => accOf(c)) : null;
-    st.breakdown = { at: now, final: st.stateNum === 7, patterns, sections };
+    // the density bars grouped into parts of about 5 seconds (6 to 32 of them), each part coloured by
+    // its accuracy, so the colours read as a few clear blocks rather than flicker bar to bar
+    let sections = null, sectionNotes = null, parts = null;
+    if (bins) {
+      const secs = (d.to - d.from) / (st.rate || 1) / 1000;
+      const P = Math.max(6, Math.min(32, Math.round(secs / 5)));
+      const per = bins.length / P;
+      parts = Array.from({ length: P }, (_, k) => {
+        const b0 = Math.round(k * per), b1 = Math.round((k + 1) * per);
+        const c = [0, 0, 0, 0, 0, 0];
+        for (let i = b0; i < b1; i++) for (let j = 0; j < 6; j++) c[j] += bins[i][j];
+        return { b0, b1, acc: accOf(c), n: c.reduce((x, y) => x + y, 0) };
+      });
+      sections = new Array(bins.length).fill(null);
+      sectionNotes = new Array(bins.length).fill(0);
+      parts.forEach((pt, k) => {
+        for (let i = pt.b0; i < pt.b1; i++) {
+          sections[i] = pt.acc;
+          sectionNotes[i] = pt.n;
+        }
+      });
+    }
+    st.breakdown = { at: now, final: st.stateNum === 7, patterns, sections, sectionNotes, parts };
     return st.breakdown;
   }
   // a section's colour on the density bar by its accuracy
+  // a part of the map's colour by its accuracy: red below 90%, through orange and yellow, to green
+  // from 99% (a traffic light: green is good)
+  const SECTION_STOPS = [[90, [242, 85, 85]], [94, [255, 154, 60]], [97, [245, 213, 71]], [99, [122, 217, 126]], [100, [63, 224, 140]]];
   function sectionColour(acc) {
     if (acc == null) return null;
-    if (acc >= 99) return "#ffd76a";
-    if (acc >= 97) return "#8fe39a";
-    if (acc >= 94) return "#7ec8ff";
-    if (acc >= 90) return "#ffb06b";
-    return "#ff6b6b";
+    const S = SECTION_STOPS;
+    if (acc <= S[0][0]) return `rgb(${S[0][1].join(",")})`;
+    for (let k = 1; k < S.length; k++) {
+      if (acc <= S[k][0]) {
+        const t = (acc - S[k - 1][0]) / (S[k][0] - S[k - 1][0]);
+        return `rgb(${S[k - 1][1].map((v, i) => Math.round(v + (S[k][1][i] - v) * t)).join(",")})`;
+      }
+    }
+    return `rgb(${S[S.length - 1][1].join(",")})`;
+  }
+  const SECTION_GRADIENT = `linear-gradient(90deg, ${SECTION_STOPS.map(([a, c], i) => `rgb(${c.join(",")}) ${(i / (SECTION_STOPS.length - 1)) * 100}%`).join(", ")})`;
+  // the time of density bars b0..b1 (start, end) in real seconds from the first note
+  function barTimes(b0, b1) {
+    const d = st.density;
+    if (!d) return null;
+    const w = (d.to - d.from) / d.values.length, r = st.rate || 1;
+    return [(b0 * w) / r / 1000, (b1 * w) / r / 1000];
+  }
+  const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+  // the weakest part with enough notes to mean something
+  function weakestSection(b) {
+    if (!b || !b.parts) return null;
+    let w = null;
+    b.parts.forEach((pt, k) => {
+      if (pt.acc != null && pt.n >= 8 && (!w || pt.acc < w.acc)) w = { k, acc: pt.acc, n: pt.n, b0: pt.b0, b1: pt.b1, x: (pt.b0 + pt.b1) / 2 / b.sections.length };
+    });
+    return w && w.acc < 99.5 ? w : null;
   }
   function colourPlaybar() {
     const el = document.getElementById("playbar");
-    if (!el || settings.sectionColours === false) return;
-    const b = (st.playing || st.stateNum === 7) && playBreakdown();
+    if (!el) return;
+    const on = settings.sectionColours !== false;
+    const b = on && (st.playing || st.stateNum === 7) && playBreakdown();
+    const results = !!(on && st.stateNum === 7 && b && b.sections);
+    el.classList.toggle("results", results);
     const rects = el.querySelectorAll("svg.done rect");
-    const key = b && b.sections ? b.sections.map((a) => (a == null ? "-" : a.toFixed(1))).join(",") : "";
+    const key = (b && b.sections ? b.sections.map((a) => (a == null ? "-" : a.toFixed(1))).join(",") : "") + (results ? "|r" : "");
     if (el.dataset.cols === key) return;
     el.dataset.cols = key;
     rects.forEach((r, i) => {
@@ -355,7 +404,36 @@
       if (c) r.setAttribute("fill", c);
       else r.removeAttribute("fill");
     });
+    // on the results: what the colours mean, and the weakest part
+    const keyEl = el.querySelector(".pbkey"), mark = el.querySelector(".pbmark");
+    if (!keyEl || !mark) return;
+    if (!results) {
+      keyEl.innerHTML = "";
+      mark.hidden = true;
+      return;
+    }
+    const w = weakestSection(b);
+    const t = w && barTimes(w.b0, w.b1);
+    keyEl.innerHTML = `<em>ACCURACY THROUGH THE MAP</em><span class="scale"><span>90%</span><i style="background:${SECTION_GRADIENT}"></i><span>100%</span></span>${w ? `<span class="weak">weakest ${mmss(t[0])}–${mmss(t[1])} · <b>${w.acc.toFixed(2)}%</b></span>` : `<span class="weak">no weak parts</span>`}`;
+    mark.hidden = !w;
+    if (w) mark.style.left = `${w.x * 100}%`;
   }
+  // hovering a part on the results: its time, accuracy and notes
+  document.addEventListener("mousemove", (e) => {
+    const el = document.getElementById("playbar");
+    if (!el || !el.classList.contains("results")) return;
+    const tip = el.querySelector(".pbtip");
+    const r = el.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top - 4 || e.clientY > r.bottom + 4) return (tip.hidden = true);
+    const b = st.breakdown;
+    if (!b || !b.parts) return;
+    const i = Math.max(0, Math.min(b.sections.length - 1, Math.floor(((e.clientX - r.left) / r.width) * b.sections.length)));
+    const pt = b.parts.find((x) => i >= x.b0 && i < x.b1) || b.parts[b.parts.length - 1];
+    const t = barTimes(pt.b0, pt.b1);
+    tip.hidden = false;
+    tip.innerHTML = pt.acc == null ? `${mmss(t[0])}–${mmss(t[1])} · no notes` : `${mmss(t[0])}–${mmss(t[1])} · <b>${pt.acc.toFixed(2)}%</b> · ${pt.n} notes`;
+    tip.style.left = `${Math.max(8, Math.min(r.width - 8, e.clientX - r.left))}px`;
+  });
   function patternsHTML() {
     if (settings.showPatterns === false || !(st.playing || st.stateNum === 7)) return "";
     const b = playBreakdown();
@@ -632,7 +710,8 @@
       return `<rect x="${(i * W) / n + gap / 2}" y="${H - h}" width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}"/>`;
     }).join("");
     const layer = (cls) => `<svg class="${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${cls === "done" ? `<defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9cbff"/><stop offset="1" stop-color="#8f93e6"/></linearGradient></defs><g fill="url(#pbg)">` : "<g>"}${bars}</g></svg>`;
-    el.innerHTML = `${layer("all")}${layer("done")}<i class="head"></i><span class="left"></span>`;
+    el.innerHTML = `${layer("all")}${layer("done")}<i class="head"></i><span class="left"></span><div class="pbkey"></div><i class="pbmark" hidden></i><div class="pbtip" hidden></div>`;
+    delete el.dataset.cols;
     el.classList.add("on");
     st.pbLast = null;
   }
@@ -1902,6 +1981,8 @@
       pauses: settings.showPauses !== false ? pauseInfo() : null,
       patterns: (() => { const b = settings.showPatterns !== false && playBreakdown(); return b && b.patterns.length ? b.patterns : null; })(),
       sections: (() => { const b = settings.sectionColours !== false && playBreakdown(); return b && b.sections ? b.sections.map(sectionColour) : null; })(),
+      weakest: (() => { const b = settings.sectionColours !== false && playBreakdown(); const w = weakestSection(b); const t = w && barTimes(w.b0, w.b1); return w ? { at: `${mmss(t[0])}–${mmss(t[1])}`, acc: w.acc, x: w.x } : null; })(),
+      sectionScale: SECTION_GRADIENT,
       multi: multiStandings(x.d),
       skill,
       msd: dd && dd.msd != null ? dd.msd : null,

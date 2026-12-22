@@ -451,3 +451,18 @@ label.srow:hover { background: rgba(255, 255, 255, 0.025); }
   .srow .sc { max-width: 70%; }
   #settings .range input { width: 120px; }
 }
+
+/* the density bar on the results: what the colours mean, the weakest part, hover details */
+#playbar .pbkey { position: absolute; left: 0; right: 0; top: calc(-21px * var(--scale)); display: flex; align-items: center; gap: calc(10px * var(--scale)); font: 700 calc(12px * var(--scale)) "Outfit", sans-serif; color: var(--dim); white-space: nowrap; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+#playbar .pbkey em { font-style: normal; font-size: calc(10.5px * var(--scale)); font-weight: 800; letter-spacing: 0.1em; color: var(--text); }
+#playbar .pbkey .scale { display: inline-flex; align-items: center; gap: calc(5px * var(--scale)); font-size: calc(11px * var(--scale)); }
+#playbar .pbkey .scale i { display: inline-block; width: calc(90px * var(--scale)); height: calc(7px * var(--scale)); border-radius: 4px; }
+#playbar .pbkey .weak { margin-left: auto; }
+#playbar .pbkey .weak b { color: var(--text); }
+#playbar .pbmark { position: absolute; top: calc(-5px * var(--scale)); width: 0; height: 0; transform: translateX(-50%); border-left: calc(5px * var(--scale)) solid transparent; border-right: calc(5px * var(--scale)) solid transparent; border-top: calc(6px * var(--scale)) solid #fff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7)); }
+#playbar .pbmark[hidden], #playbar .pbtip[hidden] { display: none; }
+#playbar .pbtip { position: absolute; bottom: calc(100% + 24px * var(--scale)); transform: translateX(-50%); background: rgba(10, 10, 16, 0.92); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 4px 9px; font: 600 calc(12px * var(--scale)) "Outfit", sans-serif; color: var(--dim); white-space: nowrap; z-index: 3; }
+#playbar .pbtip b { color: var(--text); }
+/* coloured parts read better without the purple glow */
+#playbar.results .done { filter: none; }
+#playbar.results .all g { fill: rgba(255, 255, 255, 0.12); }
