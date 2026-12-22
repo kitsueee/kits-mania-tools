@@ -674,21 +674,37 @@ ipcMain.handle("historyAll", () => history.all());
 // ---------- play analysis: a file per finished play (notes, judgements, patterns, hold times) ----------
 const playsDir = () => path.join(app.getPath("userData"), "plays");
 const playFile = (at) => path.join(playsDir(), `${Math.round(+at)}.json`);
-ipcMain.handle("playSave", async (_e, at, data) => {
-  if (!isFinite(+at)) return false;
+async function savePlay(at, data) {
   await fs.promises.mkdir(playsDir(), { recursive: true });
   await fs.promises.writeFile(playFile(at), JSON.stringify(data));
   // an open analysis of this play (or the Plays list) picks it up
   for (const w of [analysisWins.get(Math.round(+at)), progressWin]) if (w && !w.isDestroyed()) w.webContents.send("playSaved", Math.round(+at));
   hubSend("playSaved", Math.round(+at));
-  return true;
-});
-ipcMain.handle("playLoad", async (_e, at) => {
+}
+async function loadPlay(at) {
   try {
     return JSON.parse(await fs.promises.readFile(playFile(at), "utf8"));
   } catch {
     return null;
   }
+}
+// hold times come from the replay osu! saves in Data\r, which can turn up minutes after the play
+const replayDataDirs = () => {
+  const roots = [osuGame && osuGame.folder, settings.replayFolder && path.dirname(settings.replayFolder), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!")].filter(Boolean);
+  return [...new Set(roots.map((r) => path.join(path.resolve(String(r)), "Data", "r")))];
+};
+const holdsJob = require("./holds").create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay });
+ipcMain.handle("playSave", async (_e, at, data) => {
+  if (!isFinite(+at) || !data || typeof data !== "object") return false;
+  await savePlay(at, data);
+  if (!data.holds) holdsJob.watch(at);
+  return true;
+});
+ipcMain.handle("playLoad", async (_e, at) => {
+  const data = await loadPlay(at);
+  // a play that missed its replay: look again now (an open analysis updates when it's found)
+  if (data && !data.holds && Array.isArray(data.notes)) holdsJob.fill(at).catch(() => {});
+  return data;
 });
 ipcMain.handle("historyGet", (_e, at) => history.all().find((p) => p.at === +at) || null);
 ipcMain.handle("playsWithAnalysis", async () => {
@@ -2128,6 +2144,14 @@ function isTosuUrl(u) {
 
 app.whenReady().then(() => {
   history.init(app.getPath("userData"));
+  // plays from the last week that missed their hold times (osu! wrote the replay late)
+  setTimeout(async () => {
+    try {
+      const ats = (await fs.promises.readdir(playsDir())).filter((n) => /^\d+\.json$/.test(n)).map((n) => +n.slice(0, -5));
+      const added = await holdsJob.backfill(ats);
+      if (added) console.log(`hold times added to ${added} earlier plays`);
+    } catch {}
+  }, 15000);
   library.init(app.getPath("userData"));
   pendingUpdateResult = takeUpdateResult();
   setTimeout(startHashi, 1500);

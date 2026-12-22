@@ -1,0 +1,138 @@
+// Key hold times for a finished play, from the replay osu!stable saves in Data\r.
+// osu! can take from a few seconds to several minutes to write that replay (it often waits until
+// you leave the results screen), so this keeps looking for a while after each play, and fills in
+// plays that missed it whenever their analysis is opened or the app starts.
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+let core = null;
+function replayCore() {
+  if (core) return core;
+  const src = fs.readFileSync(path.join(__dirname, "renderer", "js", "replay-core.js"), "utf8");
+  const ctx = { window: {}, TextDecoder, Uint8Array, Uint16Array, Int32Array, Uint32Array, DataView, Math, Number, String, Error, Map, Set, Array, Object, JSON };
+  vm.runInNewContext(src, ctx, { filename: "replay-core.js" });
+  core = ctx.window.MFReplayCore;
+  return core;
+}
+
+// each key's tap presses, in real milliseconds; presses that start a long note are left out
+function holdTimes(notes, keys, frames, rate) {
+  const out = Array.from({ length: keys }, () => []);
+  const lnStarts = Array.from({ length: keys }, () => []);
+  for (const [t, c, e] of notes) if (e && lnStarts[c]) lnStarts[c].push(t);
+  for (const a of lnStarts) a.sort((x, y) => x - y);
+  const down = new Array(keys).fill(null);
+  let prev = 0;
+  const nearLn = (c, t) => {
+    const a = lnStarts[c];
+    let lo = 0, hi = a.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (a[m] < t) lo = m + 1;
+      else hi = m;
+    }
+    return (lo < a.length && Math.abs(a[lo] - t) <= 150) || (lo > 0 && Math.abs(a[lo - 1] - t) <= 150);
+  };
+  for (const f of frames) {
+    const k = f.keys >>> 0;
+    for (let c = 0; c < keys; c++) {
+      const was = (prev >> c) & 1, now = (k >> c) & 1;
+      if (was === now) continue;
+      if (now) down[c] = f.time;
+      else if (down[c] != null) {
+        const len = (f.time - down[c]) / rate;
+        if (len > 0 && len < 1000 && !nearLn(c, down[c])) out[c].push(Math.round(len));
+        down[c] = null;
+      }
+    }
+    prev = k;
+  }
+  return out;
+}
+
+// the replay osu! wrote for this play: the first one for the map written after the play ended,
+// and before the next play of the same map ended
+async function findReplay(dirs, checksum, after, before) {
+  const cs = String(checksum || "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(cs)) return null;
+  let best = null;
+  for (const dir of dirs) {
+    let names;
+    try { names = await fs.promises.readdir(dir); } catch { continue; }
+    for (const n of names) {
+      const l = n.toLowerCase();
+      if (!l.startsWith(cs) || !l.endsWith(".osr")) continue;
+      try {
+        const t = (await fs.promises.stat(path.join(dir, n))).mtimeMs;
+        if (t < after || t >= before) continue;
+        if (!best || t < best.t) best = { file: path.join(dir, n), t };
+      } catch {}
+    }
+  }
+  return best;
+}
+
+function create({ replayDirs, history, load, save }) {
+  const busy = new Set();
+  const watching = new Map();
+
+  // returns "ok" (hold times added), "has" (already there), "none" (no replay yet) or "skip"
+  async function fill(at) {
+    at = Math.round(+at);
+    if (busy.has(at)) return "busy";
+    busy.add(at);
+    try {
+      const data = await load(at);
+      if (!data || !Array.isArray(data.notes) || !data.keys) return "skip";
+      if (data.holds && data.holds.some((h) => h && h.length)) return "has";
+      const all = history.all();
+      const rec = all.find((p) => p.at === at);
+      if (!rec || !rec.checksum) return "skip";
+      const next = all.filter((p) => p.checksum === rec.checksum && p.at > at).sort((a, b) => a.at - b.at)[0];
+      // a little slack before the play's end, for clocks; never later than 30 minutes after it
+      const found = await findReplay(replayDirs(), rec.checksum, at - 5000, Math.min(next ? next.at - 1000 : Infinity, at + 30 * 60 * 1000));
+      if (!found) return "none";
+      const bytes = await fs.promises.readFile(found.file);
+      const r = replayCore().parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+      if (String(r.beatmapHash).toLowerCase() !== String(rec.checksum).toLowerCase()) return "none";
+      data.holds = holdTimes(data.notes, data.keys, r.frames, r.rate || rec.rate || 1);
+      data.replay = true;
+      await save(at, data);
+      return "ok";
+    } catch (e) {
+      console.warn("hold times", at, e && e.message);
+      return "skip";
+    } finally {
+      busy.delete(at);
+    }
+  }
+
+  // after a play: look quickly at first, then every 10 seconds for 10 minutes
+  function watch(at) {
+    at = Math.round(+at);
+    if (watching.has(at)) return;
+    const waits = [1000, 2500, 5000, ...Array(60).fill(10000)];
+    let i = 0;
+    const step = async () => {
+      const r = await fill(at);
+      if (r === "none" || r === "busy") {
+        if (i < waits.length) return watching.set(at, setTimeout(step, waits[i++]));
+      }
+      watching.delete(at);
+    };
+    watching.set(at, setTimeout(step, waits[i++]));
+  }
+
+  // plays from the last few days that are still missing their hold times
+  async function backfill(ats, days = 7) {
+    const since = Date.now() - days * 86400000;
+    let added = 0;
+    for (const at of ats.filter((a) => a >= since).sort((a, b) => b - a)) if ((await fill(at)) === "ok") added++;
+    return added;
+  }
+
+  return { fill, watch, backfill };
+}
+
+module.exports = { create, holdTimes, findReplay };

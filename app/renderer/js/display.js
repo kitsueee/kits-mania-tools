@@ -615,58 +615,11 @@
       holds: null,
       replay: false,
     };
-    // saved right away, so the analysis can open at once; the hold times are added when the replay is in
+    // saved right away, so the analysis can open at once. The app adds the hold times by itself
+    // when osu! writes the replay, which can be a few minutes later
     await desk.playSave(at, data);
-    // hold times from the replay osu! saved (how long each tap was held down, per key)
-    try {
-      for (const wait of [800, 2500, 5000]) {
-        await new Promise((res) => setTimeout(res, wait));
-        const bytes = await desk.latestPlayReplay(st.checksum, d && d.folders && d.folders.game);
-        if (!bytes || !window.MFReplayCore) continue;
-        const r = MFReplayCore.parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-        if (r.beatmapHash.toLowerCase() !== String(st.checksum).toLowerCase()) continue;
-        data.holds = holdTimes(map, r.frames, r.rate || rec.rate || 1);
-        data.replay = true;
-        await desk.playSave(at, data);
-        break;
-      }
-    } catch (e) {
-      console.warn("hold times", e);
-    }
   }
-  // each key's tap presses, in real milliseconds; presses that start a long note are left out
-  function holdTimes(map, frames, rate) {
-    const keys = map.keys, out = Array.from({ length: keys }, () => []);
-    const lnStarts = Array.from({ length: keys }, () => []);
-    for (const n of map.notes) if (n.end != null) lnStarts[n.col].push(n.time);
-    const down = new Array(keys).fill(null);
-    let prev = 0;
-    const nearLn = (c, t) => {
-      const a = lnStarts[c];
-      let lo = 0, hi = a.length;
-      while (lo < hi) {
-        const m = (lo + hi) >> 1;
-        if (a[m] < t) lo = m + 1;
-        else hi = m;
-      }
-      return (lo < a.length && Math.abs(a[lo] - t) <= 150) || (lo > 0 && Math.abs(a[lo - 1] - t) <= 150);
-    };
-    for (const f of frames) {
-      const k = f.keys >>> 0;
-      for (let c = 0; c < keys; c++) {
-        const was = (prev >> c) & 1, now = (k >> c) & 1;
-        if (was === now) continue;
-        if (now) down[c] = f.time;
-        else if (down[c] != null) {
-          const len = (f.time - down[c]) / rate;
-          if (len > 0 && len < 1000 && !nearLn(c, down[c])) out[c].push(Math.round(len));
-          down[c] = null;
-        }
-      }
-      prev = k;
-    }
-    return out;
-  }
+
 
   // each note's judgement as one character (0 MAX … 5 miss, - not judged), in map order
   function noteString() {
