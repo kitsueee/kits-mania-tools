@@ -207,7 +207,7 @@
       const fresh = Date.now() - rec.at < 90000;
       $("#nodetail").innerHTML = fresh
         ? `<b>Saving this play's detail…</b><span>It shows up here in a moment.</span>`
-        : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with 1.11.0-beta.4 or newer. This one only has its summary.</span>`;
+        : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with version 2.0 or newer. This one only has its summary.</span>`;
       return;
     }
     const rate = data.rate || 1;

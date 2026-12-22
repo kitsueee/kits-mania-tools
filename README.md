@@ -80,7 +80,7 @@ Open it with **Ctrl+Alt+A** (your last play), the magnifier button in the toolba
 - **Your plays on this map** at that rate
 - **Save image** (PNG of the whole page) and **Save JSON** (the play and every note's judgement)
 
-The detail for each play is saved in `plays\` in the app's data folder, from 1.11 on. Plays from before only have their summary.
+The detail for each play is saved in `plays\` in the app's data folder, from 2.0 on. Plays from before only have their summary.
 
 ### Accuracy prediction
 Once you've finished 6 plays of a key count with the dan calculator on, the main screen shows a prediction for the selected map under the overall accuracy (and until then, how many plays it still needs), like "predicted 97.40% 96.5–98.3%". For each pattern family it fits your accuracy on that pattern against the map's MSD, with newer plays counting more (a month-old play counts half), then weights the families by how many notes of each the map has. It only trusts itself near the MSDs you've played: further out it says "harder or easier than you usually play" and widens the range. Plays with pauses are left out. While you play it shows how you're doing against it, and on the results screen how you did against the prediction made before the play.
@@ -123,7 +123,7 @@ Get the Windows x64 ZIP from [GitHub Releases](https://github.com/kitsueee/kits-
 
 To update, use **Settings → Check for updates**. The app downloads the new version, swaps its files in place and restarts itself. Next to the version number Settings says "update available" or "up to date".
 
-**Update channel:** Settings → Updates → **Stable** or **Beta**. Beta gets new features first, as pre-releases built from the [`beta` branch](https://github.com/kitsueee/kits-mania-tools/tree/beta), and may have bugs. On Beta you also get stable releases that are newer than your beta. Switching back to Stable keeps the beta you have until a newer stable release is out. To try the first beta, download it from the Releases page (it's marked Pre-release); after that it updates itself.
+**Update channel:** Settings → Updates → **Stable** or **Beta**. Beta gets new features first, as pre-releases built from the [`beta` branch](https://github.com/kitsueee/kits-mania-tools/tree/beta), and may have bugs. On Beta you also get stable releases that are newer than your beta. Switching back to Stable keeps the beta you have until a newer stable release is out. To try betas, switch the channel to Beta and press Check for updates.
 
 ## Hotkeys
 
