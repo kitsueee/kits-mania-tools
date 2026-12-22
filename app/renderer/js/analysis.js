@@ -200,8 +200,14 @@
       .join("");
 
     renderHistory();
-    if (!data || !data.judgements) {
-      for (const id of ["#cCurve", "#cLoss", "#cPat", "#cJudge", "#cHold"]) noData($(id), "The detailed analysis is saved from version 1.11 on");
+    const detail = !!(data && data.judgements);
+    for (const id of ["#cCurve", "#cLoss", "#cPat", "#cJudge", "#cHold"]) $(id).closest(".card").hidden = !detail;
+    $("#nodetail").hidden = detail;
+    if (!detail) {
+      const fresh = Date.now() - rec.at < 90000;
+      $("#nodetail").innerHTML = fresh
+        ? `<b>Saving this play's detail…</b><span>It shows up here in a moment.</span>`
+        : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with 1.11.0-beta.4 or newer. This one only has its summary.</span>`;
       return;
     }
     const rate = data.rate || 1;
@@ -319,6 +325,12 @@
     } finally {
       b.disabled = false;
     }
+  });
+  // the detail arrives a moment after the play ends (and again when the replay's hold times are in)
+  window.desk.on("playSaved", async (x) => {
+    if (+x !== at) return;
+    data = await window.desk.playLoad(at);
+    render();
   });
   let rz = 0;
   window.addEventListener("resize", () => {

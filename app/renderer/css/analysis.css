@@ -19,3 +19,7 @@ table.mini { min-width: 0; background: none; }
 table.mini th, table.mini td { padding: 6px 8px; }
 table.mini tr:last-child td { border-bottom: 0; }
 .tile .s { white-space: normal; }
+.nodetail { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; margin-bottom: 12px; }
+.nodetail b { font-size: 15px; }
+.nodetail span { color: var(--dim); font-size: 13px; }
+.card[hidden] { display: none; }

@@ -416,6 +416,7 @@
     render();
   }
   window.desk.on("historyChanged", load);
+  window.desk.on("playSaved", load);
   let rz = 0;
   window.addEventListener("resize", () => {
     clearTimeout(rz);

@@ -577,6 +577,8 @@ ipcMain.handle("playSave", async (_e, at, data) => {
   if (!isFinite(+at)) return false;
   await fs.promises.mkdir(playsDir(), { recursive: true });
   await fs.promises.writeFile(playFile(at), JSON.stringify(data));
+  // an open analysis of this play (or the Plays list) picks it up
+  for (const w of [analysisWins.get(Math.round(+at)), progressWin]) if (w && !w.isDestroyed()) w.webContents.send("playSaved", Math.round(+at));
   return true;
 });
 ipcMain.handle("playLoad", async (_e, at) => {
