@@ -7,6 +7,9 @@
   const pct = (a, d = 2) => (a == null || !isFinite(a) ? "–" : `${a.toFixed(d)}%`);
   const desk = window.desk;
   const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
+  // MinaCalc's eight skill ratings (4K maps only)
+  const SKILLS = { overall: "Overall", stream: "Stream", jumpstream: "Jumpstream", handstream: "Handstream", stamina: "Stamina", jackspeed: "Jack speed", chordjack: "Chordjack", technical: "Technical" };
+  const topSkill = (m) => (m.skills ? Object.keys(SKILLS).slice(1).reduce((b, k) => ((m.skills[k] || 0) > (m.skills[b] || 0) ? k : b), "stream") : null);
   let maps = [], history = [], models = {}, view = { keys: "all", sort: "msd" };
 
   const toast = (t, bad) => {
@@ -71,8 +74,14 @@
   function render() {
     const sort = $("#sort").value;
     let rows = filtered();
+    const skill = sort.startsWith("skill:") ? sort.slice(6) : null;
+    if (skill) {
+      // highest first; maps without skill ratings (not 4K) at the end
+      rows.sort((a, b) => ((b.skills && b.skills[skill]) ?? -1) - ((a.skills && a.skills[skill]) ?? -1));
+    } else {
     const key = { msd: (m) => m.msd ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => (m._pred = predicted(m)) ?? -1, added: (m) => m.added || 0 }[sort];
     rows.sort((a, b) => (sort === "title" ? (key(a) < key(b) ? -1 : 1) : key(b) - key(a)) * (sort === "msd" ? -1 : 1));
+    }
     $("#count").textContent = `${rows.length} of ${maps.length} maps${rows.length > 400 ? " (first 400 shown)" : ""}`;
     $("#maps tbody").innerHTML =
       rows
@@ -81,7 +90,10 @@
           const pr = m._pred !== undefined ? m._pred : predicted(m);
           const mix = Object.keys(PAT).filter((k) => m.patterns[k]).map((k) => `<i style="width:${share(m, k) * 100}%;background:${PAT[k][1]}"></i>`).join("");
           const top = topPattern(m);
-          return `<tr data-i="${maps.indexOf(m)}"><td class="map">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div></td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
+          // under the MSD: the skill being sorted by, or else the map's strongest skill
+          const sk = m.skills ? (skill || topSkill(m)) : null;
+          const skTitle = m.skills ? ` title="Skill ratings (MinaCalc, 1x)&#10;${Object.entries(SKILLS).map(([k, n]) => `${n}: ${(m.skills[k] || 0).toFixed(2)}`).join("&#10;")}"` : "";
+          return `<tr data-i="${maps.indexOf(m)}"><td class="map">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="8" class="notyet">${maps.length ? "No maps match." : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
   }

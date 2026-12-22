@@ -1744,6 +1744,7 @@
           title: bm.title, artist: bm.artist, version: bm.version, mapper: bm.mapper, set: bm.set, id: bm.id,
           keys: st.map.keys, rate: (st.danMods && st.danMods.rate) || 1, mods: (st.danMods && st.danMods.list) || [],
           msd: dd && dd.msd != null ? dd.msd : null, dan: dd && dd.dan ? danName(dd.dan) : null,
+          skills: st.map.keys === 4 && dd && dd.skills ? dd.skills : null,
           stars: st.pp && st.pp.stars != null ? st.pp.stars : null,
           pb: best ? { acc: best.acc, plays: best.plays, local: !!best.local } : null,
           pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi, outside: !!pr.outside } : null,
