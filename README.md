@@ -1,12 +1,25 @@
 # Kits Mania Tools
 
-Kits Mania Tools is a desktop overlay and replay renderer for osu!mania. It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, a session summary, progress charts and the dans you've cleared. It can post your scores to Discord, show multiplayer standings, judge plays the way lazer does, and render replays to video.
+Kits Mania Tools is a desktop overlay, play analyser and toolkit for osu!mania. It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, predict your accuracy on a map, break each play down in detail, chart your progress and track the dans you've cleared. It also has a small in-game overlay, map tools (rate copies, splitting, marathons, metadata), Discord posting, multiplayer standings, lazer accuracy and a replay renderer.
 
-It runs on its own; it doesn't need Hashi. On Windows it downloads and starts tosu by itself the first time it runs (when **Start tosu when Kits Mania Tools opens** is on).
+It runs on its own; it doesn't need Hashi. On Windows it downloads and starts tosu by itself the first time it runs (when **Start tosu with the app** is on, under Settings → Connections).
+
+## What's new in 2.0
+
+- **Play analysis** (Ctrl+Alt+A): accuracy curve, accuracy lost per pattern, judgements per key and key hold times for every play
+- **Predicted accuracy** on the main screen, learned from your own plays
+- **Six pattern families** (streams, jumpstream, handstream, jacks, chordjacks, LN)
+- **A clearer density bar** after a play, with your weakest part marked
+- **Personal bests from osu!'s local scores**, whatever leaderboard you have open
+- **In-game overlay**: a click-through card over osu!
+- **Map tools**: rate copies, split, marathon and batch metadata, with FFmpeg included
+- **Cleaner Settings** in sections, and an **update channel** for betas
+
+The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 
 ## Screenshots
 
-**Live overlay:** per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, your PB on the map, accuracy per pattern, and the map's density along the bottom, coloured by how each part went.
+**Live overlay** (here on the results screen): per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, the predicted accuracy, your PB, accuracy per pattern, and the map's density along the bottom, coloured by how each part went with your weakest part marked.
 
 ![Live overlay](docs/screenshots/overlay.png)
 
@@ -57,11 +70,11 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 - Pause counter: how many times you paused and for how long
 - **Multiplayer:** your place large ("3rd of 6") and the other players smaller, with their scores and accuracy, live and on the results screen
 - **Lazer accuracy** option: judges the play the way osu!lazer does (each long note's start and release judged separately, MAX worth 305). On the results screen it's exact, worked out from the replay osu! saves.
-- Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings
+- Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings → Counter and Look
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
 
 ### Progress and dans
-Open it with **Ctrl+Alt+P**, the chart button in the toolbar, the tray, or Settings.
+Open it with **Ctrl+Alt+P**, the chart button in the toolbar, the tray, or Settings → Progress & tools.
 - **Overview:** plays, average, best, new PBs, dan clears and time played, plus charts over time for accuracy (each play and the day's average), each hand, each pattern, each finger (per key mode) and LN release timing. Filter by key mode and by the last 7, 30 or 90 days or everything. Hover a chart for the details.
 - **Maps and PBs:** every map you've finished with its best accuracy, when you set it, plays and when you last played it. Search and sort.
 - **Dans:** each dan course you've played, whether you've cleared it and when you first did, your best and how many attempts.
@@ -86,10 +99,10 @@ The detail for each play is saved in `plays\` in the app's data folder, from 2.0
 Once you've finished 6 plays of a key count with the dan calculator on, the main screen shows a prediction for the selected map under the overall accuracy (and until then, how many plays it still needs), like "predicted 97.40% 96.5–98.3%". For each pattern family it fits your accuracy on that pattern against the map's MSD, with newer plays counting more (a month-old play counts half), then weights the families by how many notes of each the map has. It only trusts itself near the MSDs you've played: further out it says "harder or easier than you usually play" and widens the range. Plays with pauses are left out. While you play it shows how you're doing against it, and on the results screen how you did against the prediction made before the play.
 
 ### In-game overlay
-A small card over osu! with your accuracy, pp, combo, unstable rate, judgements, and optionally each hand, your PB, the prediction and the dan. Clicks go through it, and it only shows while osu! is the window in front and you're playing (or also in song select, if you turn that on). It follows the osu! window when you move it. Turn it on in **Settings → In-game overlay**, and place it with **Ctrl+Alt+I** (drag it, resize from the corner, double-click to lock). Works over borderless or windowed osu!, not exclusive fullscreen.
+A small card over osu! with your accuracy, pp, combo, unstable rate, judgements, and optionally each hand, your PB, the prediction and the dan. Clicks go through it, and it only shows while osu! is the window in front and you're playing (or also in song select, if you turn that on). It follows the osu! window when you move it. Turn it on in **Settings → Windows → In-game overlay**, pick what it shows, and place it with **Ctrl+Alt+I** (drag it, resize from the corner, double-click to lock). Works over borderless or windowed osu!, not exclusive fullscreen.
 
 ### Map tools
-Open it from Settings, the wrench button in the toolbar or the tray. It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
+Open it from Settings → Progress & tools, the wrench button in the toolbar or the tray. It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
 - **Rate copies:** one or many rates (a list, or a range with a step, up to 128 at once), keeping the pitch or changing it. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
 - **Split:** at the map's breaks and at long gaps with no notes, either as one difficulty per part in the same song, or as separate songs with the audio cut.
 - **Marathon:** maps of the same key count one after another, with a gap you choose, in a new song folder "KMT Marathon - title". Each song keeps its own timing and scroll speed.
@@ -141,7 +154,7 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 ## Setting things up
 
 ### tosu
-Kits Mania Tools connects to tosu at `127.0.0.1:24050`. On Windows the first launch downloads tosu if it isn't set up yet. In **Settings → tosu** you can pick an existing tosu, download it, or start it yourself.
+Kits Mania Tools connects to tosu at `127.0.0.1:24050`. On Windows the first launch downloads tosu if it isn't set up yet. In **Settings → Connections → tosu** you can pick an existing tosu, download it, or start it yourself.
 
 ### Discord
 1. In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.
@@ -164,7 +177,7 @@ Message placeholders:
 | `{lns}` `{lnratio}` | Long note count and percentage |
 | `{lnrelease}` `{lnleft}` `{lnright}` `{lnfingers}` | LN release timing (overall, per hand, per finger) |
 | `{pauses}` | Pauses: count and time, or "none" |
-| `{patterns}` | Accuracy per pattern (streams, chords, jacks, chordjacks, LN) |
+| `{patterns}` | Accuracy per pattern (streams, jumpstream, handstream, jacks, chordjacks, LN) |
 | `{pb}` | 🏆 New PB (+x%) when you beat your best on the map |
 | `{loved}` `{status}` | ♥ Loved on loved maps; the map's status |
 | `{cleared}` | ✅ CLEARED on a dan clear |
@@ -174,13 +187,13 @@ Message placeholders:
 
 Pauses, loved, cleared, new PB and multiplayer are added to a message automatically when it doesn't have their placeholder.
 
-Turn on **Send a session summary when I close the app** to post your session (plays, average, best, new PBs, dans cleared) when you quit.
+Turn on **Settings → Discord → Session summary** to post your session (plays, average, best, new PBs, dans cleared) when you quit.
 
 ### Hashi / Mania Tracker
-Turn on **Open Hashi with Kits Mania Tools** and Hashi starts in its background mode (tray icon only) whenever Kits Mania Tools opens, so your plays still go to Mania Tracker. It uses your existing Hashi login. If Hashi isn't found, use **Choose Hashi.exe…**.
+Turn on **Settings → Connections → Open Hashi with the app** and Hashi starts in its background mode (tray icon only) whenever Kits Mania Tools opens, so your plays still go to Mania Tracker. It uses your existing Hashi login. If Hashi isn't found, use **Choose Hashi.exe…**.
 
 ### LN release window
-Turn on **Settings → LN release window**, choose a style, then press **Move / resize it** (or Ctrl+Alt+B): drag to move, drag the corner to resize, double-click to lock. It shows over borderless or windowed osu!, not exclusive fullscreen.
+Turn it on in **Settings → Windows → LN release window**, choose a style, then press **Move / resize** (or Ctrl+Alt+B): drag to move, drag the corner to resize, double-click to lock. It shows over borderless or windowed osu!, not exclusive fullscreen.
 
 ## Replay renderer
 
@@ -196,7 +209,7 @@ npm install
 npm start
 ```
 
-The dan/pp helper is built separately; see [BUILD.md](BUILD.md). Raising `version` in `app/package.json` on `main` makes GitHub Actions build the Windows ZIP and publish the release; notes for it go in `release-notes/v<version>.md`.
+The dan/pp helper is built separately; see [BUILD.md](BUILD.md). The map tools use `ffmpeg` from your PATH when running from source (the release build includes it). Raising `version` in `app/package.json` on `main` makes GitHub Actions build the Windows ZIP and publish the release; on the `beta` branch a pre-release version (like `2.1.0-beta.1`) is published as a pre-release. Notes for it go in `release-notes/v<version>.md`.
 
 ## Release notes
 
