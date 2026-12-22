@@ -5,7 +5,7 @@
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const pct = (a, d = 2) => (a == null || !isFinite(a) ? "–" : `${a.toFixed(d)}%`);
   const desk = window.desk;
-  const PAGE_SRC = { progress: "progress.html", tools: "tools.html", replay: "replay.html", settings: "index.html?settingsOnly=1&hub=1" };
+  const PAGE_SRC = { progress: "progress.html", library: "library.html", music: "music.html", tools: "tools.html", replay: "replay.html", settings: "index.html?settingsOnly=1&hub=1" };
   const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
   const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln", chord: "jumpstream" };
   let all = [], lastAt = null, analysisAt = null;
@@ -204,7 +204,7 @@
 
   // ---------- command palette (Ctrl+K) ----------
   const ACTIONS = [
-    ["Home", "page", "home"], ["Progress", "page", "progress"], ["Analysis of the last play", "page", "analysis"], ["Map tools", "page", "tools"], ["Replay renderer", "page", "replay"], ["Settings", "page", "settings"],
+    ["Home", "page", "home"], ["Progress", "page", "progress"], ["Analysis of the last play", "page", "analysis"], ["Library: find maps by MSD and pattern", "page", "library"], ["Practice planner", "page", "library"], ["Music", "page", "music"], ["Map tools", "page", "tools"], ["Replay renderer", "page", "replay"], ["Settings", "page", "settings"],
     ["Settings: Counter (what the overlay shows)", "pane", "counter"], ["Settings: Look (window, background, size, theme)", "pane", "look"], ["Settings: Windows (in-game overlay, LN window)", "pane", "windows"], ["Settings: Discord", "pane", "discord"], ["Settings: Progress & tools", "pane", "progress"], ["Settings: Connections (tosu, Hashi)", "pane", "connections"], ["Settings: Updates", "pane", "updates"],
     ["Copy score", "cmd", "copyScore"], ["Send score to Discord", "cmd", "postDiscordMain"], ["Show the overlay", "cmd", "showOverlay"], ["Switch window / overlay mode", "cmd", "toggleMode"],
     ["Move the in-game overlay", "cmd", "moveIngame"], ["Move the LN release window", "cmd", "moveLnBar"],
@@ -285,7 +285,11 @@
       openPalette();
     }
   });
-  window.addEventListener("message", (e) => e.data && e.data.kmt === "palette" && openPalette());
+  window.addEventListener("message", (e) => {
+    if (!e.data) return;
+    if (e.data.kmt === "palette") openPalette();
+    if (e.data.kmt === "go") go(e.data.page, e.data.arg);
+  });
 
   async function loadHistory() {
     all = ((await desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);

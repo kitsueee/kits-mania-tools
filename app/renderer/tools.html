@@ -16,6 +16,7 @@
         <button data-tab="split">Split</button>
         <button data-tab="marathon">Marathon</button>
         <button data-tab="meta">Metadata</button>
+        <button data-tab="convert">Convert</button>
       </nav>
       <div class="filters ff"><span id="ffState" hidden></span></div>
     </header>
@@ -105,6 +106,14 @@
           <p class="hint">Edits the .osu files themselves (osu! then sees them as edited maps). Each file is backed up first.</p>
           <div class="k" style="margin-top:12px">Backups</div>
           <div id="backups"></div>
+        </div>
+      </section>
+
+      <section id="convert" class="tab">
+        <div class="card">
+          <div class="row"><label>OD for converted maps <input id="convOD" type="number" min="0" max="10" step="0.5" value="8" /></label></div>
+          <div class="btns"><button class="go" id="doConvert">Choose Quaver or StepMania charts…</button></div>
+          <p class="hint">Quaver (.qua) and StepMania (.sm, .ssc) charts become osu!mania maps in a new song folder, "KMT Converted - artist - title", with the audio and background. Every StepMania chart with 4 to 10 keys becomes a difficulty (dance-single 4K, solo 6K, double 8K, pump 5K and 10K).</p>
         </div>
       </section>
 

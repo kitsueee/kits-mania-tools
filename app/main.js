@@ -12,6 +12,8 @@ const history = require("./history");
 const fgwatch = require("./fgwatch");
 const maptools = require("./maptools");
 const localscores = require("./localscores");
+const library = require("./library");
+const convert = require("./convert");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
 const selfInstall = updater.selfInstallArgs(process.argv);
@@ -495,7 +497,7 @@ function setClickThrough(on) {
 // Settings. The pages load inside it as frames (the preload runs in each), so main's events go to
 // every frame in it ----------
 let hubWin = null, hoverInfo = null;
-const HUB_PAGES = ["home", "progress", "analysis", "tools", "replay", "settings"];
+const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "tools", "replay", "settings"];
 function hubSend(channel, ...args) {
   if (!hubWin || hubWin.isDestroyed()) return;
   try {
@@ -955,6 +957,52 @@ ipcMain.handle("toolsPack", async (_e, { file, pack }) => {
   await fs.promises.writeFile(target, maptools.writeOsuFile(doc));
   return { items: [{ file: target }], refreshed: await refreshOsu(), folder };
 });
+// chart conversion: Quaver and StepMania charts into a new song folder each (per source folder)
+ipcMain.handle("toolsPickCharts", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose Quaver or StepMania charts", properties: ["openFile", "multiSelections"], filters: [{ name: "Charts", extensions: ["qua", "sm", "ssc"] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle("toolsConvert", async (_e, { files, od }) => {
+  const songs = songsFolder();
+  if (!songs || !fs.existsSync(songs)) throw new Error("The Songs folder isn't known yet. Open osu! with tosu running and hover a map.");
+  const out = [];
+  const folders = new Map();
+  for (const f of files || []) {
+    const ext = path.extname(f).toLowerCase();
+    let charts;
+    try {
+      charts = convert.convertText(await fs.promises.readFile(f, "utf8"), ext);
+    } catch (err) {
+      out.push({ file: f, skipped: err.message });
+      continue;
+    }
+    if (!charts.length) {
+      out.push({ file: f, skipped: "no charts osu!mania can play (4K to 10K)" });
+      continue;
+    }
+    const src = path.dirname(f);
+    for (const c of charts) {
+      // one song folder per song (a folder of charts can hold more than one song)
+      const songKey = `${src}|${(c.meta.artist || "").toLowerCase()}|${(c.meta.title || "").toLowerCase()}|${(c.meta.audio || "").toLowerCase()}`;
+      let folder = folders.get(songKey);
+      if (!folder) {
+        folder = await uniqueDir(path.join(songs, maptools.safeName(`KMT Converted - ${c.meta.artist || "Unknown"} - ${c.meta.title || path.basename(src)}`)));
+        folders.set(songKey, folder);
+      }
+      for (const asset of [c.meta.audio, c.meta.bg]) {
+        if (!asset) continue;
+        const a = path.resolve(src, asset);
+        if (a.startsWith(src + path.sep) && fs.existsSync(a) && !fs.existsSync(path.join(folder, path.basename(a)))) await fs.promises.copyFile(a, path.join(folder, path.basename(a))).catch(() => {});
+      }
+      c.meta.audio = path.basename(c.meta.audio || "");
+      c.meta.bg = c.meta.bg ? path.basename(c.meta.bg) : "";
+      const target = path.join(folder, maptools.osuName({ artist: c.meta.artist, title: c.meta.title, creator: c.meta.creator, version: c.meta.version }));
+      await fs.promises.writeFile(target, convert.toOsu(c, od != null && od !== "" && isFinite(+od) ? +od : null));
+      out.push({ file: target, notes: c.notes.length, keys: c.keys });
+    }
+  }
+  return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
 ipcMain.handle("toolsPacks", async () => {
   const songs = currentMap && currentMap.songs;
   if (!songs || !fs.existsSync(songs)) return [];
@@ -1130,6 +1178,67 @@ ipcMain.on("openTools", () => openTools());
 ipcMain.handle("showInFolder", (_e, f) => {
   if (typeof f === "string" && fs.existsSync(f)) shell.showItemInFolder(f);
 });
+
+// ---------- the map library (Songs folder, with MSD and pattern mix) ----------
+const songsFolder = () => (currentMap && currentMap.songs) || (osuGame && osuGame.folder ? path.join(osuGame.folder, "Songs") : "");
+async function scanLibrary() {
+  const songs = songsFolder();
+  if (!songs || !fs.existsSync(songs)) throw new Error("The Songs folder isn't known yet. Open osu! with tosu running and hover a map.");
+  const dan = (text) => helperCall({ cmd: "dan", text, rate: 1, od: null }, 20000);
+  let last = 0;
+  const r = await library.scan(songs, dan, (done, total, added) => {
+    if (Date.now() - last > 300 || done === total) {
+      last = Date.now();
+      hubSend("libraryProgress", { done, total, added });
+    }
+  });
+  hubSend("libraryChanged", library.info());
+  return r;
+}
+ipcMain.handle("libraryScan", () => scanLibrary());
+ipcMain.handle("libraryInfo", () => ({ ...library.info(), songsKnown: !!songsFolder() }));
+ipcMain.handle("libraryList", () => {
+  const lazer = !!settings.lazerAcc;
+  return library.list().map((m) => {
+    const b = history.best(m.md5, 1, lazer, lazer ? null : localBest(m.md5, 1));
+    return { ...m, pb: b ? b.acc : null, plays: b ? b.plays : 0 };
+  });
+});
+// the rate that puts a map at an MSD (MSD goes up with the rate)
+ipcMain.handle("libraryRateFor", async (_e, { file, target }) => {
+  const text = await readOsu(file);
+  const msdAt = async (r) => {
+    const x = await helperCall({ cmd: "dan", text, rate: r, od: null }, 20000);
+    return x && x.msd != null ? x.msd : null;
+  };
+  let lo = 0.5, hi = 2.0;
+  const a = await msdAt(lo), b = await msdAt(hi);
+  if (a == null || b == null) throw new Error("The dan calculator couldn't rate this map.");
+  if (target <= a) return { rate: lo, msd: a, limit: "low" };
+  if (target >= b) return { rate: hi, msd: b, limit: "high" };
+  for (let k = 0; k < 9; k++) {
+    const mid = (lo + hi) / 2, m = await msdAt(mid);
+    if (m == null) break;
+    if (m < target) lo = mid;
+    else hi = mid;
+  }
+  const rate = Math.round(((lo + hi) / 2) * 20) / 20; // to 0.05x
+  return { rate, msd: await msdAt(rate) };
+});
+ipcMain.handle("audioBytes", async (_e, file, name) => {
+  const base = path.dirname(path.resolve(String(file || "")));
+  const full = path.resolve(base, String(name || ""));
+  if (!full.startsWith(base + path.sep)) throw new Error("Outside the song's folder.");
+  try { return new Uint8Array(await fs.promises.readFile(full)); }
+  catch { return null; } // missing audio or background: the page shows nothing for it
+});
+// scan once in the background after the Songs folder is known
+let libraryAuto = false;
+setInterval(() => {
+  if (libraryAuto || !songsFolder() || library.isScanning()) return;
+  libraryAuto = true;
+  scanLibrary().catch(() => {});
+}, 20000);
 
 // the session summary on Discord when the app closes (text only)
 function sessionText(s) {
@@ -1977,6 +2086,7 @@ function isTosuUrl(u) {
 
 app.whenReady().then(() => {
   history.init(app.getPath("userData"));
+  library.init(app.getPath("userData"));
   pendingUpdateResult = takeUpdateResult();
   setTimeout(startHashi, 1500);
   if (settings.lnBar) setTimeout(openLnBar, 1200);

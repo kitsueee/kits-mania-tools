@@ -1,0 +1,229 @@
+// The library page: your Songs folder's osu!mania maps with MSD, pattern mix, PB and predicted
+// accuracy; filters; and the practice planner, which finds your weakest pattern and maps to train it.
+(() => {
+  if (window.top !== window) document.documentElement.classList.add("in-hub");
+  const $ = (s) => document.querySelector(s);
+  const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const pct = (a, d = 2) => (a == null || !isFinite(a) ? "–" : `${a.toFixed(d)}%`);
+  const desk = window.desk;
+  const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
+  let maps = [], history = [], models = {}, view = { keys: "all", sort: "msd" };
+
+  const toast = (t, bad) => {
+    const el = $("#toast");
+    el.innerHTML = t;
+    el.className = bad ? "err" : "";
+    el.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => (el.hidden = true), 6000);
+  };
+  const share = (m, k) => (m.notes ? (m.patterns[k] || 0) / m.notes : 0);
+  const topPattern = (m) => Object.keys(PAT).reduce((b, k) => (share(m, k) > share(m, b) ? k : b), "stream");
+  const fmtLen = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+
+  function model(keys) {
+    if (!(keys in models)) models[keys] = window.MFPredict ? MFPredict.build(history, keys) : null;
+    return models[keys];
+  }
+  function predicted(m) {
+    const md = model(m.keys);
+    if (!md || !md.ready || m.msd == null) return null;
+    const p = MFPredict.predict(md, m.msd, m.patterns);
+    return p ? p.acc : null;
+  }
+
+  // ---------- filters ----------
+  function buildKeys() {
+    const ks = [...new Set(maps.map((m) => m.keys))].sort((a, b) => a - b);
+    $("#keys").innerHTML = [`<button data-v="all">All keys</button>`, ...ks.map((k) => `<button data-v="${k}">${k}K</button>`)].join("");
+    for (const b of $("#keys").children) b.classList.toggle("on", b.dataset.v === String(view.keys));
+  }
+  $("#keys").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    view.keys = b.dataset.v;
+    buildKeys();
+    render();
+  });
+  ["#q", "#msdMin", "#msdMax", "#focus", "#lenMin", "#lenMax", "#played", "#hideRates", "#sort"].forEach((id) => $(id).addEventListener("input", render));
+  function filtered() {
+    const q = $("#q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const lo = parseFloat($("#msdMin").value), hi = parseFloat($("#msdMax").value);
+    const lmin = parseFloat($("#lenMin").value) * 60000, lmax = parseFloat($("#lenMax").value) * 60000;
+    const focus = $("#focus").value, played = $("#played").value, hide = $("#hideRates").checked;
+    return maps.filter((m) => {
+      if (view.keys !== "all" && m.keys !== +view.keys) return false;
+      if (hide && m.rate) return false;
+      if (isFinite(lo) && !(m.msd >= lo)) return false;
+      if (isFinite(hi) && !(m.msd <= hi)) return false;
+      if (isFinite(lmin) && m.length < lmin) return false;
+      if (isFinite(lmax) && m.length > lmax) return false;
+      if (focus && share(m, focus) < 0.35) return false;
+      if (played === "yes" && m.pb == null) return false;
+      if (played === "no" && m.pb != null) return false;
+      if (q.length) {
+        const t = `${m.title} ${m.artist} ${m.creator} ${m.version} ${m.tags}`.toLowerCase();
+        if (!q.every((w) => t.includes(w))) return false;
+      }
+      return true;
+    });
+  }
+  function render() {
+    const sort = $("#sort").value;
+    let rows = filtered();
+    const key = { msd: (m) => m.msd ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => (m._pred = predicted(m)) ?? -1, added: (m) => m.added || 0 }[sort];
+    rows.sort((a, b) => (sort === "title" ? (key(a) < key(b) ? -1 : 1) : key(b) - key(a)) * (sort === "msd" ? -1 : 1));
+    $("#count").textContent = `${rows.length} of ${maps.length} maps${rows.length > 400 ? " (first 400 shown)" : ""}`;
+    $("#maps tbody").innerHTML =
+      rows
+        .slice(0, 400)
+        .map((m, i) => {
+          const pr = m._pred !== undefined ? m._pred : predicted(m);
+          const mix = Object.keys(PAT).filter((k) => m.patterns[k]).map((k) => `<i style="width:${share(m, k) * 100}%;background:${PAT[k][1]}"></i>`).join("");
+          const top = topPattern(m);
+          return `<tr data-i="${maps.indexOf(m)}"><td class="map">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div></td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
+        })
+        .join("") || `<tr><td colspan="8" class="notyet">${maps.length ? "No maps match." : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
+  }
+
+  // ---------- row actions ----------
+  $("#maps").addEventListener("click", async (e) => {
+    const b = e.target.closest("button");
+    const tr = e.target.closest("tr[data-i]");
+    if (!b || !tr) return;
+    const m = maps[+tr.dataset.i];
+    if (b.dataset.a === "preview") window.top.postMessage({ kmt: "go", page: "replay", arg: `preview:${m.file}` }, "*");
+    else if (b.dataset.a === "pack") {
+      let pack = "Practice";
+      try {
+        pack = localStorage.getItem("kmtPack") || pack;
+      } catch {}
+      try {
+        const r = await desk.toolsPack({ file: m.file, pack });
+        toast(`${r.items[0].skipped ? "Already in" : "Added to"} the "${esc(pack)}" pack.`);
+      } catch (err) {
+        toast(esc(err.message), true);
+      }
+    } else if (b.dataset.a === "rate") {
+      const td = b.parentElement;
+      const lvl = level(m.keys);
+      td.innerHTML = `<span class="rateto">MSD <input type="number" step="0.5" value="${lvl != null ? lvl.toFixed(1) : m.msd != null ? (m.msd + 1).toFixed(1) : "20"}" /><button data-a="dorate">Make</button></span>`;
+      td.querySelector("input").focus();
+    } else if (b.dataset.a === "dorate") {
+      const target = parseFloat(b.parentElement.querySelector("input").value);
+      if (!isFinite(target)) return;
+      b.disabled = true;
+      b.textContent = "…";
+      try {
+        const r = await desk.libraryRateFor({ file: m.file, target });
+        if (r.limit) {
+          toast(r.limit === "high" ? `Even at 2x this map is only MSD ${r.msd.toFixed(2)}, so nothing was made. Pick a harder map.` : `Even at 0.5x this map is MSD ${r.msd.toFixed(2)}, so nothing was made. Pick an easier map.`, true);
+        } else if (r.rate === 1) toast(`That's about this map's own MSD (1x: ${r.msd.toFixed(2)}), so nothing was made.`);
+        else {
+          const res = await desk.toolsRate({ file: m.file, rates: [r.rate], pitch: false });
+          toast(`Made a ${r.rate}x copy at MSD ${r.msd.toFixed(2)}.${res.refreshed === "ok" ? " Added to osu!." : " Press F5 in song select to see it."}`);
+          load();
+        }
+      } catch (err) {
+        toast(esc(String(err.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")), true);
+      }
+    }
+  });
+
+  // ---------- practice planner ----------
+  // your level: the MSD where your overall line gives 96%
+  function level(keys) {
+    const md = model(keys);
+    if (!md || !md.ready || !md.overall || md.overall.b >= 0) return null;
+    return Math.max(md.xmin - 1, Math.min(md.xmax + 1, (96 - md.overall.a) / md.overall.b));
+  }
+  function mainKeys() {
+    const n = {};
+    for (const p of history) n[p.keys] = (n[p.keys] || 0) + 1;
+    return +Object.keys(n).sort((a, b) => n[b] - n[a])[0] || 4;
+  }
+  function renderPlan() {
+    const el = $("#plan");
+    const keys = mainKeys(), md = model(keys);
+    if (!md || !md.ready) {
+      el.innerHTML = `<h2>Practice planner</h2><div class="sub">Finds your weakest pattern and maps in your library to train it. It needs ${md ? Math.max(1, md.need - md.plays) : 6} more finished ${keys}K play${md && md.need - md.plays === 1 ? "" : "s"} with the dan calculator on.</div>`;
+      return;
+    }
+    const L = level(keys);
+    const at = (f) => f.a + f.b * L;
+    const overall = at(md.overall);
+    const deltas = Object.entries(md.fams).map(([k, f]) => [k, at(f) - overall]).sort((a, b) => a[1] - b[1]);
+    if (!deltas.length) {
+      el.innerHTML = `<h2>Practice planner</h2><div class="sub">Not enough plays with pattern detail yet.</div>`;
+      return;
+    }
+    const weakest = deltas[0][0];
+    const picks = maps
+      .filter((m) => m.keys === keys && !m.rate && m.msd != null && m.msd >= L - 1.5 && m.msd <= L + 0.6 && share(m, weakest) >= 0.35)
+      .sort((a, b) => share(b, weakest) - share(a, weakest))
+      .slice(0, 10);
+    el.innerHTML = `<h2>Practice planner · ${keys}K</h2>
+      <div class="sub">Your level is about <b>MSD ${L.toFixed(1)}</b> (where you'd get 96%). Against your average there, by pattern:</div>
+      <div class="weak">${deltas.map(([k, d], i) => `<span class="${i === 0 ? "worst" : ""}">${PAT[k][0]} <b>${d >= 0 ? "+" : ""}${d.toFixed(2)}%</b></span>`).join("")}</div>
+      <div class="sub">Your weakest is <b>${PAT[weakest][0].toLowerCase()}</b>. ${picks.length ? `These ${picks.length} maps are mostly ${PAT[weakest][0].toLowerCase()}, around your level:` : `No maps in your library are mostly ${PAT[weakest][0].toLowerCase()} around MSD ${L.toFixed(1)}. Try rate copies of easier ones (Rate to… below).`}</div>
+      ${picks.length ? `<div class="row">${picks.map((m) => `<button data-plan="${maps.indexOf(m)}" title="${esc(m.artist)} · MSD ${m.msd.toFixed(2)}">${esc(m.title)} [${esc(m.version)}] · ${m.msd.toFixed(1)}</button>`).join("")}</div>
+      <div class="row" style="margin-top:10px"><button class="main" id="planPack">Put them in a practice pack, "Practice - ${PAT[weakest][0]}"</button></div>` : ""}`;
+    el.dataset.weakest = weakest;
+    el.picks = picks;
+  }
+  $("#plan").addEventListener("click", async (e) => {
+    const p = e.target.closest("[data-plan]");
+    if (p) {
+      $("#q").value = maps[+p.dataset.plan].title;
+      return render();
+    }
+    if (e.target.id === "planPack") {
+      const el = $("#plan"), pack = `Practice - ${PAT[el.dataset.weakest][0]}`;
+      e.target.disabled = true;
+      let n = 0;
+      for (const m of el.picks || []) {
+        try {
+          const r = await desk.toolsPack({ file: m.file, pack });
+          if (!r.items[0].skipped) n++;
+        } catch {}
+      }
+      e.target.disabled = false;
+      toast(`Added ${n} map${n === 1 ? "" : "s"} to "${esc(pack)}". Press F5 in osu!'s song select to see the pack.`);
+    }
+  });
+
+  // ---------- loading and scanning ----------
+  async function showInfo() {
+    const i = await desk.libraryInfo();
+    const ago = i.scannedAt ? Math.round((Date.now() - i.scannedAt) / 60000) : null;
+    $("#libInfo").innerHTML = i.scanning ? `Scanning your Songs folder…<span class="scanbar"><i id="scanFill" style="width:0"></i></span>` : i.scannedAt ? `${i.maps} maps · scanned ${ago < 1 ? "just now" : ago < 60 ? `${ago} min ago` : `${Math.round(ago / 60)} h ago`}` : i.songsKnown ? "Not scanned yet" : "Open osu! with tosu running, and hover a map, so the app knows your Songs folder";
+  }
+  async function load() {
+    [maps, history] = await Promise.all([desk.libraryList(), desk.historyAll()]);
+    history = history || [];
+    models = {};
+    buildKeys();
+    render();
+    renderPlan();
+    showInfo();
+  }
+  $("#rescan").addEventListener("click", async () => {
+    $("#rescan").disabled = true;
+    showInfo();
+    try {
+      await desk.libraryScan();
+    } catch (err) {
+      toast(esc(String(err.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")), true);
+    }
+    $("#rescan").disabled = false;
+    load();
+  });
+  desk.on("libraryProgress", (p) => {
+    const f = $("#scanFill");
+    if (!f) showInfo();
+    else f.style.width = `${(p.done / p.total) * 100}%`;
+  });
+  desk.on("libraryChanged", load);
+  desk.on("historyChanged", load);
+  load();
+})();

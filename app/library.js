@@ -1,0 +1,157 @@
+// Your map library: every osu!mania difficulty in the Songs folder, with its key count, length, long
+// notes, pattern mix and MSD (from the dan calculator), kept in library.json so a rescan only reads
+// maps that are new or changed.
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const engine = require("./renderer/js/engine.js");
+const maptools = require("./maptools");
+
+let file = null, cache = null, scanning = null;
+
+function init(dir) {
+  file = path.join(dir, "library.json");
+}
+function load() {
+  if (cache) return cache;
+  try {
+    cache = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    cache = { songs: "", maps: {} };
+  }
+  if (!cache.maps) cache.maps = {};
+  return cache;
+}
+function save() {
+  try {
+    fs.writeFileSync(file, JSON.stringify(cache));
+  } catch {}
+}
+
+// the same pattern families as the overlay (display.js classify)
+function classify(notes, rate) {
+  const out = new Array(notes.length);
+  const taps = [];
+  notes.forEach((n, i) => (n.end != null ? (out[i] = "ln") : taps.push(i)));
+  taps.sort((a, b) => notes[a].time - notes[b].time);
+  const rows = [];
+  for (const i of taps) {
+    const last = rows[rows.length - 1];
+    if (last && notes[i].time - last.time <= 8) last.idx.push(i), last.cols.add(notes[i].col);
+    else rows.push({ time: notes[i].time, idx: [i], cols: new Set([notes[i].col]) });
+  }
+  const near = 400 * (rate || 1);
+  const jackWith = (a, b) => b && Math.abs(a.time - b.time) <= near && [...a.cols].some((c) => b.cols.has(c));
+  rows.forEach((r, k) => {
+    const prev = rows[k - 1], next = rows[k + 1];
+    const jp = jackWith(r, prev), jn = jackWith(r, next);
+    let kind;
+    if (jp || jn) kind = r.idx.length > 1 || (jp && prev.idx.length > 1) || (jn && next.idx.length > 1) ? "chordjack" : "jack";
+    else kind = r.idx.length > 2 ? "handstream" : r.idx.length > 1 ? "jumpstream" : "stream";
+    for (const i of r.idx) out[i] = kind;
+  });
+  return out;
+}
+
+// one difficulty's entry (without MSD, which comes from the calculator)
+function describe(full, text) {
+  const doc = maptools.parseOsuFile(text);
+  const i = maptools.info(doc);
+  if (i.mode !== 3) return null;
+  const m = engine.parseOsu(text);
+  if (!m.notes.length) return null;
+  const first = Math.min(...m.notes.map((n) => n.time)), last = Math.max(...m.notes.map((n) => (n.end != null ? n.end : n.time)));
+  const pats = {};
+  for (const k of classify(m.notes, 1)) pats[k] = (pats[k] || 0) + 1;
+  const bgLine = (doc.sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
+  return {
+    file: full,
+    folder: path.basename(path.dirname(full)),
+    md5: crypto.createHash("md5").update(text, "utf8").digest("hex"),
+    title: i.title, artist: i.artist, creator: i.creator, version: i.version, tags: i.tags.slice(0, 300),
+    keys: m.keys, od: i.od, hp: i.hp, audio: i.audio, bg: bgLine ? bgLine.split('"')[1] : "",
+    notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first),
+    patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, dan: null,
+  };
+}
+
+// walk Songs/<set>/<diff>.osu; dan(text) gives { msd, dan } for a map
+async function scan(songs, dan, onProgress) {
+  if (scanning) return scanning;
+  scanning = (async () => {
+    load();
+    if (cache.songs !== songs) cache = { songs, maps: {} };
+    const seen = new Set();
+    let sets = [];
+    try {
+      sets = await fs.promises.readdir(songs, { withFileTypes: true });
+    } catch {
+      throw new Error("Couldn't read the Songs folder.");
+    }
+    const files = [];
+    for (const d of sets) {
+      if (!d.isDirectory()) continue;
+      let names = [];
+      try {
+        names = await fs.promises.readdir(path.join(songs, d.name));
+      } catch {
+        continue;
+      }
+      for (const n of names) if (/\.osu$/i.test(n)) files.push(path.join(songs, d.name, n));
+    }
+    let done = 0, added = 0, lastSave = Date.now();
+    for (const f of files) {
+      seen.add(f);
+      done++;
+      let st;
+      try {
+        st = await fs.promises.stat(f);
+      } catch {
+        continue;
+      }
+      const old = cache.maps[f];
+      if (old && old.mtime === st.mtimeMs && old.size === st.size && old.msdDone) {
+        if (done % 200 === 0 && onProgress) onProgress(done, files.length, added);
+        continue;
+      }
+      try {
+        const text = await fs.promises.readFile(f, "utf8");
+        const rec = describe(f, text);
+        if (rec) {
+          rec.mtime = st.mtimeMs;
+          rec.size = st.size;
+          rec.added = old ? old.added : Date.now();
+          if (rec.keys >= 4 && rec.keys <= 8) {
+            const r = await dan(text);
+            if (r && !r.error && r.msd != null) {
+              rec.msd = Math.round(r.msd * 100) / 100;
+              rec.dan = r.dan ? `${r.dan.label}${r.dan.ln ? " (LN)" : ""}` : null;
+            }
+          }
+          rec.msdDone = true;
+          cache.maps[f] = rec;
+          added++;
+        } else cache.maps[f] = { file: f, mtime: st.mtimeMs, size: st.size, msdDone: true, skip: true };
+      } catch {}
+      if (onProgress && (done % 20 === 0 || done === files.length)) onProgress(done, files.length, added);
+      if (Date.now() - lastSave > 5000) {
+        save();
+        lastSave = Date.now();
+      }
+    }
+    for (const f of Object.keys(cache.maps)) if (!seen.has(f)) delete cache.maps[f];
+    cache.scannedAt = Date.now();
+    save();
+    return { maps: list().length, added };
+  })();
+  try {
+    return await scanning;
+  } finally {
+    scanning = null;
+  }
+}
+const list = () => Object.values(load().maps).filter((m) => !m.skip);
+const isScanning = () => !!scanning;
+const info = () => ({ songs: load().songs, scannedAt: cache.scannedAt || null, maps: list().length, scanning: !!scanning });
+
+module.exports = { init, scan, list, info, isScanning, classify, describe };

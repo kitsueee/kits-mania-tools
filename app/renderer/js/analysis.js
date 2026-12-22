@@ -161,11 +161,58 @@
   }
 
   // ---------- the play ----------
-  let rec = null, data = null, all = [];
+  let rec = null, data = null, all = [], cmp = null, cmpRec = null, detailed = new Set();
   function accOf(c) {
     const n = c.reduce((a, b) => a + b, 0);
     return n ? (c.reduce((a, v, j) => a + v * PTS[j], 0) / (300 * n)) * 100 : null;
   }
+  function notesOf(d) {
+    const rate = d.rate || 1;
+    return d.notes.map((n, i) => ({ t: n[0] / rate, col: n[1], ln: !!n[2], j: d.judgements[i] === "-" ? null : +d.judgements[i], p: d.patterns[i] })).filter((n) => n.j != null).sort((a, b) => a.t - b.t);
+  }
+  function runCurve(notes) {
+    const t0 = notes[0].t, step = Math.max(1, Math.floor(notes.length / 400)), run = [];
+    let sum = 0;
+    notes.forEach((n, i) => {
+      sum += PTS[n.j];
+      if (i % step === 0 || i === notes.length - 1) run.push({ x: n.t - t0, y: (sum / (300 * (i + 1))) * 100 });
+    });
+    return run;
+  }
+  // the other plays of this map (same rate) that have their detail saved
+  function setupCompare() {
+    const others = all.filter((p) => p.checksum === rec.checksum && p.at !== rec.at && Math.abs((p.rate || 1) - (rec.rate || 1)) < 0.001 && detailed.has(p.at)).sort((a, b) => b.at - a.at);
+    $("#cmpCard").hidden = !others.length || !(data && data.judgements);
+    if ($("#cmpCard").hidden) return;
+    const best = others.reduce((b, p) => (!b || p.acc > b.acc ? p : b), null);
+    $("#cmpSel").innerHTML = `<option value="">nothing</option>` + others.map((p) => `<option value="${p.at}">${new Date(p.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${pct(p.acc)}${p === best ? " · your best" : ""}</option>`).join("");
+    if (cmpRec) $("#cmpSel").value = String(cmpRec.at);
+  }
+  async function pickCompare(at) {
+    cmpRec = at ? all.find((p) => p.at === +at) : null;
+    cmp = cmpRec ? await window.desk.playLoad(cmpRec.at) : null;
+    render();
+  }
+  function compareTable(notes) {
+    if (!cmp || !cmp.judgements) return "";
+    const other = notesOf(cmp);
+    const per = (ns) => {
+      const o = {};
+      for (const n of ns) (o[n.p] ||= [0, 0, 0, 0, 0, 0])[n.j]++;
+      return o;
+    };
+    const a = per(notes), b = per(other);
+    const cnt = (ns) => ns.reduce((c, n) => (c[n.j]++, c), [0, 0, 0, 0, 0, 0]);
+    const ca = cnt(notes), cb = cnt(other);
+    const d = (x, y, inv) => {
+      if (x == null || y == null) return "";
+      const v = x - y;
+      return `<span class="${(inv ? -v : v) >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${v.toFixed(2)}${inv ? "" : "%"}</span>`;
+    };
+    const rows = [[`Accuracy`, rec.acc, cmpRec.acc]].concat(Object.keys(PAT).filter((k) => (a[k] && a[k].reduce((x, y) => x + y, 0) >= 10) || (b[k] && b[k].reduce((x, y) => x + y, 0) >= 10)).map((k) => [PAT[k][0], a[k] ? accOf(a[k]) : null, b[k] ? accOf(b[k]) : null]));
+    return `<table><thead><tr><th></th><th>This play</th><th>${esc(new Date(cmpRec.at).toLocaleDateString())}</th><th>Change</th></tr></thead><tbody>${rows.map(([l, x, y]) => `<tr><td>${esc(l)}</td><td>${pct(x)}</td><td>${pct(y)}</td><td>${d(x, y)}</td></tr>`).join("")}<tr><td>Misses</td><td>${ca[5]}</td><td>${cb[5]}</td><td>${(() => { const v = ca[5] - cb[5]; return `<span class="${v <= 0 ? "up" : "down"}">${v > 0 ? "+" : ""}${v}</span>`; })()}</td></tr></tbody></table>`;
+  }
+
   function render() {
     hideTip();
     if (!rec) {
@@ -200,6 +247,7 @@
       .join("");
 
     renderHistory();
+    setupCompare();
     const detail = !!(data && data.judgements);
     for (const id of ["#cCurve", "#cLoss", "#cPat", "#cJudge", "#cHold"]) $(id).closest(".card").hidden = !detail;
     $("#nodetail").hidden = detail;
@@ -228,10 +276,16 @@
     const bins = Array.from({ length: parts }, () => [0, 0, 0, 0, 0, 0]);
     for (const n of notes) bins[Math.min(parts - 1, Math.floor(((n.t - t0) / (t1 - t0 || 1)) * parts))][n.j]++;
     const sec = bins.map((b, i) => ({ x: ((i + 0.5) / parts) * (t1 - t0), y: accOf(b), note: `${b.reduce((a, v) => a + v, 0)} notes` })).filter((p) => p.y != null);
-    lineChart($("#cCurve"), [
+    const series = [
       { name: "Running total", color: css("--s1"), points: run },
       { name: "Each part", color: css("--s2"), points: sec },
-    ], { xFmt: mmss, yMax: 100.2 });
+    ];
+    if (cmp && cmp.judgements) {
+      const other = notesOf(cmp);
+      if (other.length) series.push({ name: `Running total, ${new Date(cmpRec.at).toLocaleDateString()}`, color: css("--s3"), points: runCurve(other) });
+    }
+    lineChart($("#cCurve"), series, { xFmt: mmss, yMax: 100.2 });
+    $("#cmpBody").innerHTML = compareTable(notes);
 
     // accuracy lost per pattern, and accuracy on each
     const per = {};
@@ -338,8 +392,11 @@
     rz = setTimeout(render, 120);
   });
   (async () => {
-    [rec, data, all] = await Promise.all([window.desk.historyGet(at), window.desk.playLoad(at), window.desk.historyAll()]);
+    let ids;
+    [rec, data, all, ids] = await Promise.all([window.desk.historyGet(at), window.desk.playLoad(at), window.desk.historyAll(), window.desk.playsWithAnalysis()]);
     all = all || [];
+    detailed = new Set(ids || []);
+    $("#cmpSel").addEventListener("change", (e) => pickCompare(e.target.value));
     render();
   })();
 })();

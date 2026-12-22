@@ -19,13 +19,21 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 
 ## Screenshots
 
-**The hub** (Ctrl+Alt+H, or click the tray icon): Home shows the map you're hovering in osu! (your PB, the predicted accuracy, MSD and its pattern mix), your last play (accuracy, against the prediction, how each part went and what cost you the most) and this session. Progress, Analysis, Map tools, the Replay renderer and Settings are pages in the same window.
+**The hub** (Ctrl+Alt+H, or click the tray icon): Home shows the map you're hovering in osu! (your PB, the predicted accuracy, MSD and its pattern mix), your last play (accuracy, against the prediction, how each part went and what cost you the most) and this session. Progress, Library, Music, Analysis, Map tools, the Replay renderer and Settings are pages in the same window.
 
 ![The hub](docs/screenshots/hub.png)
 
 **Live overlay** (here on the results screen): per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, the predicted accuracy, your PB, accuracy per pattern, and the map's density along the bottom, coloured by how each part went with your weakest part marked.
 
 ![Live overlay](docs/screenshots/overlay.png)
+
+**Library:** every mania map in your Songs folder with MSD, patterns, your PB and the predicted accuracy, with the practice planner on top.
+
+![Library](docs/screenshots/library.png)
+
+**Music:** your songs, at any speed, with or without the pitch change.
+
+![Music](docs/screenshots/music.png)
 
 **Score image:** what **Copy score** puts on the clipboard and what's posted to Discord.
 
@@ -80,7 +88,9 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 ### The hub
 One window for everything that isn't the overlay. Open it with the **Hub** button on the overlay, **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens with the app too (turn that off in Settings → Look → Open the hub when the app starts).
 - **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix; your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
-- **Progress**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
+- **Progress**, **Library**, **Music**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
+- **Command palette:** press **Ctrl+K** anywhere in the hub and type to jump to a page, a settings section or a command (copy score, send to Discord, preview the hovered map, the practice planner…)
+- **Themes:** pick the accent colour in Settings → Look → Theme (lavender, ocean, mint, rose, amber, crimson or mono)
 - The sidebar shows whether tosu is running, Hashi, your Discord webhook, and when there's an update
 
 ### Progress and dans
@@ -93,6 +103,15 @@ Your plays are saved only on your PC, in `history.jsonl` in the app's data folde
 
 Progress also has a **Plays** tab with every saved play and its predicted accuracy; open one to analyse it (or click a dot on the accuracy chart). The **Rates** chart shows your average accuracy at each rate.
 
+### Map library
+The hub's **Library** page lists every mania map in your Songs folder. It reads them in the background the first time (later only new or changed maps), with each map's MSD, dan, length and pattern mix.
+- Search by title, artist, mapper, difficulty or tags, and filter by key count, MSD, the pattern it's mostly made of, length and whether you've played it. Rate copies are hidden unless you want them.
+- Each map shows your PB and its predicted accuracy, with buttons to **Preview** it, **Rate to…** an MSD you type (the app finds the rate that gets there and makes the copy; it says so if no rate between 0.5x and 2x reaches it) or add it to a **Pack**
+- **Practice planner:** works out your level (the MSD where you'd get about 96%), which pattern family you're weakest at for that level, and picks maps around your level that are mostly that pattern. One button puts them in a practice pack.
+
+### Music player
+The hub's **Music** page plays the songs in your Songs folder, one entry per song, with the map's background as cover art. Search, previous/next, shuffle, volume, and a speed from 0.25x to 3x with or without changing the pitch, so you can hear what a rate sounds like. **Play the hovered map** plays the song you're on in osu!.
+
 ### Play analysis
 Open it with **Ctrl+Alt+A** (your last play), the hub's Analysis page, or Progress → Plays. It shows:
 - Accuracy, the predicted accuracy before the play and how you did against it, judgements, MSD, pp, pauses and LN release
@@ -101,6 +120,7 @@ Open it with **Ctrl+Alt+A** (your last play), the hub's Analysis page, or Progre
 - **Judgements per key**
 - **Key hold times:** how long you hold taps on each key, as a histogram with the median, from the replay osu! saves (long notes left out)
 - **Your plays on this map** at that rate
+- **Compare with** another play of the same map and rate: accuracy, each pattern and misses side by side with the change, and its running accuracy on the same chart
 - **Save image** (PNG of the whole page) and **Save JSON** (the play and every note's judgement)
 
 The detail for each play is saved in `plays\` in the app's data folder, from 2.0 on. Plays from before only have their summary.
@@ -113,9 +133,11 @@ A small card over osu! with your accuracy, pp, combo, unstable rate, judgements,
 
 ### Map tools
 Open it in the hub (Map tools). It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
-- **Rate copies:** one or many rates (a list, or a range with a step, up to 128 at once), keeping the pitch or changing it. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
+- **Rate copies:** one or many rates (a list, or a range with a step, up to 128 at once), keeping the pitch or changing it, for this difficulty, every difficulty in the song, or every difficulty in a folder you choose. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
 - **Split:** at the map's breaks and at long gaps with no notes, either as one difficulty per part in the same song, or as separate songs with the audio cut.
 - **Marathon:** maps of the same key count one after another, with a gap you choose, in a new song folder "KMT Marathon - title". Each song keeps its own timing and scroll speed.
+- **Practice pack:** copies the hovered difficulty (with its audio and background) into one song folder, "KMT Practice - name", so your practice maps sit together
+- **Convert:** turns Quaver (`.qua`) and StepMania (`.sm`, `.ssc`) charts into osu!mania maps, with their audio, background, timing, BPM changes, stops, scroll speed changes and long notes, at the OD you pick. Each song goes into its own folder "KMT Converted - artist - title".
 - **Metadata:** change title, artist, creator, difficulty name, source, tags, OD or HP on many maps at once, with `{v}` standing for the old value (like `{v} practice`). Every file is backed up first and you can restore any change. This edits the .osu files themselves, so osu! sees them as edited maps.
 
 Originals are never changed except by the metadata editor. New maps go into osu! by themselves: the app switches to osu! and presses F5 in song select to refresh the song list (only in song select; turn it off in Settings → Progress & tools). FFmpeg comes with the app for the audio work, nothing to install.
@@ -133,6 +155,8 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 ### Replay renderer
 - Plays osu!mania `.osr` replays with your skin, laid out the way osu! does (hit position, column widths, upscroll, hold bodies, judgements)
 - Combo numbers in your skin's combo font, and hitsounds (the map's, then your skin's, or "Skin only")
+- **Key overlay:** each key lights up while held, with its press count, and keys per second
+- **Preview the hovered map:** plays the map you're on in osu! as a perfect play with your skin and its audio
 - Exports MP4 video in the background, much faster than real time, with a progress bar
 
 ### Other
@@ -161,6 +185,7 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 | Ctrl+Alt+P | Open Progress and dans |
 | Ctrl+Alt+A | Analyse your last play |
 | Ctrl+Alt+I | Move/resize the in-game overlay (double-click it to lock) |
+| Ctrl+K | Command palette (in the hub) |
 
 ## Setting things up
 

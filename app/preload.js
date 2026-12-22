@@ -39,6 +39,11 @@ contextBridge.exposeInMainWorld("desk", {
   playsWithAnalysis: () => ipcRenderer.invoke("playsWithAnalysis"),
   openAnalysis: (at) => ipcRenderer.send("openAnalysis", at),
   analysisExport: (at, kind) => ipcRenderer.invoke("analysisExport", at, kind),
+  libraryScan: () => ipcRenderer.invoke("libraryScan"),
+  libraryInfo: () => ipcRenderer.invoke("libraryInfo"),
+  libraryList: () => ipcRenderer.invoke("libraryList"),
+  libraryRateFor: (o) => ipcRenderer.invoke("libraryRateFor", o),
+  audioBytes: (file, name) => ipcRenderer.invoke("audioBytes", file, name),
   hoverInfo: (info) => ipcRenderer.send("hoverInfo", info),
   getHoverInfo: () => ipcRenderer.invoke("getHoverInfo"),
   openHub: (page, arg) => ipcRenderer.send("openHub", page, arg),
@@ -50,6 +55,8 @@ contextBridge.exposeInMainWorld("desk", {
   toolsRate: (o) => ipcRenderer.invoke("toolsRate", o),
   toolsPickFolder: () => ipcRenderer.invoke("toolsPickFolder"),
   toolsPack: (o) => ipcRenderer.invoke("toolsPack", o),
+  toolsPickCharts: () => ipcRenderer.invoke("toolsPickCharts"),
+  toolsConvert: (o) => ipcRenderer.invoke("toolsConvert", o),
   toolsPacks: () => ipcRenderer.invoke("toolsPacks"),
   toolsSplit: (o) => ipcRenderer.invoke("toolsSplit", o),
   toolsMarathon: (o) => ipcRenderer.invoke("toolsMarathon", o),
@@ -66,7 +73,7 @@ contextBridge.exposeInMainWorld("desk", {
   lnBarMove: (phase, dx, dy, mode) => ipcRenderer.send("lnBarMove", phase, dx, dy, mode),
   lnBarSetMoving: (on) => ipcRenderer.send("lnBarSetMoving", on),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

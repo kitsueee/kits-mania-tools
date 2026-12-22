@@ -1,0 +1,34 @@
+/* the library page (on top of progress.css) */
+button.act, .row button, .plan button { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: 700 13px "Outfit", "Segoe UI", sans-serif; padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+button.act:hover, .row button:hover, .plan button:hover { background: rgba(255, 255, 255, 0.12); }
+.plan button.main { background: var(--accent); border-color: var(--accent); color: #14141c; }
+.card { background: var(--card); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.fbar label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 13px; font-weight: 600; }
+.fbar input[type="number"] { width: 64px; background: #121218; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.fbar select { background: #121218; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.fbar input[type="search"] { width: min(340px, 100%); }
+.count { margin: 2px 2px 8px; }
+#maps td.map { min-width: 240px; }
+#maps td.map .a { color: var(--dim); font-size: 12px; }
+#maps .mixbar { display: flex; width: 120px; height: 8px; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.06); }
+#maps .mixbar i { display: block; height: 100%; }
+#maps .top { font-size: 11.5px; color: var(--dim); margin-top: 3px; }
+#maps .pbv { color: var(--gold); font-weight: 800; }
+#maps .pred { color: #c9cbff; font-weight: 700; }
+#maps td.acts { white-space: nowrap; }
+#maps td.acts button { border: 1px solid var(--line); background: #22222d; color: var(--text); font: 700 12px "Outfit", "Segoe UI", sans-serif; padding: 4px 9px; border-radius: 7px; cursor: pointer; margin-left: 4px; }
+#maps td.acts button:hover { background: #2d2d3b; }
+.rateto { display: inline-flex; gap: 4px; align-items: center; }
+.rateto input { width: 58px; background: #121218; border: 1px solid var(--line); color: var(--text); border-radius: 7px; padding: 3px 6px; font: inherit; font-size: 12px; }
+.plan h2 { margin: 0 0 4px; font-size: 16px; }
+.plan .sub { color: var(--dim); font-size: 13px; margin-bottom: 10px; }
+.plan .weak { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 12px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.plan .weak b { color: var(--text); }
+.plan .weak .worst b { color: #ffb06b; }
+.plan .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: #0b0b10; border: 1px solid #34344a; border-radius: 10px; padding: 9px 14px; font-size: 13px; font-weight: 600; max-width: 80vw; z-index: 20; }
+#toast.err { color: #ff8a8a; }
+.scanbar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.06); overflow: hidden; width: 160px; display: inline-block; vertical-align: middle; margin-left: 8px; }
+.scanbar i { display: block; height: 100%; background: var(--accent); }
+.in-hub header h1 { display: none; }
