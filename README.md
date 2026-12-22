@@ -78,13 +78,13 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
 
 ### The hub
-One window for everything that isn't the overlay. Open it with **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens with the app too (turn that off in Settings → Look → Open the hub when the app starts).
+One window for everything that isn't the overlay. Open it with the **Hub** button on the overlay, **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens with the app too (turn that off in Settings → Look → Open the hub when the app starts).
 - **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix; your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
 - **Progress**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
 - The sidebar shows whether tosu is running, Hashi, your Discord webhook, and when there's an update
 
 ### Progress and dans
-Open it with **Ctrl+Alt+P**, the chart button in the toolbar, the tray, or Settings → Progress & tools.
+Open it with **Ctrl+Alt+P**, the hub, or the tray.
 - **Overview:** plays, average, best, new PBs, dan clears and time played, plus charts over time for accuracy (each play and the day's average), each hand, each pattern, each finger (per key mode) and LN release timing. Filter by key mode and by the last 7, 30 or 90 days or everything. Hover a chart for the details.
 - **Maps and PBs:** every map you've finished with its best accuracy, when you set it, plays and when you last played it. Search and sort.
 - **Dans:** each dan course you've played, whether you've cleared it and when you first did, your best and how many attempts.
@@ -94,7 +94,7 @@ Your plays are saved only on your PC, in `history.jsonl` in the app's data folde
 Progress also has a **Plays** tab with every saved play and its predicted accuracy; open one to analyse it (or click a dot on the accuracy chart). The **Rates** chart shows your average accuracy at each rate.
 
 ### Play analysis
-Open it with **Ctrl+Alt+A** (your last play), the magnifier button in the toolbar, the tray, or Progress → Plays. It shows:
+Open it with **Ctrl+Alt+A** (your last play), the hub's Analysis page, or Progress → Plays. It shows:
 - Accuracy, the predicted accuracy before the play and how you did against it, judgements, MSD, pp, pauses and LN release
 - **Accuracy through the map:** the running total, and each part of the map on its own
 - **Accuracy lost per pattern:** how much of the 100% each pattern family cost you, and your accuracy on each
@@ -112,7 +112,7 @@ Once you've finished 6 plays of a key count with the dan calculator on, the main
 A small card over osu! with your accuracy, pp, combo, unstable rate, judgements, and optionally each hand, your PB, the prediction and the dan. Clicks go through it, and it only shows while osu! is the window in front and you're playing (or also in song select, if you turn that on). It follows the osu! window when you move it. Turn it on in **Settings → Windows → In-game overlay**, pick what it shows, and place it with **Ctrl+Alt+I** (drag it, resize from the corner, double-click to lock). Works over borderless or windowed osu!, not exclusive fullscreen.
 
 ### Map tools
-Open it from Settings → Progress & tools, the wrench button in the toolbar or the tray. It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
+Open it in the hub (Map tools). It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
 - **Rate copies:** one or many rates (a list, or a range with a step, up to 128 at once), keeping the pitch or changing it. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
 - **Split:** at the map's breaks and at long gaps with no notes, either as one difficulty per part in the same song, or as separate songs with the audio cut.
 - **Marathon:** maps of the same key count one after another, with a gap you choose, in a new song folder "KMT Marathon - title". Each song keeps its own timing and scroll speed.
@@ -208,7 +208,7 @@ Turn it on in **Settings → Windows → LN release window**, choose a style, th
 
 ## Replay renderer
 
-Open **Replay Renderer** from the toolbar or tray. Choose the folder osu! exports replays to (F2 on the results screen, or a score's replay menu) to browse saved `.osr` files, or press **Load latest**. The renderer finds the matching beatmap in the Songs folder next to it (or choose a `.osu` file or Songs folder yourself) and uses the skin osu! has open through tosu (or choose a skin folder). Set the scroll speed with osu!'s 1–40 values, pick the hitsound source and volumes, then play, seek, or export a video. Map background images aren't included in renders.
+Open **Replay renderer** in the hub. Choose the folder osu! exports replays to (F2 on the results screen, or a score's replay menu) to browse saved `.osr` files, or press **Load latest**. The renderer finds the matching beatmap in the Songs folder next to it (or choose a `.osu` file or Songs folder yourself) and uses the skin osu! has open through tosu (or choose a skin folder). Set the scroll speed with osu!'s 1–40 values, pick the hitsound source and volumes, then play, seek, or export a video. Map background images aren't included in renders.
 
 ## Run from source
 

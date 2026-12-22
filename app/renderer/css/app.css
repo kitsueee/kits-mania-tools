@@ -469,3 +469,6 @@ label.srow:hover { background: rgba(255, 255, 255, 0.025); }
 
 /* settings inside the hub */
 body.in-hub #settings .s-head { display: none; }
+/* the toolbar's hub button, with its name */
+#bar button.hub { width: auto; display: flex; gap: 6px; padding: 0 10px 0 8px; font: 700 12.5px "Outfit", sans-serif; background: rgba(143, 147, 230, 0.22); }
+#bar button.hub:hover { background: rgba(143, 147, 230, 0.35); }
