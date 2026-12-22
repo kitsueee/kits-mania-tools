@@ -19,6 +19,10 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 
 ## Screenshots
 
+**The hub** (Ctrl+Alt+H, or click the tray icon): Home shows the map you're hovering in osu! (your PB, the predicted accuracy, MSD and its pattern mix), your last play (accuracy, against the prediction, how each part went and what cost you the most) and this session. Progress, Analysis, Map tools, the Replay renderer and Settings are pages in the same window.
+
+![The hub](docs/screenshots/hub.png)
+
 **Live overlay** (here on the results screen): per-finger and per-hand accuracy, judgements, early/late, LN release timing on your skin's long note, the predicted accuracy, your PB, accuracy per pattern, and the map's density along the bottom, coloured by how each part went with your weakest part marked.
 
 ![Live overlay](docs/screenshots/overlay.png)
@@ -72,6 +76,12 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - **Lazer accuracy** option: judges the play the way osu!lazer does (each long note's start and release judged separately, MAX worth 305). On the results screen it's exact, worked out from the replay osu! saves.
 - Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings → Counter and Look
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
+
+### The hub
+One window for everything that isn't the overlay. Open it with **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens with the app too (turn that off in Settings → Look → Open the hub when the app starts).
+- **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix; your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
+- **Progress**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
+- The sidebar shows whether tosu is running, Hashi, your Discord webhook, and when there's an update
 
 ### Progress and dans
 Open it with **Ctrl+Alt+P**, the chart button in the toolbar, the tray, or Settings → Progress & tools.
@@ -142,6 +152,7 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 
 | Keys | What it does |
 |---|---|
+| Ctrl+Alt+H | Open the hub |
 | Ctrl+Alt+O | Open Settings (also works when the overlay is click-through) |
 | Ctrl+Alt+M | Switch between window and overlay mode |
 | Ctrl+Alt+L | Overlay click-through on/off |

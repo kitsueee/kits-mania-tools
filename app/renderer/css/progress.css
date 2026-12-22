@@ -89,3 +89,7 @@ th { font-size: 10.5px; }
 td { font-size: 13.5px; }
 button.open { font-family: inherit; }
 #tip { font-family: inherit; }
+
+/* inside the hub (it shows the page's name) */
+.in-hub header h1 { display: none; }
+.in-hub header { padding-top: 12px; padding-bottom: 12px; }

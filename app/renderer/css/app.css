@@ -466,3 +466,6 @@ label.srow:hover { background: rgba(255, 255, 255, 0.025); }
 /* coloured parts read better without the purple glow */
 #playbar.results .done { filter: none; }
 #playbar.results .all g { fill: rgba(255, 255, 255, 0.12); }
+
+/* settings inside the hub */
+body.in-hub #settings .s-head { display: none; }

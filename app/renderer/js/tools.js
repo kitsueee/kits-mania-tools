@@ -1,6 +1,7 @@
 // The map tools window: rate copies, splitting, marathons and batch metadata edits.
 // The file work happens in the main process (maptools.js); this page only gathers the choices.
 (() => {
+  if (window.top !== window) document.documentElement.classList.add("in-hub");
   const $ = (s) => document.querySelector(s);
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const desk = window.desk;

@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld("desk", {
   playsWithAnalysis: () => ipcRenderer.invoke("playsWithAnalysis"),
   openAnalysis: (at) => ipcRenderer.send("openAnalysis", at),
   analysisExport: (at, kind) => ipcRenderer.invoke("analysisExport", at, kind),
+  hoverInfo: (info) => ipcRenderer.send("hoverInfo", info),
+  getHoverInfo: () => ipcRenderer.invoke("getHoverInfo"),
+  openHub: (page, arg) => ipcRenderer.send("openHub", page, arg),
   currentMap: (m) => ipcRenderer.send("currentMap", m),
   openTools: () => ipcRenderer.send("openTools"),
   toolsInfo: () => ipcRenderer.invoke("toolsInfo"),
@@ -59,7 +62,7 @@ contextBridge.exposeInMainWorld("desk", {
   lnBarMove: (phase, dx, dy, mode) => ipcRenderer.send("lnBarMove", phase, dx, dy, mode),
   lnBarSetMoving: (on) => ipcRenderer.send("lnBarSetMoving", on),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

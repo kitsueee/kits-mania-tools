@@ -1,5 +1,6 @@
 // The progress window: your saved plays as charts over time, maps with personal bests, and dans.
 (() => {
+  if (window.top !== window) document.documentElement.classList.add("in-hub");
   const $ = (s) => document.querySelector(s);
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

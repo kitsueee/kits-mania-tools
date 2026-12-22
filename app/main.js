@@ -130,6 +130,8 @@ const DEFAULTS = {
   lnBarStyle: "colour",
   lnBarBounds: null,
   ffmpegPath: "",
+  hubOnStart: true,
+  hubBounds: null,
   ingame: false,
   ingamePlace: null,
   ingameMenus: false,
@@ -260,6 +262,9 @@ function createWindow() {
 }
 
 function openReplayWindow() {
+  return openHub("replay");
+}
+function openReplayWindowStandalone() {
   if (replayWin && !replayWin.isDestroyed()) {
     replayWin.show();
     replayWin.focus();
@@ -484,8 +489,67 @@ function setClickThrough(on) {
   buildTray();
 }
 
+// ---------- the hub: one window for Home, Progress, Analysis, Map tools, the replay renderer and
+// Settings. The pages load inside it as frames (the preload runs in each), so main's events go to
+// every frame in it ----------
+let hubWin = null, hoverInfo = null;
+const HUB_PAGES = ["home", "progress", "analysis", "tools", "replay", "settings"];
+function hubSend(channel, ...args) {
+  if (!hubWin || hubWin.isDestroyed()) return;
+  try {
+    for (const f of hubWin.webContents.mainFrame.framesInSubtree) {
+      try {
+        f.send(channel, ...args);
+      } catch {}
+    }
+  } catch {}
+}
+function openHub(page, arg) {
+  page = HUB_PAGES.includes(page) ? page : "home";
+  if (hubWin && !hubWin.isDestroyed()) {
+    hubWin.webContents.send("hubGo", { page, arg });
+    if (hubWin.isMinimized()) hubWin.restore();
+    hubWin.show();
+    hubWin.focus();
+    return;
+  }
+  const b = settings.hubBounds && settings.hubBounds.width ? settings.hubBounds : { width: 1280, height: 860 };
+  hubWin = new BrowserWindow({
+    ...b,
+    minWidth: 760,
+    minHeight: 520,
+    title: "Kits Mania Tools",
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: "#121218",
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: false },
+  });
+  hubWin.setMenuBarVisibility(false);
+  hubWin.loadFile(path.join(__dirname, "renderer", "hub.html"), { query: { page, arg: arg == null ? "" : String(arg) } });
+  hubWin.once("ready-to-show", () => (hubWin.show(), hubWin.focus()));
+  const keep = () => {
+    if (hubWin && !hubWin.isDestroyed() && !hubWin.isMaximized() && !hubWin.isMinimized()) {
+      settings.hubBounds = hubWin.getBounds();
+      saveSettings();
+    }
+  };
+  hubWin.on("resized", keep);
+  hubWin.on("moved", keep);
+  hubWin.on("closed", () => (hubWin = null));
+}
+const fromHub = (e) => !!(hubWin && !hubWin.isDestroyed() && e && e.sender === hubWin.webContents);
+ipcMain.on("hoverInfo", (_e, info) => {
+  hoverInfo = info;
+  hubSend("hoverInfo", info);
+});
+ipcMain.handle("getHoverInfo", () => hoverInfo);
+ipcMain.on("openHub", (_e, page, arg) => openHub(page, arg));
+
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
+  // the hub's pages (Settings, Home) keep up with settings and tosu
+  if (["settings", "tosuState", "tosuDownload", "clickThrough"].includes(channel)) hubSend(channel, data);
   // the settings window keeps up with settings and tosu too
   if (settingsWin && !settingsWin.isDestroyed() && ["settings", "tosuState", "tosuDownload", "clickThrough"].includes(channel)) settingsWin.webContents.send(channel, data);
 }
@@ -494,6 +558,9 @@ function send(channel, data) {
 // the overlay is in. It stays on top so it shows over osu!.
 let settingsWin = null;
 function openSettingsWindow() {
+  return openHub("settings");
+}
+function openSettingsWindowStandalone() {
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.show();
     settingsWin.focus();
@@ -524,6 +591,9 @@ function openSettingsWindow() {
 // Progress: charts of your plays over time, personal bests and the dan tracker (Ctrl+Alt+P)
 let progressWin = null;
 function openProgressWindow() {
+  return openHub("progress");
+}
+function openProgressWindowStandalone() {
   if (progressWin && !progressWin.isDestroyed()) {
     progressWin.show();
     progressWin.focus();
@@ -564,6 +634,7 @@ ipcMain.handle("historyAdd", (_e, rec) => {
   const lb = rec && rec.checksum ? localBest(rec.checksum, rec.rate || 1, (rec.at || Date.now()) - 60000) : null;
   const r = history.add(rec, lb ? lb.acc : null);
   if (!r.dup && progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  if (!r.dup) hubSend("historyChanged");
   return r;
 });
 ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer, lazer ? null : localBest(checksum, rate)));
@@ -579,6 +650,7 @@ ipcMain.handle("playSave", async (_e, at, data) => {
   await fs.promises.writeFile(playFile(at), JSON.stringify(data));
   // an open analysis of this play (or the Plays list) picks it up
   for (const w of [analysisWins.get(Math.round(+at)), progressWin]) if (w && !w.isDestroyed()) w.webContents.send("playSaved", Math.round(+at));
+  hubSend("playSaved", Math.round(+at));
   return true;
 });
 ipcMain.handle("playLoad", async (_e, at) => {
@@ -601,7 +673,9 @@ const analysisWins = new Map();
 function openAnalysis(at) {
   const all = history.all();
   if (at == null) at = all.length ? all[all.length - 1].at : null;
-  if (at == null) return dialog.showMessageBox({ type: "info", message: "No finished plays saved yet.", detail: "Finish a map and its analysis shows up here (Ctrl+Alt+A)." });
+  return openHub("analysis", at == null ? "" : at);
+}
+function openAnalysisStandalone(at) {
   const old = analysisWins.get(+at);
   if (old && !old.isDestroyed()) return old.show(), old.focus();
   const w = new BrowserWindow({
@@ -630,7 +704,17 @@ ipcMain.handle("analysisExport", async (e, at, kind) => {
   const base = `${(rec ? `${rec.artist || ""} - ${rec.title || ""} [${rec.version || ""}] ${(rec.acc || 0).toFixed(2)}%` : "play").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 120).trim()}`;
   const r = await dialog.showSaveDialog(w, { defaultPath: path.join(app.getPath("pictures"), `${base}.${kind === "png" ? "png" : "json"}`), filters: kind === "png" ? [{ name: "PNG image", extensions: ["png"] }] : [{ name: "JSON", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return null;
-  if (kind === "png") {
+  if (kind === "png" && fromHub(e)) {
+    const tmp = new BrowserWindow({ width: 1180, height: 900, show: false, paintWhenInitiallyHidden: true, backgroundColor: "#121218", webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, offscreen: false } });
+    await tmp.loadFile(path.join(__dirname, "renderer", "analysis.html"), { query: { at: String(at) } });
+    await new Promise((res) => setTimeout(res, 1500));
+    const h = await tmp.webContents.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)");
+    tmp.setContentSize(1180, Math.min(6000, h));
+    await new Promise((res) => setTimeout(res, 500));
+    const img = await tmp.webContents.capturePage();
+    tmp.destroy();
+    await fs.promises.writeFile(r.filePath, img.toPNG());
+  } else if (kind === "png") {
     const h = await e.sender.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)");
     const [cw, ch] = w.getContentSize();
     // grow the window to the whole page for the picture, then put it back
@@ -680,6 +764,9 @@ async function findFfmpeg() {
 }
 let toolsWin = null;
 function openTools() {
+  return openHub("tools");
+}
+function openToolsStandalone() {
   if (toolsWin && !toolsWin.isDestroyed()) return toolsWin.show(), toolsWin.focus();
   toolsWin = new BrowserWindow({
     width: 980,
@@ -700,7 +787,8 @@ function openTools() {
 }
 const toolsProgress = (e, msg) => {
   try {
-    if (!e.sender.isDestroyed()) e.sender.send("toolsProgress", msg);
+    if (e.senderFrame) e.senderFrame.send("toolsProgress", msg);
+    else if (!e.sender.isDestroyed()) e.sender.send("toolsProgress", msg);
   } catch {}
 };
 const songsDirFor = (file) => (currentMap && currentMap.songs && fs.existsSync(currentMap.songs) ? currentMap.songs : path.dirname(path.dirname(file)));
@@ -960,16 +1048,13 @@ function buildTray() {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
     tray.setToolTip(`Kits Mania Tools ${MY_VERSION}`);
-    tray.on("click", () => {
-      if (!win) return createWindow();
-      win.show();
-      win.focus();
-    });
+    tray.on("click", () => openHub("home"));
   }
   const overlay = settings.mode === "overlay";
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show Kits Mania Tools", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
+      { label: "Open the hub  (Ctrl+Alt+H)", click: () => openHub("home") },
+      { label: "Show the overlay", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
       { type: "separator" },
       { label: "Normal window", type: "radio", checked: !overlay, click: () => setMode("window") },
       { label: "Overlay (always on top)", type: "radio", checked: overlay, click: () => setMode("overlay") },
@@ -1703,8 +1788,13 @@ ipcMain.on("startTosu", () => startTosu(true));
 ipcMain.on("openExternal", (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url);
 });
-ipcMain.on("windowCmd", (_e, cmd) => {
+ipcMain.on("windowCmd", (e, cmd) => {
   if (cmd === "replay") return openReplayWindow();
+  if (cmd === "hub") return openHub("home");
+  if (cmd === "showOverlay") return win ? (win.show(), win.focus()) : createWindow();
+  if (cmd === "copyScore") return send("copyScore");
+  if (cmd === "moveLnBar") return setLnBarMoving(!lnBarMoving);
+  if (cmd === "closeSettingsWindow" && fromHub(e)) return;
   if (!win) return;
   if (cmd === "close") win.close();
   else if (cmd === "minimize") win.minimize();
@@ -1771,6 +1861,7 @@ app.whenReady().then(() => {
   setTimeout(startHashi, 1500);
   if (settings.lnBar) setTimeout(openLnBar, 1200);
   if (settings.ingame) setTimeout(openIngame, 1400);
+  if (settings.hubOnStart !== false && !process.argv.includes("--hidden")) setTimeout(() => openHub("home"), 600);
   if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
@@ -1786,6 +1877,7 @@ app.whenReady().then(() => {
   globalShortcut.register("CommandOrControl+Alt+C", () => send("copyScore"));
   globalShortcut.register("CommandOrControl+Alt+O", () => openSettingsWindow());
   globalShortcut.register("CommandOrControl+Alt+P", () => openProgressWindow());
+  globalShortcut.register("CommandOrControl+Alt+H", () => openHub("home"));
   globalShortcut.register("CommandOrControl+Alt+A", () => openAnalysis());
   globalShortcut.register("CommandOrControl+Alt+I", () => setIngameMoving(!ingameMoving));
   globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));

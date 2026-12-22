@@ -1470,6 +1470,7 @@
     }
     sendLnBar(now);
     sendIngame(now);
+    sendHover(now);
     if (st.paused && now - (frame.lastDraw || 0) > 500) st.dirty = true;
     // counters redraw up to 5 times a second during a play
     if (!st.dirty || now - (frame.lastDraw || 0) < (st.playing ? 200 : 90)) return;
@@ -1485,6 +1486,38 @@
   }
 
   // ---- the LN release bar window: recent releases, sent about 10 times a second while playing ----
+  // the hub's Home page: the map you're hovering, with your PB, the prediction, MSD and pattern mix
+  function sendHover(now) {
+    if (!IS_MAIN_VIEW || !window.desk || !desk.hoverInfo) return;
+    if (now - (sendHover.last || 0) < 600) return;
+    sendHover.last = now;
+    const bm = (st.v2 && st.v2.beatmap) || null;
+    const dd = st.dan && st.dan.data;
+    const pr = predictionNow();
+    refreshBest();
+    const best = st.bestFor && st.bestFor.data;
+    const info = bm && st.map
+      ? {
+          title: bm.title, artist: bm.artist, version: bm.version, mapper: bm.mapper, set: bm.set, id: bm.id,
+          keys: st.map.keys, rate: (st.danMods && st.danMods.rate) || 1, mods: (st.danMods && st.danMods.list) || [],
+          msd: dd && dd.msd != null ? dd.msd : null, dan: dd && dd.dan ? danName(dd.dan) : null,
+          stars: st.pp && st.pp.stars != null ? st.pp.stars : null,
+          pb: best ? { acc: best.acc, plays: best.plays, local: !!best.local } : null,
+          pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi, outside: !!pr.outside } : null,
+          predNeeds: pr ? null : predNeeds(),
+          patterns: patternCounts(),
+          notes: st.map.notes.length,
+          lns: st.map.notes.filter((n) => n.end != null).length,
+          length: st.density ? Math.round((st.density.to - st.density.from) / ((st.danMods && st.danMods.rate) || 1)) : null,
+          state: st.stateNum, playing: !!st.playing,
+        }
+      : { none: true, state: st.stateNum };
+    const key = JSON.stringify(info);
+    if (key === sendHover.key) return;
+    sendHover.key = key;
+    desk.hoverInfo(info);
+  }
+
   // the in-game overlay's numbers (main shows the window only while osu! is in front)
   function sendIngame(now) {
     if (!settings.ingame || !window.desk || !desk.ingame || !IS_MAIN_VIEW) return;

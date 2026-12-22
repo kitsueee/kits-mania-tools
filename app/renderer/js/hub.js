@@ -1,0 +1,220 @@
+// The hub: Home (the map you're hovering, your last play, the session, what's connected) and the
+// other pages, each loaded in a frame the first time you open it and kept after that.
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const pct = (a, d = 2) => (a == null || !isFinite(a) ? "–" : `${a.toFixed(d)}%`);
+  const desk = window.desk;
+  const PAGE_SRC = { progress: "progress.html", tools: "tools.html", replay: "replay.html", settings: "index.html?settingsOnly=1&hub=1" };
+  const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
+  const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln", chord: "jumpstream" };
+  let all = [], lastAt = null, analysisAt = null;
+
+  // ---------- pages ----------
+  function frameFor(page, src) {
+    let el = document.querySelector(`.page[data-page="${page}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "page";
+      el.dataset.page = page;
+      $(".content").appendChild(el);
+    }
+    let f = el.querySelector("iframe");
+    if (!f || (src && f.dataset.src !== src)) {
+      el.innerHTML = "";
+      f = document.createElement("iframe");
+      f.src = f.dataset.src = src;
+      el.appendChild(f);
+    }
+    return el;
+  }
+  function go(page, arg) {
+    if (page === "analysis") {
+      const at = arg != null && arg !== "" ? +arg : analysisAt || lastAt;
+      if (!at) {
+        const el = document.querySelector('.page[data-page="analysis"]') || frameFor("analysis", "about:blank");
+        el.innerHTML = `<div class="hhead"><h1>Analysis</h1></div><main><div id="empty">No finished plays saved yet. Finish a map and its analysis shows up here.</div></main>`;
+      } else {
+        analysisAt = at;
+        frameFor("analysis", `analysis.html?at=${at}`);
+      }
+    } else if (PAGE_SRC[page]) frameFor(page, PAGE_SRC[page]);
+    document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === page));
+    document.querySelectorAll(".pages button").forEach((b) => b.classList.toggle("on", b.dataset.page === page));
+    if (page === "home") refreshHome();
+  }
+  document.querySelectorAll(".pages button").forEach((b) => b.addEventListener("click", () => go(b.dataset.page, b.dataset.page === "analysis" ? null : undefined)));
+  desk.on("hubGo", (m) => go(m.page, m.arg));
+
+  // ---------- Home: the map you're hovering ----------
+  function fmtLen(ms) {
+    if (!ms) return "";
+    const s = Math.round(ms / 1000);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function mixHTML(counts) {
+    const entries = Object.entries(counts || {}).filter(([, n]) => n > 0).map(([k, n]) => [CODE[k] || k, n]);
+    const merged = {};
+    for (const [k, n] of entries) merged[k] = (merged[k] || 0) + n;
+    const total = Object.values(merged).reduce((a, b) => a + b, 0);
+    if (!total) return "";
+    const order = Object.keys(PAT).filter((k) => merged[k]);
+    return `<div class="mix">${order.map((k) => `<i style="width:${(merged[k] / total) * 100}%;background:${PAT[k][1]}" title="${PAT[k][0]} ${Math.round((merged[k] / total) * 100)}%"></i>`).join("")}</div><div class="mixkey">${order.map((k) => `<span style="--c:${PAT[k][1]}">${PAT[k][0]}<b>${Math.round((merged[k] / total) * 100)}%</b></span>`).join("")}</div>`;
+  }
+  function showHover(h) {
+    const el = $("#hoverCard");
+    if (!h || h.none) {
+      el.innerHTML = `<div class="k">Hovered in osu!</div><div class="empty">Hover a map in osu!'s song select to see your PB, the predicted accuracy and its patterns here. (tosu needs to be running.)</div>`;
+      return;
+    }
+    const rate = h.rate && h.rate !== 1 ? ` · ${+h.rate.toFixed(2)}x` : "";
+    const pred = h.pred
+      ? `<div class="stat pred"><div class="l">Predicted</div><div class="n">${pct(h.pred.acc)}</div><div class="x">${h.pred.lo.toFixed(1)}–${h.pred.hi.toFixed(1)}%${h.pred.outside ? " · outside your usual difficulty" : ""}</div></div>`
+      : `<div class="stat pred"><div class="l">Predicted</div><div class="n">–</div><div class="x">${esc(h.predNeeds || "needs the dan calculator's MSD")}</div></div>`;
+    el.innerHTML = `<div class="k">${h.state === 2 ? "Playing" : h.state === 7 ? "Results" : "Hovered in osu!"}</div>
+      <div><div class="ttl">${esc(h.title)} <span class="v">[${esc(h.version)}]</span></div><div class="sub">${esc(h.artist)} · mapped by ${esc(h.mapper || "?")} · ${h.keys}K${rate}${h.length ? ` · ${fmtLen(h.length)}` : ""} · ${h.notes} notes${h.lns ? ` (${Math.round((h.lns / h.notes) * 100)}% LN)` : ""}</div></div>
+      <div class="stats">
+        <div class="stat"><div class="l">Personal best</div><div class="n gold">${h.pb ? pct(h.pb.acc) : "–"}</div><div class="x">${h.pb ? (h.pb.plays ? `${h.pb.plays} play${h.pb.plays === 1 ? "" : "s"}${h.pb.local ? " · local score" : ""}` : "local score") : "not played yet"}</div></div>
+        ${pred}
+        <div class="stat"><div class="l">MSD</div><div class="n">${h.msd != null ? h.msd.toFixed(2) : "–"}</div><div class="x">${esc(h.dan || "")}</div></div>
+        <div class="stat"><div class="l">Stars</div><div class="n">${h.stars != null ? h.stars.toFixed(2) : "–"}<small>★</small></div><div class="x">${h.mods && h.mods.length ? "+" + esc(h.mods.join(" ")) : "no mods"}</div></div>
+      </div>
+      ${mixHTML(h.patterns)}
+      <div class="acts"><button data-go="tools">Rate copies of this map</button><button data-go="progress">Progress</button></div>`;
+  }
+  desk.on("hoverInfo", showHover);
+
+  // ---------- Home: your last play ----------
+  const SECTION_STOPS = [[90, [242, 85, 85]], [94, [255, 154, 60]], [97, [245, 213, 71]], [99, [122, 217, 126]], [100, [63, 224, 140]]];
+  function sectionColour(acc) {
+    if (acc == null) return "rgba(255,255,255,0.15)";
+    const S = SECTION_STOPS;
+    if (acc <= S[0][0]) return `rgb(${S[0][1]})`;
+    for (let k = 1; k < S.length; k++)
+      if (acc <= S[k][0]) {
+        const t = (acc - S[k - 1][0]) / (S[k][0] - S[k - 1][0]);
+        return `rgb(${S[k - 1][1].map((v, i) => Math.round(v + (S[k][1][i] - v) * t))})`;
+      }
+    return `rgb(${S[S.length - 1][1]})`;
+  }
+  const PTS = [300, 300, 200, 100, 50, 0];
+  const accOf = (c) => {
+    const n = c.reduce((a, b) => a + b, 0);
+    return n ? (c.reduce((a, v, j) => a + v * PTS[j], 0) / (300 * n)) * 100 : null;
+  };
+  async function showLast() {
+    const el = $("#lastCard");
+    const p = all[all.length - 1];
+    if (!p) {
+      el.innerHTML = `<div class="k">Last play</div><div class="empty">Finish a map and it shows up here.</div>`;
+      return;
+    }
+    const d = await desk.playLoad(p.at);
+    const diff = p.predicted ? p.acc - p.predicted.acc : null;
+    let strip = "", costs = "";
+    if (d && d.judgements) {
+      const rate = d.rate || 1;
+      const notes = d.notes.map((n, i) => ({ t: n[0] / rate, j: d.judgements[i] === "-" ? null : +d.judgements[i], p: CODE[d.patterns[i]] || "stream" })).filter((n) => n.j != null).sort((a, b) => a.t - b.t);
+      if (notes.length) {
+        const t0 = notes[0].t, t1 = notes[notes.length - 1].t || t0 + 1, B = 48;
+        const parts = Math.max(6, Math.min(32, Math.round((t1 - t0) / 5000)));
+        const bins = Array.from({ length: B }, () => 0), pc = Array.from({ length: parts }, () => [0, 0, 0, 0, 0, 0]);
+        for (const n of notes) {
+          const f = (n.t - t0) / (t1 - t0 || 1);
+          bins[Math.min(B - 1, Math.floor(f * B))]++;
+          pc[Math.min(parts - 1, Math.floor(f * parts))][n.j]++;
+        }
+        const top = Math.max(...bins) || 1;
+        strip = `<div class="strip">${bins.map((v, i) => `<i style="height:${Math.max(8, (v / top) * 100)}%;background:${sectionColour(accOf(pc[Math.min(parts - 1, Math.floor(((i + 0.5) / B) * parts))]))}"></i>`).join("")}</div>`;
+        const per = {};
+        for (const n of notes) (per[n.p] ||= [0, 0, 0, 0, 0, 0])[n.j]++;
+        const lost = Object.entries(per).map(([k, c]) => [k, (c.reduce((a, v, j) => a + v * (300 - PTS[j]), 0) / (300 * notes.length)) * 100]).filter(([, v]) => v >= 0.01).sort((a, b) => b[1] - a[1]).slice(0, 4);
+        const mx = lost.length ? lost[0][1] : 1;
+        costs = lost.length ? `<div class="k">Cost you the most</div><div class="costs">${lost.map(([k, v]) => `<div class="cost"><span>${(PAT[k] || [k])[0]}</span><span class="bar"><i style="width:${(v / mx) * 100}%;background:${(PAT[k] || [0, "#8f93e6"])[1]}"></i></span><b>−${v.toFixed(2)}%</b></div>`).join("")}</div>` : "";
+      }
+    }
+    el.innerHTML = `<div class="k">Last play · ${new Date(p.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>
+      <div><div class="ttl">${esc(p.title)} <span class="v">[${esc(p.version)}]</span></div><div class="sub">${p.keys}K${p.rate && p.rate !== 1 ? ` · ${+p.rate.toFixed(2)}x` : ""}${p.mods ? ` · +${esc(p.mods)}` : ""}${p.pauses ? ` · ${p.pauses} pause${p.pauses === 1 ? "" : "s"}` : ""}</div></div>
+      <div class="stats">
+        <div class="stat"><div class="l">Accuracy</div><div class="n">${pct(p.acc)}<small>${esc(p.grade || "")}</small></div><div class="x">${p.pb && p.prevBest != null ? `<span class="gold">NEW PB +${(p.acc - p.prevBest).toFixed(2)}%</span>` : p.prevBest != null ? `PB ${pct(p.prevBest)}` : "first play"}</div></div>
+        <div class="stat"><div class="l">Against prediction</div><div class="n ${diff == null ? "" : diff >= 0 ? "up" : "down"}">${diff == null ? "–" : `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%`}</div><div class="x">${p.predicted ? `predicted ${pct(p.predicted.acc)}` : "no prediction"}</div></div>
+        <div class="stat"><div class="l">pp</div><div class="n">${p.pp != null ? Math.round(p.pp) : "–"}</div><div class="x">${p.dan && p.dan.msd != null ? `MSD ${p.dan.msd.toFixed(2)}` : ""}</div></div>
+      </div>
+      ${strip}${costs}
+      <div class="acts"><button class="main" data-analysis="${p.at}">Open the analysis</button><button data-go="replay">Replay renderer</button></div>`;
+  }
+
+  // ---------- Home: the session ----------
+  async function showSession() {
+    const s = await desk.historySession();
+    const el = $("#sessionCard");
+    if (!s || !s.plays) {
+      el.innerHTML = `<div class="k">This session</div><div class="empty">No finished plays since the app opened.</div><div class="acts"><button data-go="progress">All your progress</button></div>`;
+      return;
+    }
+    const mins = Math.round((Date.now() - s.since) / 60000);
+    el.innerHTML = `<div class="k">This session · ${mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`}</div>
+      <div class="stats">
+        <div class="stat"><div class="l">Plays</div><div class="n">${s.plays}</div></div>
+        <div class="stat"><div class="l">Average</div><div class="n">${pct(s.avg)}</div></div>
+        <div class="stat"><div class="l">Best</div><div class="n">${s.best ? pct(s.best.acc) : "–"}</div><div class="x">${s.best ? esc(s.best.title) : ""}</div></div>
+        <div class="stat"><div class="l">New PBs</div><div class="n gold">${s.pbs}</div></div>
+        <div class="stat"><div class="l">Dan clears</div><div class="n">${s.clears.length}</div><div class="x">${esc(s.clears.slice(-2).join(", "))}</div></div>
+      </div>
+      <div class="acts"><button data-go="progress">All your progress</button></div>`;
+  }
+
+  // ---------- status: tosu, Hashi, Discord, updates ----------
+  const status = { tosu: null, hashi: null, discord: null, update: null };
+  function showStatus() {
+    const row = (cls, text) => `<div><i class="${cls}"></i><span>${text}</span></div>`;
+    const t = status.tosu;
+    $("#status").innerHTML = [
+      t ? row(t.code === "running" ? "ok" : t.code === "starting" || t.code === "checking" ? "warn" : "bad", esc(t.label || "tosu")) : row("", "tosu: checking…"),
+      status.hashi == null ? "" : row(status.hashi ? "ok" : "", status.hashi ? "Hashi opens with the app" : "Hashi off"),
+      row(status.discord ? "ok" : "", status.discord ? "Discord webhook set" : "No Discord webhook"),
+      status.update ? row(status.update.newer ? "warn" : "ok", status.update.newer ? `Update: v${esc(status.update.latest)} <a data-go="settings">get it</a>` : "Up to date") : "",
+    ].join("");
+  }
+  async function refreshStatus() {
+    const s = await desk.getSettings();
+    status.discord = !!(s && s.discordWebhook);
+    status.hashi = !!(s && s.openHashi);
+    status.tosu = await desk.getTosuState();
+    showStatus();
+    desk.latestVersion && desk.latestVersion().then((r) => ((status.update = r), showStatus())).catch(() => {});
+  }
+  desk.on("tosuState", (t) => ((status.tosu = t), showStatus()));
+  desk.on("settings", (s) => ((status.discord = !!s.discordWebhook), (status.hashi = !!s.openHashi), showStatus()));
+
+  // ---------- clicks ----------
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-go], [data-analysis], [data-cmd]");
+    if (!b) return;
+    if (b.dataset.analysis) go("analysis", b.dataset.analysis);
+    else if (b.dataset.go) go(b.dataset.go);
+    else if (b.dataset.cmd) desk.windowCmd(b.dataset.cmd);
+  });
+
+  async function loadHistory() {
+    all = ((await desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    lastAt = all.length ? all[all.length - 1].at : null;
+  }
+  async function refreshHome() {
+    await loadHistory();
+    showLast();
+    showSession();
+  }
+  desk.on("historyChanged", refreshHome);
+  desk.on("playSaved", (at) => at === lastAt && showLast());
+  setInterval(() => document.querySelector('.page.on[data-page="home"]') && showSession(), 60000);
+
+  (async () => {
+    desk.getVersion && desk.getVersion().then((v) => ($("#ver").textContent = `v${v}`));
+    await loadHistory();
+    showHover(await desk.getHoverInfo());
+    refreshStatus();
+    const q = new URLSearchParams(location.search);
+    go(q.get("page") || "home", q.get("arg") || undefined);
+  })();
+})();
