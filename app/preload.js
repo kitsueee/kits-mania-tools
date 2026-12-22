@@ -73,7 +73,7 @@ contextBridge.exposeInMainWorld("desk", {
   lnBarMove: (phase, dx, dy, mode) => ipcRenderer.send("lnBarMove", phase, dx, dy, mode),
   lnBarSetMoving: (on) => ipcRenderer.send("lnBarSetMoving", on),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged", "editLayout"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

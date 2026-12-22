@@ -83,6 +83,7 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - **Multiplayer:** your place large ("3rd of 6") and the other players smaller, with their scores and accuracy, live and on the results screen
 - **Lazer accuracy** option: judges the play the way osu!lazer does (each long note's start and release judged separately, MAX worth 305). On the results screen it's exact, worked out from the replay osu! saves.
 - Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings → Counter and Look
+- **Layout editor:** Settings → Look → Edit the layout (or "Edit the overlay layout" in the Ctrl+K palette). Drag any part of the overlay to move it (the hands, the middle column and each line in it, the fingers), make it bigger or smaller with − and +, or hide it. Save layouts by name and switch between them; Default is always there. It works in overlay mode too: the overlay takes clicks while you edit and goes back to click-through when you press Done or Esc.
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
 
 ### The hub

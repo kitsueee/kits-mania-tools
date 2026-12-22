@@ -10,6 +10,9 @@
   };
 
   const settings = {
+    layout: null,
+    layouts: null,
+    layoutName: "Default",
     labels: "etterna",
     breakdown: "count",
     middle: "thumb",
@@ -1042,6 +1045,233 @@
     fitRaf = requestAnimationFrame(() => fitApp(true));
   });
 
+  // ---- layout: which parts of the counter show, their order and their size ----
+  // settings.layout = { order: {main, top, mid}, hidden: [ids], size: {id: percent} }; empty = Default
+  const LAY_LABELS = {
+    hands: "Hands and middle", cols: "Fingers", left: "Left hand", mid: "Middle", right: "Right hand",
+    song: "Map name", overall: "Overall accuracy", pred: "Predicted accuracy", pb: "Personal best", pp: "pp",
+    patterns: "Accuracy per pattern", multi: "Multiplayer", pauses: "Pauses", dan: "Dan and MSD", session: "Session",
+  };
+  const LAY = {
+    editing: false,
+    dragging: null,
+    cur() {
+      const l = settings.layout;
+      return l && typeof l === "object" ? l : {};
+    },
+    size(id) {
+      const v = +((this.cur().size || {})[id] || 100);
+      return Math.max(50, Math.min(200, v || 100));
+    },
+    hidden(id) {
+      return (this.cur().hidden || []).includes(id);
+    },
+    // the parts of one area, in the layout's order, each marked so the editor can find it.
+    // `wrap` puts each part in its own box (the middle column); otherwise the part's own top
+    // element gets the mark, so flex layouts stay as they are
+    area(name, parts, wrap) {
+      const order = (this.cur().order || {})[name] || [];
+      const pos = (id) => {
+        const i = order.indexOf(id);
+        return i < 0 ? 1000 + parts.findIndex((p) => p[0] === id) : i;
+      };
+      return parts
+        .slice()
+        .sort((a, b) => pos(a[0]) - pos(b[0]))
+        .map(([id, html]) => {
+          const hid = this.hidden(id);
+          if (hid && !this.editing) return "";
+          if (!html && !this.editing) return "";
+          const z = this.size(id);
+          const tools = this.editing
+            ? `<span class="ltools" data-for="${id}"><b>${LAY_LABELS[id]}</b><button data-l="smaller" title="Smaller">−</button><i>${z}%</i><button data-l="bigger" title="Bigger">+</button><button data-l="hide">${hid ? "Show" : "Hide"}</button></span>`
+            : "";
+          const attrs = `data-b="${id}" data-area="${name}"${this.editing ? ` draggable="true"` : ""}${z !== 100 ? ` style="zoom:${z / 100}"` : ""}`;
+          const cls = hid ? " lhid" : "";
+          const body = html || `<div class="lempty">${LAY_LABELS[id]}<small>shows when there's something to show</small></div>`;
+          if (wrap || !/^\s*<div class="/.test(body)) return `<div class="blk${cls}" ${attrs}>${tools}${body}</div>`;
+          return body.replace(/^\s*<div class="/, `<div ${attrs} class="lpart${cls} `).replace(/>/, `>${tools}`);
+        })
+        .join("");
+    },
+    save(next, name) {
+      settings.layout = next;
+      const patch = { layout: next };
+      if (name !== undefined) patch.layoutName = settings.layoutName = name;
+      else if (settings.layoutName && !/ \(changed\)$/.test(settings.layoutName)) {
+        const saved = (settings.layouts || {})[settings.layoutName];
+        if (settings.layoutName === "Default" || JSON.stringify(saved) !== JSON.stringify(next)) patch.layoutName = settings.layoutName = `${settings.layoutName} (changed)`;
+      }
+      if (window.desk && desk.setSettings) desk.setSettings(patch);
+      st.dirty = true;
+      lastHTML = "";
+      this.panel();
+    },
+    copy() {
+      return JSON.parse(JSON.stringify(this.cur()));
+    },
+    // ---- the editor ----
+    open() {
+      if (this.editing) return;
+      this.editing = true;
+      document.body.classList.add("ledit");
+      const p = $("#ledit");
+      if (p) p.hidden = false;
+      this.panel();
+      lastHTML = "";
+      st.dirty = true;
+      draw();
+      fitApp(true);
+    },
+    close() {
+      if (!this.editing) return;
+      this.editing = false;
+      this.dragging = null;
+      document.body.classList.remove("ledit");
+      const p = $("#ledit");
+      if (p) p.hidden = true;
+      lastHTML = "";
+      st.dirty = true;
+      draw();
+      fitApp(true);
+      if (window.desk && desk.windowCmd) desk.windowCmd("layoutDone");
+    },
+    panel() {
+      const sel = $("#lePick");
+      if (!sel) return;
+      const names = Object.keys(settings.layouts || {}).sort();
+      const now = settings.layoutName || "Default";
+      const base = now.replace(/ \(changed\)$/, "");
+      sel.innerHTML = [`<option value="Default">Default</option>`, ...names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)].join("");
+      sel.value = names.includes(base) ? base : "Default";
+      $("#leState").textContent = / \(changed\)$/.test(now) ? "changed, not saved" : "";
+      $("#leDelete").disabled = !names.includes(base);
+      const nm = $("#leName");
+      if (nm && document.activeElement !== nm) nm.value = base === "Default" ? "" : base;
+    },
+    act(id, what) {
+      const l = this.copy();
+      if (what === "hide") {
+        const h = new Set(l.hidden || []);
+        h.has(id) ? h.delete(id) : h.add(id);
+        l.hidden = [...h];
+      } else {
+        const z = this.size(id) + (what === "bigger" ? 10 : -10);
+        l.size = { ...(l.size || {}), [id]: Math.max(50, Math.min(200, z)) };
+        if (l.size[id] === 100) delete l.size[id];
+      }
+      this.save(l);
+    },
+    move(dragId, targetId, after) {
+      const el = app.querySelector(`[data-b="${dragId}"]`);
+      const tg = app.querySelector(`[data-b="${targetId}"]`);
+      if (!el || !tg || el.dataset.area !== tg.dataset.area || dragId === targetId) return;
+      const area = el.dataset.area;
+      const ids = [...app.querySelectorAll(`[data-area="${area}"]`)].map((x) => x.dataset.b).filter((x) => x !== dragId);
+      ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, dragId);
+      const l = this.copy();
+      l.order = { ...(l.order || {}), [area]: ids };
+      this.save(l);
+    },
+  };
+  function layoutEditorSetup() {
+    const p = $("#ledit");
+    if (!p) return;
+    app.addEventListener("click", (e) => {
+      if (!LAY.editing) return;
+      const b = e.target.closest("[data-l]");
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      LAY.act(b.closest(".ltools").dataset.for, b.dataset.l);
+    });
+    let over = null;
+    const mark = (el, side) => {
+      if (over && over !== el) over.removeAttribute("data-drop");
+      over = el;
+      if (el) el.setAttribute("data-drop", side);
+    };
+    const sideOf = (el, e) => {
+      const r = el.getBoundingClientRect();
+      return el.dataset.area === "top" ? (e.clientX > r.left + r.width / 2 ? "after" : "before") : e.clientY > r.top + r.height / 2 ? "after" : "before";
+    };
+    app.addEventListener("dragstart", (e) => {
+      if (!LAY.editing) return;
+      const el = e.target.closest && e.target.closest("[data-b]");
+      if (!el) return;
+      e.stopPropagation();
+      LAY.dragging = el.dataset.b;
+      el.classList.add("ldrag");
+      e.dataTransfer.effectAllowed = "move";
+      try { e.dataTransfer.setData("text/plain", el.dataset.b); } catch {}
+    });
+    app.addEventListener("dragover", (e) => {
+      if (!LAY.dragging) return;
+      const from = app.querySelector(`[data-b="${LAY.dragging}"]`);
+      let el = e.target.closest && e.target.closest("[data-b]");
+      // inside a part of another area (a block in the middle while moving a hand): use the part around it
+      while (el && from && el.dataset.area !== from.dataset.area) el = el.parentElement && el.parentElement.closest("[data-b]");
+      if (!el || el === from) return mark(null);
+      e.preventDefault();
+      mark(el, sideOf(el, e));
+    });
+    const end = () => {
+      const d = LAY.dragging;
+      const t = over && over.dataset.b, side = over && over.getAttribute("data-drop");
+      mark(null);
+      LAY.dragging = null;
+      app.querySelectorAll(".ldrag").forEach((x) => x.classList.remove("ldrag"));
+      if (d && t) LAY.move(d, t, side === "after");
+      else { lastHTML = ""; st.dirty = true; }
+    };
+    app.addEventListener("drop", (e) => {
+      if (!LAY.dragging) return;
+      e.preventDefault();
+      end();
+    });
+    app.addEventListener("dragend", () => LAY.dragging && end());
+    $("#leDone").addEventListener("click", () => LAY.close());
+    $("#leReset").addEventListener("click", () => LAY.save({}, "Default"));
+    $("#lePick").addEventListener("change", (e) => {
+      const n = e.target.value;
+      const l = n === "Default" ? {} : JSON.parse(JSON.stringify((settings.layouts || {})[n] || {}));
+      LAY.save(l, n);
+    });
+    const saveAs = () => {
+      const n = ($("#leName").value || "").trim().slice(0, 40);
+      if (!n || n === "Default") return toastMsg(n === "Default" ? "Default can't be changed. Pick another name." : "Type a name for this layout first.");
+      const layouts = { ...(settings.layouts || {}), [n]: LAY.copy() };
+      settings.layouts = layouts;
+      if (window.desk && desk.setSettings) desk.setSettings({ layouts });
+      LAY.save(LAY.copy(), n);
+      toastMsg(`Saved the layout "${n}"`);
+    };
+    $("#leSave").addEventListener("click", saveAs);
+    $("#leName").addEventListener("keydown", (e) => e.key === "Enter" && saveAs());
+    $("#leDelete").addEventListener("click", () => {
+      const n = $("#lePick").value;
+      if (n === "Default") return;
+      const layouts = { ...(settings.layouts || {}) };
+      delete layouts[n];
+      settings.layouts = layouts;
+      if (window.desk && desk.setSettings) desk.setSettings({ layouts });
+      LAY.save({}, "Default");
+      toastMsg(`Deleted the layout "${n}"`);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && LAY.editing && document.activeElement !== $("#leName")) LAY.close();
+    });
+    if (window.desk && desk.on) desk.on("editLayout", () => LAY.open());
+  }
+  function toastMsg(text) {
+    const t = $("#toast");
+    if (!t) return;
+    t.textContent = text;
+    t.classList.add("on");
+    clearTimeout(toastMsg.t);
+    toastMsg.t = setTimeout(() => t.classList.remove("on"), 2600);
+  }
+
   // ---- fingers ----
   const NAMES = ["Pinky", "Ring", "Middle", "Index", "Thumb"];
   function handNames(n) {
@@ -1446,12 +1676,19 @@
       settings.showReleases && ri && ri.holds && !ri.reported && st.matcher && st.matcher.hitCount > 40
         ? `<div class="relnote">osu! isn't reporting LN release timing here, so releases can't be shown.</div>`
         : "";
-    setHTML(`<div class="hands">
-        ${handHTML("left", "LEFT HAND", L, names)}
-        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${predHTML()}${pbHTML()}${ppHTML()}${patternsHTML()}${multiHTML(v2Data)}${pausesHTML()}${danHTML(keys)}${sessionHTML()}</div>
-        ${handHTML("right", "RIGHT HAND", R, names)}
-      </div>
-      <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`);
+    const mid = LAY.area("mid", [
+      ["song", songLine(v2Data)], ["overall", overallHTML(v2Data, names)], ["pred", predHTML()], ["pb", pbHTML()], ["pp", ppHTML()],
+      ["patterns", patternsHTML()], ["multi", multiHTML(v2Data)], ["pauses", pausesHTML()], ["dan", danHTML(keys)], ["session", sessionHTML()],
+    ], true);
+    const top = LAY.area("top", [
+      ["left", handHTML("left", "LEFT HAND", L, names)],
+      ["mid", `<div class="mid">${mid}</div>`],
+      ["right", handHTML("right", "RIGHT HAND", R, names)],
+    ]);
+    setHTML(LAY.area("main", [
+      ["hands", `<div class="hands">${top}</div>`],
+      ["cols", `<div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>`],
+    ]) + relNote);
   }
 
   // runs 20 times a second while playing, 4 times a second otherwise (no loop at the screen's refresh rate)
@@ -1467,6 +1704,12 @@
         st.matcher.tick(songNow());
         st.dirty = true;
       }
+    }
+    // pictures that load or grow later (long notes, skin art) can make the counter taller
+    // without the page changing: check once a second that it still fits
+    if (now - (frame.lastFit || 0) > 1000) {
+      frame.lastFit = now;
+      fitApp(false);
     }
     sendLnBar(now);
     sendIngame(now);
@@ -1663,15 +1906,19 @@
   }
 
   function setHTML(html) {
-    if (html !== lastHTML) {
+    if (LAY.dragging) return; // don't rebuild the page under a part being dragged
+    const changed = html !== lastHTML;
+    if (changed) {
       lastHTML = html;
       app.innerHTML = html;
-      fitApp(false);
     }
     for (const slot of app.querySelectorAll(".lnslot")) {
       const k = lnKeep.get(+slot.dataset.col);
       if (k && k.el.parentNode !== slot) slot.appendChild(k.el);
     }
+    // measure once the long note pictures are back in their places, or the counter looks
+    // shorter than it is and grows past the window again
+    if (changed) fitApp(false);
   }
 
   function draw() {
@@ -2075,6 +2322,8 @@
       draw();
     },
     isDemo: demo,
+    editLayout: () => LAY.open(),
   };
+  layoutEditorSetup();
   frame();
 })();

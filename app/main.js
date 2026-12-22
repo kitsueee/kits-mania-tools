@@ -134,6 +134,10 @@ const DEFAULTS = {
   ffmpegPath: "",
   hubOnStart: true,
   theme: "lavender",
+  // the overlay layout: the one in use, saved ones by name, and its name
+  layout: {},
+  layouts: {},
+  layoutName: "Default",
   toolsRefresh: true,
   hubBounds: null,
   ingame: false,
@@ -292,8 +296,30 @@ function openReplayWindowStandalone() {
   replayWin.on("closed", () => (replayWin = null));
 }
 
+// the layout editor runs in the overlay itself, so it takes clicks while it's open, even when
+// the overlay is click-through; Done (or Esc) puts click-through back
+let layoutEditing = false;
+function editLayout() {
+  const go = () => {
+    if (!win || win.isDestroyed()) return;
+    layoutEditing = true;
+    win.show();
+    win.focus();
+    if (settings.mode === "overlay") win.setIgnoreMouseEvents(false);
+    win.webContents.send("editLayout");
+  };
+  if (win && !win.isDestroyed()) {
+    if (win.webContents.isLoading()) win.webContents.once("did-finish-load", go);
+    else go();
+    return;
+  }
+  createWindow();
+  if (win) win.webContents.once("did-finish-load", () => setTimeout(go, 300));
+}
+
 function applyClickThrough() {
   if (!win || settings.mode !== "overlay") return;
+  if (layoutEditing) return win.setIgnoreMouseEvents(false);
   win.setIgnoreMouseEvents(!!settings.clickThrough, { forward: true });
   send("clickThrough", !!settings.clickThrough);
 }
@@ -2024,6 +2050,11 @@ ipcMain.on("windowCmd", (e, cmd) => {
   if (cmd === "copyScore") return send("copyScore");
   if (cmd === "moveLnBar") return setLnBarMoving(!lnBarMoving);
   if (cmd === "closeSettingsWindow" && fromHub(e)) return;
+  if (cmd === "editLayout") return editLayout();
+  if (cmd === "layoutDone") {
+    layoutEditing = false;
+    return applyClickThrough();
+  }
   if (!win) return;
   if (cmd === "close") win.close();
   else if (cmd === "minimize") win.minimize();
