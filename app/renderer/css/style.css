@@ -495,7 +495,10 @@ canvas.lnart { width: 144px; height: 200px; }
 .session { text-align: center; font-size: 12px; font-weight: 600; color: var(--dim); margin-top: 6px; }
 .session em { font-style: normal; font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #b9bcff; margin-right: 4px; }
 .session b { color: var(--text); }
-.predline { text-align: center; font-size: 11.5px; font-weight: 700; color: var(--dim); margin: 0 0 3px; letter-spacing: 0.02em; }
-.predline .was { font-weight: 600; opacity: 0.75; margin-left: 3px; }
-.predline .up { color: #8fe39a; margin-left: 4px; }
-.predline .down { color: #ffb06b; margin-left: 4px; }
+.predline { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 6px; margin: 1px 0 4px; font-size: 13px; font-weight: 700; color: var(--dim); }
+.predline em { font-style: normal; font-size: 10.5px; font-weight: 800; letter-spacing: 0.1em; color: #b9bcff; }
+.predline b { font-size: 17px; font-weight: 800; color: var(--text); }
+.predline .was { font-weight: 600; font-size: 12px; opacity: 0.8; }
+.predline .up { color: #8fe39a; font-weight: 800; }
+.predline .down { color: #ffb06b; font-weight: 800; }
+.predline.wait { font-size: 12px; }

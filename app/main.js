@@ -141,7 +141,7 @@ const DEFAULTS = {
   igJudgements: true,
   igHands: false,
   igPB: true,
-  igPred: true,
+  igPred: false,
   igDan: false,
   openHashi: false,
   hashiPath: "",

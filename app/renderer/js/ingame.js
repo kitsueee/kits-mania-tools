@@ -9,7 +9,7 @@
   const SAMPLE = { active: true, acc: 98.76, counts: [612, 240, 18, 4, 1, 2], pp: 312, combo: 431, maxCombo: 588, ur: 87.4, hands: { L: 98.9, R: 98.6 }, pb: 98.41, pred: { acc: 98.2, lo: 97.4, hi: 99 }, dan: "8th", show: null };
 
   function html(d) {
-    const s = d.show || { acc: true, pp: true, combo: true, ur: true, judgements: true, pb: true, pred: true };
+    const s = d.show || { acc: true, pp: true, combo: true, ur: true, judgements: true, pb: true, pred: false };
     const out = [];
     if (s.acc !== false) out.push(`<div class="acc">${pct(d.acc)}${d.lazer ? "<small>LAZER</small>" : ""}</div>`);
     const row = [];
@@ -26,7 +26,7 @@
     const pb = [];
     if (s.pb !== false && d.newPB != null) pb.push(`<span class="new">NEW PB +${d.newPB.toFixed(2)}%</span>`);
     else if (s.pb !== false && d.pb != null) pb.push(`PB ${pct(d.pb)}`);
-    if (s.pred !== false && d.pred) {
+    if (s.pred && d.pred) {
       const diff = d.acc != null ? d.acc - d.pred.acc : null;
       pb.push(`pred ${pct(d.pred.acc)}${diff != null && d.results ? ` <span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}</span>` : ""}`);
     }
