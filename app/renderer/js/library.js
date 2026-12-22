@@ -128,7 +128,9 @@
       b.textContent = "…";
       try {
         const r = await desk.libraryRateFor({ file: m.file, target });
-        if (r.limit) {
+        if (!r || r.msd == null || !isFinite(r.msd)) {
+          toast("Couldn't work out this map's MSD, so nothing was made. Try Rescan, then again.", true);
+        } else if (r.limit) {
           toast(r.limit === "high" ? `Even at 2x this map is only MSD ${r.msd.toFixed(2)}, so nothing was made. Pick a harder map.` : `Even at 0.5x this map is MSD ${r.msd.toFixed(2)}, so nothing was made. Pick an easier map.`, true);
         } else if (r.rate === 1) toast(`That's about this map's own MSD (1x: ${r.msd.toFixed(2)}), so nothing was made.`);
         else {

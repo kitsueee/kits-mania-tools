@@ -847,7 +847,10 @@ if ($ws.AppActivate($p.Id)) { Start-Sleep -Milliseconds 350; $ws.SendKeys('{F5}'
       ps.stdout.on("data", (d) => (out += d));
       ps.on("error", () => resolve("failed"));
       ps.on("close", () => resolve(out.trim() || "failed"));
-      setTimeout(() => resolve("failed"), 8000);
+      setTimeout(() => {
+        try { ps.kill(); } catch {}
+        resolve("failed");
+      }, 8000);
     } catch {
       resolve("failed");
     }
