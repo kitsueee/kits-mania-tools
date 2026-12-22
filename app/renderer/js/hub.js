@@ -65,6 +65,18 @@
     const order = Object.keys(PAT).filter((k) => merged[k]);
     return `<div class="mix">${order.map((k) => `<i style="width:${(merged[k] / total) * 100}%;background:${PAT[k][1]}" title="${PAT[k][0]} ${Math.round((merged[k] / total) * 100)}%"></i>`).join("")}</div><div class="mixkey">${order.map((k) => `<span style="--c:${PAT[k][1]}">${PAT[k][0]}<b>${Math.round((merged[k] / total) * 100)}%</b></span>`).join("")}</div>`;
   }
+  // MinaCalc's eight skill ratings (4K only): each as a bar against the highest, the top skill marked
+  const SKILLS = [["overall", "Overall"], ["stream", "Stream"], ["jumpstream", "Jumpstream"], ["handstream", "Handstream"], ["stamina", "Stamina"], ["jackspeed", "Jack speed"], ["chordjack", "Chordjack"], ["technical", "Technical"]];
+  function skillsHTML(h) {
+    const sk = h.keys === 4 && h.skills;
+    if (!sk || !(sk.overall > 0)) return "";
+    const max = Math.max(...SKILLS.map(([k]) => sk[k] || 0));
+    const top = SKILLS.slice(1).reduce((a, b) => ((sk[b[0]] || 0) > (sk[a[0]] || 0) ? b : a))[0];
+    return `<div class="skills" title="MinaCalc skill ratings${h.rate && h.rate !== 1 ? ` at ${+h.rate.toFixed(2)}x` : ""}">${SKILLS.map(([k, name]) => {
+      const v = sk[k] || 0;
+      return `<div class="sk${k === top ? " top" : ""}${k === "overall" ? " all" : ""}"><span>${name}</span><b>${v.toFixed(2)}</b><i><u style="width:${max ? (v / max) * 100 : 0}%"></u></i></div>`;
+    }).join("")}</div>`;
+  }
   function showHover(h) {
     const el = $("#hoverCard");
     if (!h || h.none) {
@@ -83,6 +95,7 @@
         <div class="stat"><div class="l">MSD</div><div class="n">${h.msd != null ? h.msd.toFixed(2) : "–"}</div><div class="x">${esc(h.dan || "")}</div></div>
         <div class="stat"><div class="l">Stars</div><div class="n">${h.stars != null ? h.stars.toFixed(2) : "–"}<small>★</small></div><div class="x">${h.mods && h.mods.length ? "+" + esc(h.mods.join(" ")) : "no mods"}</div></div>
       </div>
+      ${skillsHTML(h)}
       ${mixHTML(h.patterns)}
       <div class="acts"><button data-preview="1">Preview</button><button data-go="tools">Rate copies</button><button data-tab="tools:pack">Add to a practice pack</button><button data-go="progress">Progress</button></div>`;
   }

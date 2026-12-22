@@ -52,6 +52,15 @@ body { display: flex; }
 .mixkey { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--dim); font-weight: 600; }
 .mixkey span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
 .mixkey b { color: var(--text); margin-left: 4px; }
+/* MinaCalc skill ratings (4K): eight small bars, scaled to the highest */
+.skills { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 18px; }
+.sk { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; font-size: 12.5px; font-weight: 600; color: var(--dim); }
+.sk b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sk i { grid-column: 1 / -1; display: block; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.sk u { display: block; height: 100%; border-radius: 3px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.sk.all u { background: rgba(255, 255, 255, 0.35); }
+.sk.top span { color: var(--text); }
+.sk.top u { background: var(--accent); }
 /* last play: the density bar coloured by part, and what cost the most */
 .strip { display: flex; align-items: flex-end; gap: 2px; height: 34px; }
 .strip i { flex: 1; border-radius: 2px 2px 0 0; min-height: 3px; }

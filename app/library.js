@@ -8,6 +8,8 @@ const engine = require("./renderer/js/engine.js");
 const maptools = require("./maptools");
 
 let file = null, cache = null, scanning = null;
+// bump when a record gains fields, so older library.json files are read again (3: skill ratings)
+const VERSION = 3;
 
 function init(dir) {
   file = path.join(dir, "library.json");
@@ -20,6 +22,11 @@ function load() {
     cache = { songs: "", maps: {} };
   }
   if (!cache.maps) cache.maps = {};
+  if (cache.v !== VERSION) {
+    // keep the old records listed until the next scan, but have that scan read every map again
+    for (const m of Object.values(cache.maps)) m.msdDone = false;
+    cache.v = VERSION;
+  }
   return cache;
 }
 function save() {
@@ -71,16 +78,16 @@ function describe(full, text) {
     title: i.title, artist: i.artist, creator: i.creator, version: i.version, tags: i.tags.slice(0, 300),
     keys: m.keys, od: i.od, hp: i.hp, audio: i.audio, bg: bgLine ? bgLine.split('"')[1] : "",
     notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first),
-    patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, dan: null,
+    patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, dan: null, skills: null,
   };
 }
 
-// walk Songs/<set>/<diff>.osu; dan(text) gives { msd, dan } for a map
+// walk Songs/<set>/<diff>.osu; dan(text) gives { msd, dan, skills } for a map
 async function scan(songs, dan, onProgress) {
   if (scanning) return scanning;
   scanning = (async () => {
     load();
-    if (cache.songs !== songs) cache = { songs, maps: {} };
+    if (cache.songs !== songs) cache = { songs, maps: {}, v: VERSION };
     const seen = new Set();
     let sets = [];
     try {
@@ -126,6 +133,8 @@ async function scan(songs, dan, onProgress) {
             if (r && !r.error && r.msd != null) {
               rec.msd = Math.round(r.msd * 100) / 100;
               rec.dan = r.dan ? `${r.dan.label}${r.dan.ln ? " (LN)" : ""}` : null;
+              // MinaCalc's eight skill ratings at 1x, 4K only
+              if (rec.keys === 4 && r.skills && r.skills.overall > 0) rec.skills = r.skills;
             }
           }
           rec.msdDone = true;

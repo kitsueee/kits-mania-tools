@@ -62,6 +62,20 @@ fn rate_text(text: &str, rate: f64, od: Option<dan_calc::PlayedOd>) -> Value {
         (overall, Some(ln)) if overall.is_none_or(|o| ln > o) => (Some(ln), true),
         (overall, _) => (overall, false),
     };
+    // MinaCalc's eight skillsets at this rate, 4K only (the calculator gives nothing useful elsewhere)
+    let names = [
+        ("overall", "Overall"), ("stream", "Stream"), ("jumpstream", "Jumpstream"), ("handstream", "Handstream"),
+        ("stamina", "Stamina"), ("jackspeed", "JackSpeed"), ("chordjack", "Chordjack"), ("technical", "Technical"),
+    ];
+    let skills = if e.key_count == 4 && overall.is_some() {
+        let mut o = serde_json::Map::new();
+        for (key, name) in names {
+            o.insert(key.into(), json!((value(name).unwrap_or(0.0) * 100.0).round() / 100.0));
+        }
+        Some(Value::Object(o))
+    } else {
+        None
+    };
     json!({
         "keys": e.key_count,
         "supported": e.supported,
@@ -71,6 +85,7 @@ fn rate_text(text: &str, rate: f64, od: Option<dan_calc::PlayedOd>) -> Value {
         "hybrid": e.hybrid,
         "msd": msd,
         "msdLn": msd_ln,
+        "skills": skills,
         "tiles": e.tile_tags.iter().map(|(id, tags)| json!({ "id": id, "tags": tags })).collect::<Vec<_>>(),
     })
 }

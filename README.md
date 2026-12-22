@@ -87,7 +87,7 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 
 ### The hub
 One window for everything that isn't the overlay. Open it with the **Hub** button on the overlay, **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens with the app too (turn that off in Settings → Look → Open the hub when the app starts).
-- **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix; your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
+- **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix (on 4K maps also MinaCalc's eight skill ratings at your rate: overall, stream, jumpstream, handstream, stamina, jack speed, chordjack and technical, as small bars with the strongest one highlighted); your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
 - **Progress**, **Library**, **Music**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
 - **Command palette:** press **Ctrl+K** anywhere in the hub and type to jump to a page, a settings section or a command (copy score, send to Discord, preview the hovered map, the practice planner…)
 - **Themes:** pick the accent colour in Settings → Look → Theme (lavender, ocean, mint, rose, amber, crimson or mono)
@@ -106,6 +106,7 @@ Progress also has a **Plays** tab with every saved play and its predicted accura
 ### Map library
 The hub's **Library** page lists every mania map in your Songs folder. It reads them in the background the first time (later only new or changed maps), with each map's MSD, dan, length and pattern mix.
 - Search by title, artist, mapper, difficulty or tags, and filter by key count, MSD, the pattern it's mostly made of, length and whether you've played it. Rate copies are hidden unless you want them.
+- 4K maps also have MinaCalc's eight skill ratings (at 1x): the strongest one is shown under the MSD, hover the MSD for all eight, and you can sort by any of them (Sort, "Skill rating (4K)").
 - Each map shows your PB and its predicted accuracy, with buttons to **Preview** it, **Rate to…** an MSD you type (the app finds the rate that gets there and makes the copy; it says so if no rate between 0.5x and 2x reaches it) or add it to a **Pack**
 - **Practice planner:** works out your level (the MSD where you'd get about 96%), which pattern family you're weakest at for that level, and picks maps around your level that are mostly that pattern. One button puts them in a practice pack.
 
