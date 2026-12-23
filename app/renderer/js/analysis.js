@@ -97,6 +97,7 @@
         }
     }
     const base = g.getImageData(0, 0, c.width, c.height);
+    const frame = { L, R, x0, x1 };
     c.onmousemove = (e) => {
       const b = c.getBoundingClientRect(), mx = e.clientX - b.left;
       let best = null;
@@ -117,6 +118,98 @@
         })
         .join("");
       showTip(`<div style="color:var(--dim)">${tipHead ? tipHead(best) : xFmt ? xFmt(best.x) : best.x}</div>${rows}`, e.clientX, e.clientY);
+    };
+    c.onmouseleave = () => {
+      g.putImageData(base, 0, 0);
+      hideTip();
+    };
+    return frame;
+  }
+
+  // ---------- the skill timeline (4K): MinaCalc's rating of each part, on the accuracy chart's time axis ----------
+  const SKILL = { stream: ["Stream", "--s1"], jumpstream: ["Jumpstream", "--s2"], handstream: ["Handstream", "--s6"], jackspeed: ["Jack speed", "--s3"], chordjack: ["Chordjack", "--s4"] };
+  const SKILL_ALL = [["stream", "Stream"], ["jumpstream", "Jumpstream"], ["handstream", "Handstream"], ["stamina", "Stamina"], ["jackspeed", "Jack speed"], ["chordjack", "Chordjack"], ["technical", "Technical"]];
+  // frame: the accuracy chart's { L, R, x0, x1 }; notes: the play's judged notes (played ms); t0: the first one's time
+  function skillChart(el, tl, frame, notes, rate, t0) {
+    const parts = tl.parts.filter((p) => p.overall != null).map((p) => ({ ...p, x: p.t / rate - t0, a: p.from / rate - t0, b: p.to / rate - t0 }));
+    const leads = Object.keys(SKILL).filter((k) => parts.some((p) => p.lead === k));
+    legend(el, [{ name: "Difficulty (MSD)", color: css("--text") }].concat(leads.map((k) => ({ name: `Leans on ${SKILL[k][0].toLowerCase()}`, color: css(SKILL[k][1]) }))));
+    if (parts.length < 2) return noData(el, "The map is too short to split into parts");
+    const { c, g, w, h } = canvasIn(el);
+    const { L, R, x0, x1 } = frame;
+    const B = 22, BAND = 12, T = 8, plotB = h - B - BAND - 8;
+    const X = (x) => L + ((Math.max(x0, Math.min(x1, x)) - x0) / (x1 - x0 || 1)) * (w - L - R);
+    let y0 = Math.min(...parts.map((p) => p.overall)), y1 = Math.max(...parts.map((p) => p.overall));
+    const pad = Math.max(1, (y1 - y0) * 0.15);
+    y0 = Math.max(0, y0 - pad);
+    y1 += pad;
+    const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (plotB - T);
+    // grid and axes, as the accuracy chart
+    g.strokeStyle = "rgba(255,255,255,0.07)";
+    g.fillStyle = css("--dim");
+    g.textAlign = "right";
+    g.textBaseline = "middle";
+    for (const t of niceTicks(y0, y1, 3)) {
+      if (t < y0 || t > y1) continue;
+      g.beginPath();
+      g.moveTo(L, Math.round(Y(t)) + 0.5);
+      g.lineTo(w - R, Math.round(Y(t)) + 0.5);
+      g.stroke();
+      g.fillText(String(t), L - 6, Y(t));
+    }
+    g.textAlign = "center";
+    g.textBaseline = "top";
+    for (const t of niceTicks(x0, x1, Math.max(2, Math.floor((w - L - R) / 80)))) if (X(t) >= L + 10 && X(t) <= w - R - 10) g.fillText(mmss(t), X(t), h - B + 6);
+    // the band: each part from halfway after the one before to halfway before the next, in its leading skill's colour
+    const edges = parts.map((p, i) => [i ? (parts[i - 1].x + p.x) / 2 : p.a, i < parts.length - 1 ? (p.x + parts[i + 1].x) / 2 : p.b]);
+    const by = h - B - BAND - 2;
+    // runs of the same skill as one block, with a 2px gap where the skill changes
+    for (let i = 0; i < parts.length; ) {
+      let j = i;
+      while (j + 1 < parts.length && parts[j + 1].lead === parts[i].lead) j++;
+      const xa = Math.round(X(edges[i][0])), xb = Math.round(X(edges[j][1])) - (j < parts.length - 1 ? 2 : 0);
+      g.fillStyle = css((SKILL[parts[i].lead] || SKILL.stream)[1]);
+      g.beginPath();
+      g.roundRect(xa, by, Math.max(1, xb - xa), BAND, 3);
+      g.fill();
+      i = j + 1;
+    }
+    // the line: overall difficulty of each part
+    g.strokeStyle = css("--text");
+    g.lineWidth = 2;
+    g.lineJoin = g.lineCap = "round";
+    g.beginPath();
+    parts.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.overall)) : g.moveTo(X(p.x), Y(p.overall))));
+    g.stroke();
+    const base = g.getImageData(0, 0, c.width, c.height);
+    c.onmousemove = (e) => {
+      const b = c.getBoundingClientRect(), mx = e.clientX - b.left;
+      let best = null;
+      for (const p of parts) if (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx)) best = p;
+      g.putImageData(base, 0, 0);
+      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(Math.round(X(best.x)) + 0.5, T);
+      g.lineTo(Math.round(X(best.x)) + 0.5, h - B);
+      g.stroke();
+      g.fillStyle = css("--text");
+      g.beginPath();
+      g.arc(X(best.x), Y(best.overall), 4, 0, Math.PI * 2);
+      g.fill();
+      const inPart = notes.filter((n) => n.t - t0 >= best.a && n.t - t0 < best.b);
+      const acc = accOf(inPart.reduce((cc, n) => (cc[n.j]++, cc), [0, 0, 0, 0, 0, 0]));
+      const top = SKILL_ALL.slice().sort((p, q) => (best[q[0]] || 0) - (best[p[0]] || 0)).slice(0, 3);
+      const lead = SKILL[best.lead] || SKILL.stream;
+      showTip(
+        `<div style="color:var(--dim)">${mmss(Math.max(0, best.a))}–${mmss(best.b)}</div>` +
+          `<div>Difficulty <b>${best.overall.toFixed(2)}</b></div>` +
+          `<div><span class="sw" style="background:${css(lead[1])}"></span>Leans on <b>${lead[0].toLowerCase()}</b></div>` +
+          `<div style="color:var(--dim)">${top.map(([k, n]) => `${n} ${(best[k] || 0).toFixed(1)}`).join(" · ")}</div>` +
+          (acc != null ? `<div>Your accuracy here <b>${pct(acc)}</b></div>` : ""),
+        e.clientX,
+        e.clientY,
+      );
     };
     c.onmouseleave = () => {
       g.putImageData(base, 0, 0);
@@ -294,6 +387,7 @@
     setupCompare();
     const detail = !!(data && data.judgements);
     for (const id of ["#cCurve", "#cLoss", "#cPat", "#cJudge", "#cHold"]) $(id).closest(".card").hidden = !detail;
+    if (!detail) $("#skillCard").hidden = true;
     $("#nodetail").hidden = detail;
     if (!detail) {
       const fresh = Date.now() - rec.at < 90000;
@@ -330,7 +424,8 @@
       const other = notesOf(cmp);
       if (other.length) series.push({ name: `Running total, ${new Date(cmpRec.at).toLocaleDateString()}`, color: css("--s3"), points: runCurve(other) });
     }
-    lineChart($("#cCurve"), series, { xFmt: mmss, yMax: 100.2 });
+    const frame = lineChart($("#cCurve"), series, { xFmt: mmss, yMax: 100.2 });
+    renderSkills(frame, notes, rate, t0);
     $("#cmpBody").innerHTML = compareTable(notes);
 
     // accuracy lost per pattern, and accuracy on each
@@ -356,6 +451,25 @@
 
     renderHolds(names);
     $("#note").textContent = data.replay ? "" : "Hold times come from the replay osu! saves for the play. None was found for this one.";
+  }
+
+  // asked for once per play; the chart is drawn again with the page
+  let skillTl = null, skillAsked = false;
+  function renderSkills(frame, notes, rate, t0) {
+    const card = $("#skillCard");
+    if (data.keys !== 4 || !frame) return (card.hidden = true);
+    if (!skillAsked) {
+      skillAsked = true;
+      window.desk.skillTimeline({ notes: data.notes, keys: data.keys, rate, key: `play:${at}` }).then((r) => {
+        skillTl = r && !r.error && Array.isArray(r.parts) ? r : { error: (r && r.error) || "No answer" };
+        render();
+      });
+    }
+    card.hidden = !!(skillTl && skillTl.error);
+    if (!skillTl) return noData($("#cSkill"), "Rating each part…");
+    if (skillTl.error) return;
+    $("#skillSub").textContent = `MinaCalc's rating of each ${Math.round(skillTl.window / 1000)} seconds, coloured by the skill it leans on${skillTl.ln >= 0.3 ? " (long notes count as taps here)" : ""}`;
+    skillChart($("#cSkill"), skillTl, frame, notes, rate, t0);
   }
 
   function renderHolds(names) {

@@ -5,10 +5,29 @@ use std::io::Read;
 
 use serde_json::{json, Value};
 
+mod timeline;
+
 fn main() {
     // `dancalc serve`: stays running, one JSON request per line on stdin, one answer per line
     if std::env::args().nth(1).as_deref() == Some("serve") {
         serve();
+        return;
+    }
+    // `dancalc timeline [--rate 1.2] [--window 6000] [--step 2000]` / `dancalc timeline-check [--rate 1.05]`: the skill timeline of a .osu on stdin
+    let sub = std::env::args().nth(1).unwrap_or_default();
+    if sub == "timeline" || sub == "timeline-check" {
+        let args: Vec<String> = std::env::args().collect();
+        let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse::<f64>().ok());
+        let mut text = String::new();
+        let _ = std::io::stdin().read_to_string(&mut text);
+        if sub == "timeline-check" {
+            timeline::check(&text, arg("--window").unwrap_or(6000.0), arg("--rate").unwrap_or(1.05));
+        } else {
+            let t = std::time::Instant::now();
+            let v = timeline::timeline(&json!({ "text": text, "rate": arg("--rate").unwrap_or(1.0), "window_ms": arg("--window"), "step_ms": arg("--step") }));
+            eprintln!("{} ms", t.elapsed().as_millis());
+            println!("{v}");
+        }
         return;
     }
     let mut rate = 1.0f64;
@@ -128,6 +147,7 @@ fn serve() {
                 let id = req.get("id").cloned().unwrap_or(Value::Null);
                 let mut v = match req.get("cmd").and_then(Value::as_str) {
                     Some("pp") => pp(&mut maps, &req),
+                    Some("timeline") => timeline::timeline(&req),
                     Some("dan") => {
                         let od = match req.get("od").and_then(Value::as_str) {
                             Some("HR") => Some(dan_calc::PlayedOd::Hr),

@@ -33,3 +33,4 @@ table.mini tr:last-child td { border-bottom: 0; }
 .vbox { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .vbox:empty { display: none; }
 .vbox .predmore { padding: 0 4px; }
+.card.wide .chart.skill { height: 180px; }
