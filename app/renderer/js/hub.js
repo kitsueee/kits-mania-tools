@@ -42,6 +42,13 @@
     else if (PAGE_SRC[page]) {
       const el = document.querySelector(`.page[data-page="${page}"] iframe`);
       if (!el) frameFor(page, PAGE_SRC[page]);
+      // "tab:plays": open that tab of the page
+      if (typeof arg === "string" && arg.startsWith("tab:")) {
+        const f = document.querySelector(`.page[data-page="${page}"] iframe`);
+        const send = () => f.contentWindow && f.contentWindow.postMessage({ kmt: "tab", tab: arg.slice(4) }, "*");
+        setTimeout(send, 400);
+        setTimeout(send, 1200);
+      }
     }
     document.querySelectorAll(".page").forEach((p) => p.classList.toggle("on", p.dataset.page === page));
     document.querySelectorAll(".pages button").forEach((b) => b.classList.toggle("on", b.dataset.page === page));
@@ -241,7 +248,7 @@
     ["Edit the overlay layout", "cmd", "editLayout"], ["Move the in-game overlay", "cmd", "moveIngame"], ["Move the LN release window", "cmd", "moveLnBar"],
     ["Preview the hovered map", "preview", ""], ["Rate copies of the hovered map", "page", "tools"], ["Add the hovered map to a practice pack", "tab", "tools:pack"],
     ["Full LN / No LN copy of a map", "tab", "tools:mods"], ["Change a map's background", "tab", "tools:mods"], ["Export a song as .osz", "tab", "tools:pack"],
-    ["Check for updates", "pane", "updates"], ["Report a bug", "page", "report"],
+    ["Check for updates", "pane", "updates"], ["Report a bug", "page", "report"], ["Import my old plays from osu!", "tab", "progress:plays"],
   ];
   function openPalette() {
     let box = $("#palette");

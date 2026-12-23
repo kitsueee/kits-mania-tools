@@ -360,7 +360,7 @@
       ps
         .map((p) => {
           const d = p.predicted ? p.acc - p.predicted.acc : null;
-          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}</div></td><td>${p.keys}K</td><td>${rateTag(p.rate)}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.imported ? `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>` : ""}</div></td><td>${p.keys}K</td><td>${rateTag(p.rate)}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="7" class="notyet">No plays in this range.</td></tr>`;
   }
@@ -398,9 +398,131 @@
         .join("") || `<tr><td colspan="7" class="notyet">No dan course plays saved yet.</td></tr>`;
   }
 
+  // ---------- old plays from osu! (its local scores, scores.db) ----------
+  const imp = { info: null, running: false, state: null, result: null, confirm: false, player: null };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  async function importRefresh() {
+    if (!window.desk.importInfo) return;
+    try {
+      imp.info = await window.desk.importInfo();
+      if (imp.info && imp.info.running) imp.running = true;
+    } catch {
+      imp.info = null;
+    }
+    renderImport();
+  }
+  function importNote() {
+    const i = imp.info;
+    if (imp.running) {
+      const st = imp.state || {};
+      if (st.step === "songs") return `Looking through your Songs folder for the maps… ${st.done} of ${st.total} folders`;
+      if (st.step === "plays") return `Reading your plays… ${st.done} of ${st.total}`;
+      return "Getting started…";
+    }
+    if (imp.result) {
+      const r = imp.result;
+      if (r.error) return `<span class="err">${esc(r.error)}</span>`;
+      if (r.removed != null) return `<span class="ok">Removed ${plural(r.removed, "imported play")}.</span>`;
+      const extra = [
+        r.dup ? `${r.dup} already saved` : "",
+        r.noMap ? `${plural(r.noMap, "map")} not in your Songs folder` : "",
+        r.convert ? `${r.convert} on osu!standard maps` : "",
+        r.failed ? `${r.failed} couldn't be read` : "",
+      ].filter(Boolean);
+      return `<span class="ok">Added ${plural(r.added, "play")}${r.withBreakdown ? ` (${r.withBreakdown} with accuracy per pattern and finger, from their replays)` : ""}.</span>${r.stopped ? " Stopped early." : ""}${extra.length ? ` ${esc(extra.join(", "))}.` : ""}`;
+    }
+    if (!i || !i.ok) {
+      if (i && i.reason === "noscores") return `<span class="err">No scores.db in ${esc(i.folder || "that folder")}. Choose the folder that has osu!.exe in it.</span>`;
+      if (i && i.reason === "read") return `<span class="err">Couldn't read scores.db in ${esc(i.folder)}.</span>`;
+      return "Bring in your osu! local scores, so the prediction and these charts don't start empty. Couldn't find your osu! folder yet: open osu! with tosu running, or choose the folder.";
+    }
+    const who = i.players.find((p) => p.name === (imp.player || i.player));
+    return `${who ? `${plural(who.n, "osu!mania score")} by ${esc(who.name)}` : "No osu!mania scores"} in ${esc(i.folder)}${i.fresh ? `, ${i.fresh} not saved here yet` : who ? ", all saved here already" : ""}. Scores whose replay osu! still has also get accuracy per pattern and finger.`;
+  }
+  function renderImport() {
+    const card = $("#importCard");
+    if (!card) return;
+    card.hidden = !(view.tab === "plays" || !all.length);
+    const i = imp.info;
+    $("#imNote").innerHTML = importNote();
+    const prog = $("#imProg");
+    prog.hidden = !imp.running;
+    if (imp.running) {
+      const st = imp.state || {};
+      prog.firstElementChild.style.width = st.total ? `${Math.round((st.done / st.total) * 100)}%` : "0%";
+    }
+    const btns = [];
+    if (imp.running) btns.push(`<button data-imp="stop">Stop</button>`);
+    else {
+      if (i && i.ok && i.players.length > 1) btns.push(`<select id="imPlayer" title="Whose scores">${i.players.map((p) => `<option value="${esc(p.name)}"${p.name === (imp.player || i.player) ? " selected" : ""}>${esc(p.name)} (${p.n})</option>`).join("")}</select>`);
+      btns.push(`<button class="main" data-imp="run"${i && i.ok ? "" : " disabled"}>Import my old plays from osu!</button>`);
+      btns.push(`<button data-imp="pick">${i && i.ok ? "Other folder…" : "Choose osu! folder…"}</button>`);
+      const n = all.filter((p) => p.imported).length;
+      if (n) btns.push(`<button class="warn" data-imp="undo">${imp.confirm ? `Remove ${plural(n, "play")}? Click again` : "Remove imported plays"}</button>`);
+    }
+    $("#imBtns").innerHTML = btns.join("");
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "imPlayer") (imp.player = e.target.value), (imp.result = null), renderImport();
+  });
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-imp]");
+    if (!b || b.disabled) return;
+    const what = b.dataset.imp;
+    if (what !== "undo") imp.confirm = false;
+    if (what === "stop") return window.desk.importStop();
+    if (what === "pick") {
+      imp.result = null;
+      imp.info = await window.desk.importPick();
+      imp.player = null;
+      return renderImport();
+    }
+    if (what === "undo") {
+      if (!imp.confirm) {
+        imp.confirm = true;
+        renderImport();
+        setTimeout(() => imp.confirm && ((imp.confirm = false), renderImport()), 5000);
+        return;
+      }
+      imp.confirm = false;
+      imp.result = await window.desk.importUndo();
+      return importRefresh();
+    }
+    if (what === "run") {
+      imp.running = true;
+      imp.result = null;
+      imp.state = null;
+      renderImport();
+      try {
+        imp.result = await window.desk.importRun({ player: imp.player || (imp.info && imp.info.player) });
+      } catch (err) {
+        imp.result = { error: String((err && err.message) || err) };
+      }
+      imp.running = false;
+      // old plays are mostly outside the last 30 days: show all of them
+      if (imp.result && imp.result.added && view.range) {
+        const b = document.querySelector('#range [data-v="0"]');
+        if (b) b.click();
+      }
+      importRefresh();
+    }
+  });
+  window.desk.on("importProgress", (st) => {
+    if (st && st.step === "done") return;
+    imp.state = st;
+    imp.running = true;
+    renderImport();
+  });
+  // the hub can open a tab ("Import my old plays" opens Plays)
+  window.addEventListener("message", (e) => {
+    const b = e.data && e.data.kmt === "tab" && document.querySelector(`#tabs [data-tab="${e.data.tab}"]`);
+    if (b) b.click();
+  });
+
   function render() {
     hideTip();
     buildKeys();
+    renderImport();
     $("#empty").hidden = all.length > 0;
     document.querySelector("main").classList.toggle("blank", !all.length);
     if (!all.length) return document.querySelectorAll(".tab").forEach((s) => (s.style.display = "none"));
@@ -415,6 +537,7 @@
     all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
     detailed = new Set((await window.desk.playsWithAnalysis()) || []);
     render();
+    if (!imp.running) importRefresh();
   }
   window.desk.on("historyChanged", load);
   window.desk.on("playSaved", load);

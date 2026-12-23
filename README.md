@@ -107,6 +107,8 @@ Your plays are saved only on your PC, in `history.jsonl` in the app's data folde
 
 Progress also has a **Plays** tab with every saved play and its predicted accuracy; open one to analyse it (or click a dot on the accuracy chart). The **Rates** chart shows your average accuracy at each rate.
 
+**Import my old plays from osu!** (Progress → Plays, or Settings → Progress & tools) brings in your osu!stable local scores (`scores.db` in the osu! folder) for maps still in your Songs folder, so the prediction and the charts don't start empty. Scores whose replay osu! still keeps (`Data\r`) are judged note by note against the map, which adds accuracy per pattern, finger and hand and a full play analysis; the others have their accuracy, MSD, dan and pp. Plays already saved are skipped, and **Remove imported plays** takes them all back out.
+
 ### Map library
 The hub's **Library** page lists every mania map in your Songs folder. It reads them in the background the first time (later only new or changed maps), with each map's MSD, dan, length and pattern mix.
 - Search by title, artist, mapper, difficulty or tags, and filter by key count, MSD, star rating, the pattern it's mostly made of, length and whether you've played it. Sort by MSD, stars, title, length, PB, prediction, newest or any skill rating.

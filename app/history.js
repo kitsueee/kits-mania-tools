@@ -5,6 +5,7 @@ const path = require("path");
 
 let file = null;
 let plays = null; // oldest first
+const raw = new WeakMap(); // each loaded play's line as it was in the file (written back unchanged)
 const sessionStart = Date.now();
 
 function init(dir) {
@@ -36,7 +37,9 @@ function load() {
     for (const line of fs.readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
       try {
-        plays.push(checkPartial(JSON.parse(line)));
+        const rec = JSON.parse(line);
+        raw.set(rec, line);
+        plays.push(checkPartial(rec));
       } catch {}
     }
   } catch {}
@@ -79,6 +82,55 @@ function add(rec, localPrev) {
   return { pb: pbInfo(rec), session: session() };
 }
 
+// the whole file written again (oldest first), through a temporary file so a crash can't cut it short
+function writeAll() {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + ".tmp";
+  fs.writeFileSync(tmp, plays.map((p) => raw.get(p) || JSON.stringify(p)).join("\n") + (plays.length ? "\n" : ""));
+  fs.renameSync(tmp, file);
+}
+
+// many plays at once (old plays brought in from osu!), in one write. Each is marked a personal
+// best or not against the plays from before it, and the file stays in time order. Nothing reads
+// the file's order as anything but time (the pages sort by time themselves).
+function addMany(recs) {
+  load();
+  const add = (recs || []).filter((r) => r && isFinite(r.at)).map(checkPartial).sort((a, b) => a.at - b.at);
+  if (!add.length) return 0;
+  const lazerOf = (r) => r.lazerAcc != null;
+  for (const rec of add) {
+    let prev = null;
+    for (const p of plays) {
+      if (p.at >= rec.at || !sameChart(p, rec)) continue;
+      const a = pbAcc(p, lazerOf(rec));
+      if (a != null && (prev == null || a > prev)) prev = a;
+    }
+    for (const p of add) {
+      if (p === rec || p.at >= rec.at || !sameChart(p, rec)) continue;
+      const a = pbAcc(p, lazerOf(rec));
+      if (a != null && (prev == null || a > prev)) prev = a;
+    }
+    const now = pbAcc(rec, lazerOf(rec));
+    rec.pb = now != null && (prev == null || now > prev + 1e-9);
+    rec.prevBest = prev;
+  }
+  plays.push(...add);
+  plays.sort((a, b) => a.at - b.at);
+  writeAll();
+  return add.length;
+}
+
+// take plays out (the imported ones, when that's undone); returns how many went
+function removeWhere(test) {
+  load();
+  const keep = plays.filter((p) => !test(p));
+  const n = plays.length - keep.length;
+  if (!n) return 0;
+  plays = keep;
+  writeAll();
+  return n;
+}
+
 function pbInfo(rec) {
   const lazer = rec.lazerAcc != null;
   const now = pbAcc(rec, lazer);
@@ -119,4 +171,4 @@ function all() {
   return load();
 }
 
-module.exports = { init, add, best, session, all, sessionStart };
+module.exports = { init, add, addMany, removeWhere, best, session, all, sessionStart };
