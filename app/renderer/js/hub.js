@@ -77,6 +77,16 @@
       return `<div class="sk${k === top ? " top" : ""}${k === "overall" ? " all" : ""}"><span>${name}</span><b>${v.toFixed(2)}</b><i><u style="width:${max ? (v / max) * 100 : 0}%"></u></i></div>`;
     }).join("")}</div>`;
   }
+  // the rest of the prediction: MAX:300 ratio, misses and the parts you'd likely do worst on
+  function predMoreHTML(pr) {
+    if (!pr || pr.outside || !window.MFPredict) return "";
+    const bits = [];
+    if (pr.mapa != null) bits.push(`MAX:300 about <b>${MFPredict.ratio(pr.mapa)}</b>`);
+    if (pr.misses != null) bits.push(`<b>${MFPredict.missText(pr.misses)}</b>`);
+    const weak = (pr.weak || []).map((w) => `<b>${esc(MFPredict.weakLabel(w))}</b> (${pct(w.acc, 1)})`);
+    if (!bits.length && !weak.length) return "";
+    return `<div class="predmore" title="From your saved plays: how your MAX:300 ratio, misses and per-pattern accuracy change with MSD. The hardest parts are 10-second parts of the map, rated by their patterns and how dense they are.">${bits.length ? `Expected: ${bits.join(" · ")}` : ""}${weak.length ? `${bits.length ? "<br>" : ""}Hardest parts: ${weak.join(", ")}` : ""}</div>`;
+  }
   function showHover(h) {
     const el = $("#hoverCard");
     if (!h || h.none) {
@@ -95,6 +105,7 @@
         <div class="stat"><div class="l">MSD</div><div class="n">${h.msd != null ? h.msd.toFixed(2) : "–"}</div><div class="x">${esc(h.dan || "")}</div></div>
         <div class="stat"><div class="l">Stars</div><div class="n">${h.stars != null ? h.stars.toFixed(2) : "–"}<small>★</small></div><div class="x">${h.mods && h.mods.length ? "+" + esc(h.mods.join(" ")) : "no mods"}</div></div>
       </div>
+      ${predMoreHTML(h.pred)}
       ${skillsHTML(h)}
       ${mixHTML(h.patterns)}
       <div class="acts"><button data-preview="1">Preview</button><button data-go="tools">Rate copies</button><button data-tab="tools:pack">Add to a practice pack</button><button data-go="progress">Progress</button></div>`;
@@ -119,6 +130,12 @@
     const n = c.reduce((a, b) => a + b, 0);
     return n ? (c.reduce((a, v, j) => a + v * PTS[j], 0) / (300 * n)) * 100 : null;
   };
+  // too hard / push / comfortable (predict.js), with your plays from before this one
+  function verdictFor(p) {
+    if (!window.MFPredict) return "";
+    const model = MFPredict.build(all.filter((q) => q.at < p.at), p.keys, p.at);
+    return MFPredict.verdictHTML(MFPredict.verdict(p, model));
+  }
   async function showLast() {
     const el = $("#lastCard");
     const p = all[all.length - 1];
@@ -157,6 +174,7 @@
         <div class="stat"><div class="l">Against prediction</div><div class="n ${diff == null ? "" : diff >= 0 ? "up" : "down"}">${diff == null ? "–" : `${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%`}</div><div class="x">${p.predicted ? `predicted ${pct(p.predicted.acc)}` : "no prediction"}</div></div>
         <div class="stat"><div class="l">pp</div><div class="n">${p.pp != null ? Math.round(p.pp) : "–"}</div><div class="x">${p.dan && p.dan.msd != null ? `MSD ${p.dan.msd.toFixed(2)}` : ""}</div></div>
       </div>
+      ${verdictFor(p)}
       ${strip}${costs}
       <div class="acts"><button class="main" data-analysis="${p.at}">Open the analysis</button><button data-go="replay">Replay renderer</button></div>`;
   }

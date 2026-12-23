@@ -213,6 +213,45 @@
     return `<table><thead><tr><th></th><th>This play</th><th>${esc(new Date(cmpRec.at).toLocaleDateString())}</th><th>Change</th></tr></thead><tbody>${rows.map(([l, x, y]) => `<tr><td>${esc(l)}</td><td>${pct(x)}</td><td>${pct(y)}</td><td>${d(x, y)}</td></tr>`).join("")}<tr><td>Misses</td><td>${ca[5]}</td><td>${cb[5]}</td><td>${(() => { const v = ca[5] - cb[5]; return `<span class="${v <= 0 ? "up" : "down"}">${v > 0 ? "+" : ""}${v}</span>`; })()}</td></tr></tbody></table>`;
   }
 
+  // ---------- the verdict, and the rest of the prediction ----------
+  const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln" };
+  // your plays from before this one, as the prediction saw them
+  function modelBefore() {
+    if (!window.MFPredict || !rec) return null;
+    return MFPredict.build(all.filter((p) => p.at < rec.at), rec.keys, rec.at);
+  }
+  // MAX:300, misses and hardest parts: as saved with the play, or worked out now for older plays
+  function predExtra() {
+    const pr = rec.predicted;
+    if (!pr || !window.MFPredict) return {};
+    if (pr.mapa != null || pr.weak) return { mapa: pr.mapa, misses: pr.misses, weak: pr.weak || [] };
+    const model = modelBefore(), msd = rec.dan && rec.dan.msd;
+    if (!model || !model.ready || msd == null) return {};
+    const notes = data && data.notes && data.patterns ? data.notes.map((n, i) => ({ t: n[0] / (data.rate || 1), p: CODE[data.patterns[i]] || "stream" })) : null;
+    const counts = {};
+    if (notes) for (const n of notes) counts[n.p] = (counts[n.p] || 0) + 1;
+    const p = MFPredict.predict(model, msd, notes ? counts : null);
+    if (!p || p.outside) return {};
+    return { mapa: p.mapa, misses: notes ? p.misses : null, weak: notes ? MFPredict.weakSections(model, msd, notes) : [] };
+  }
+  function renderVerdict(more) {
+    const box = $("#verdictBox");
+    if (!window.MFPredict) return (box.innerHTML = "");
+    const v = MFPredict.verdict(rec, modelBefore());
+    let weak = "";
+    if (more.weak && more.weak.length) {
+      const judged = data && data.judgements ? notesOf(data) : [];
+      const t0 = judged.length ? judged[0].t : 0;
+      weak = `<div class="predmore" title="10-second parts of the map rated before the play by their patterns and how dense they are, with your per-pattern accuracy. Times are from the first note, like the chart below.">Predicted hardest parts: ${more.weak
+        .map((w) => {
+          const got = judged.length ? accOf(judged.filter((n) => n.t >= w.from && n.t < w.to).reduce((c, n) => (c[n.j]++, c), [0, 0, 0, 0, 0, 0])) : null;
+          return `<b>${esc(MFPredict.weakLabel(w, t0))}</b> (${pct(w.acc, 1)} predicted${got != null ? `, you got <span class="${got >= w.acc ? "up" : "down"}">${pct(got, 1)}</span>` : ""})`;
+        })
+        .join(", ")}</div>`;
+    }
+    box.innerHTML = MFPredict.verdictHTML(v) + weak;
+  }
+
   function render() {
     hideTip();
     if (!rec) {
@@ -235,9 +274,13 @@
       .filter(Boolean)
       .join(" · ");
     const c = rec.counts || [0, 0, 0, 0, 0, 0];
+    const more = predExtra();
+    const moreBits = [];
+    if (more.mapa != null) moreBits.push(`MAX:300 ${MFPredict.ratio(more.mapa)}, you ${c[1] ? MFPredict.ratio(c[0] / c[1]) : "all MAX"}`);
+    if (more.misses != null) moreBits.push(`misses ${more.misses < 0.5 ? "0" : `~${Math.round(more.misses)}`}, you ${c[5]}`);
     $("#tiles").innerHTML = [
       ["Accuracy", pct(rec.acc), rec.grade || ""],
-      ["Predicted", pr ? pct(pr.acc) : "–", pr ? `<span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span> · ${pr.lo.toFixed(1)}–${pr.hi.toFixed(1)}%` : "needs 6 plays with MSD"],
+      ["Predicted", pr ? pct(pr.acc) : "–", pr ? `<span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span> · ${pr.lo.toFixed(1)}–${pr.hi.toFixed(1)}%${moreBits.length ? `<br>${moreBits.join(" · ")}` : ""}` : "needs 6 plays with MSD"],
       ["Judgements", `${c[0]} / ${c[1]}`, `200 ${c[2]} · 100 ${c[3]} · 50 ${c[4]} · miss ${c[5]}`],
       ["MSD", rec.dan && rec.dan.msd != null ? rec.dan.msd.toFixed(2) : "–", rec.stars != null ? `${rec.stars.toFixed(2)}★` : ""],
       ["pp", rec.pp != null ? Math.round(rec.pp) : "–", rec.pauses ? `${rec.pauses} pause${rec.pauses === 1 ? "" : "s"}` : "no pauses"],
@@ -246,6 +289,7 @@
       .map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`)
       .join("");
 
+    renderVerdict(more);
     renderHistory();
     setupCompare();
     const detail = !!(data && data.judgements);
