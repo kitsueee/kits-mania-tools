@@ -2867,7 +2867,6 @@ app.whenReady().then(() => {
   globalShortcut.register("CommandOrControl+Alt+A", () => openAnalysis());
   globalShortcut.register("CommandOrControl+Alt+I", () => setIngameMoving(!ingameMoving));
   globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));
-  globalShortcut.register("CommandOrControl+Shift+L", () => editLayout());
   watchCtrlE();
   check();
   setInterval(check, 3000);
@@ -2879,9 +2878,15 @@ let ctrlEOn = false, osuInFront = false;
 function updateCtrlE() {
   const want = osuInFront || !!BrowserWindow.getFocusedWindow();
   if (want === ctrlEOn) return;
-  if (want) ctrlEOn = globalShortcut.register("CommandOrControl+E", () => openAnalysis());
+  // Ctrl+E (last play's analysis) and Ctrl+Shift+L (layout editor) only while osu! or this app is
+  // in front, so they don't take those keys from other programs
+  if (want) {
+    ctrlEOn = globalShortcut.register("CommandOrControl+E", () => openAnalysis());
+    globalShortcut.register("CommandOrControl+Shift+L", () => editLayout());
+  }
   else {
     globalShortcut.unregister("CommandOrControl+E");
+    globalShortcut.unregister("CommandOrControl+Shift+L");
     ctrlEOn = false;
   }
 }

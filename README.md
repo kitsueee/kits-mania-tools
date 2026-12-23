@@ -205,7 +205,7 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 | Ctrl+Alt+P | Open Progress and dans |
 | Ctrl+Alt+A | Analyse your last play |
 | Ctrl+E | Analyse your last play (only while osu! or one of this app's windows is in front) |
-| Ctrl+Shift+L | Edit the overlay layout |
+| Ctrl+Shift+L | Edit the overlay layout (while osu! or the app is in front) |
 | Ctrl+Alt+I | Move/resize the in-game overlay (double-click it to lock) |
 | Ctrl+K | Command palette (in the hub) |
 
