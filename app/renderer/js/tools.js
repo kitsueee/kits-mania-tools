@@ -104,18 +104,47 @@
   };
 
   // ---------- rates ----------
+  // either a typed list ("1.1, 1.2") or a range (from, to, every); only the one picked counts
+  let rateMode = "list";
+  try {
+    if (localStorage.getItem("kmtRateMode") === "range") rateMode = "range";
+  } catch {}
+  function setRateMode(m) {
+    rateMode = m;
+    for (const b of document.querySelectorAll("#rateMode button")) b.classList.toggle("on", b.dataset.m === m);
+    $("#rateListRow").hidden = m !== "list";
+    $("#rateRangeRow").hidden = m !== "range";
+    try {
+      localStorage.setItem("kmtRateMode", m);
+    } catch {}
+    showRates();
+  }
+  $("#rateMode").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-m]");
+    if (b) setRateMode(b.dataset.m);
+  });
+  const num = (id) => parseFloat(String($(id).value).replace(",", "."));
   function rateList() {
     const out = new Set();
-    for (const x of $("#rates").value.split(/[,\s]+/)) {
-      const r = parseFloat(x);
-      if (isFinite(r)) out.add(Math.round(r * 1000) / 1000);
+    const add = (r) => isFinite(r) && out.add(Math.round(r * 1000) / 1000);
+    if (rateMode === "list") {
+      for (const x of $("#rates").value.split(/[,;\s]+/)) add(parseFloat(x));
+    } else {
+      let a = num("#rFrom"), b = num("#rTo");
+      const st = num("#rStep") > 0 ? num("#rStep") : 0.05;
+      // just one end filled in: that one rate
+      if (!isFinite(a)) a = b;
+      if (!isFinite(b)) b = a;
+      if (isFinite(a)) {
+        if (a > b) [a, b] = [b, a]; // "from 0.9 to 0.8" is the same as 0.8 to 0.9
+        for (let r = a, n = 0; r <= b + 1e-9 && n < 128; r = a + ++n * st) add(r);
+      }
     }
-    const a = parseFloat($("#rFrom").value), b = parseFloat($("#rTo").value), st = parseFloat($("#rStep").value);
-    if (isFinite(a) && isFinite(b) && isFinite(st) && st > 0) for (let r = a, n = 0; r <= b + 1e-9 && n < 128; r += st, n++) out.add(Math.round(r * 1000) / 1000);
     return [...out].filter((r) => r >= 0.25 && r <= 4 && r !== 1).sort((x, y) => x - y).slice(0, 128);
   }
-  const showRates = () => ($("#rateChips").innerHTML = rateList().map((r) => `<span>${r}x</span>`).join("") || `<span class="hint">No rates</span>`);
+  const showRates = () => ($("#rateChips").innerHTML = rateList().map((r) => `<span>${r}x</span>`).join("") || `<span class="hint">${rateMode === "list" ? "Type at least one rate, like 1.1" : "Fill in from and to, like 0.8 to 0.9"}</span>`);
   ["#rates", "#rFrom", "#rTo", "#rStep"].forEach((id) => $(id).addEventListener("input", showRates));
+  setRateMode(rateMode);
   // what to rate: this difficulty, the whole song, or a folder you choose
   let rateFolder = null;
   document.querySelectorAll("input[name=rateWhat]").forEach((r) =>
@@ -137,7 +166,7 @@
       const what = document.querySelector("input[name=rateWhat]:checked").value;
       if (what !== "folder") needMap();
       const rates = rateList();
-      if (!rates.length) throw new Error("Enter at least one rate (not 1x).");
+      if (!rates.length) throw new Error(rateMode === "list" ? "Type at least one rate other than 1x, like 1.1, 1.2." : "Fill in the range, like from 0.8 to 0.9 (1x on its own doesn't count).");
       const folder = what === "folder" ? rateFolder : what === "song" ? map.file.replace(/[\\/][^\\/]+$/, "") : null;
       if (what === "folder" && !folder) throw new Error("Choose a folder first.");
       const { items: res, refreshed } = await desk.toolsRate({ file: map && map.file, folder, rates, pitch: $("#pitch").checked });

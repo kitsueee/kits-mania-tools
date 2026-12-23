@@ -45,3 +45,8 @@ input[type="text"] { width: 170px; }
 #ffState { color: #ff8a8a; font-weight: 700; }
 .hint { margin: 10px 0 2px; }
 input[type="text"], input[type="number"] { font-family: inherit; }
+
+.rmode { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(0, 0, 0, 0.3); }
+.rmode button { border: 0; background: transparent; color: var(--dim); font: 700 12.5px "Outfit", "Segoe UI", sans-serif; padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+.rmode button.on { background: var(--accent); color: #14141c; }
+.row[hidden] { display: none; }

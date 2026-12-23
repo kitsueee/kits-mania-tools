@@ -138,7 +138,7 @@ A small card over osu! with your accuracy, pp, combo, unstable rate, judgements,
 
 ### Map tools
 Open it in the hub (Map tools). It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
-- **Rate copies:** one or many rates (a list, or a range with a step, up to 128 at once), keeping the pitch or changing it, for this difficulty, every difficulty in the song, or every difficulty in a folder you choose. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
+- **Rate copies:** one or many rates, up to 128 at once: pick **Type the rates** (a list like 1.1, 1.2) or **A range** (from, to and every; either way round, every 0.05 if left empty), keeping the pitch or changing it, for this difficulty, every difficulty in the song, or every difficulty in a folder you choose. Each becomes a new difficulty "[Version] 1.1x" in the same song folder with its own audio. Every time in the map is scaled, including timing, breaks and the preview point.
 - **Split:** at the map's breaks and at long gaps with no notes, either as one difficulty per part in the same song, or as separate songs with the audio cut.
 - **Marathon:** maps of the same key count one after another, with a gap you choose, in a new song folder "KMT Marathon - title". Each song keeps its own timing and scroll speed.
 - **Practice pack:** copies the hovered difficulty (with its audio and background) into one song folder, "KMT Practice - name", so your practice maps sit together
