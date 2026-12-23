@@ -297,8 +297,14 @@ async function buildRecord(s, file, ctx) {
     if (m && !(m[1] in meta)) meta[m[1]] = m[2].trim();
     if (/^\[HitObjects\]/.test(line.trim())) break;
   }
-  const rate = rateOf(s.mods);
-  const acc = accOf(s.counts);
+  const rate = s.rate || rateOf(s.mods);
+  // lazer plays: lazer's accuracy (MAX worth 305, long notes judged at both ends), which is what
+  // lazer showed you; osu!stable's is worked out from the replay below when it can be
+  const lazerAccOf = (c) => {
+    const n = c.reduce((a, v) => a + v, 0);
+    return n ? ((305 * c[0] + 300 * c[1] + 200 * c[2] + 100 * c[3] + 50 * c[4]) / (305 * n)) * 100 : 0;
+  };
+  const acc = s.lazer ? lazerAccOf(s.counts) : accOf(s.counts);
   let last = -Infinity;
   for (const n of map.notes) last = Math.max(last, n.end != null ? n.end : n.time);
   const rec = {
@@ -310,11 +316,11 @@ async function buildRecord(s, file, ctx) {
     artist: meta.Artist || meta.ArtistUnicode || "",
     version: meta.Version || "",
     keys: map.keys,
-    mods: modList(s.mods).join(" "),
+    mods: s.modNames ? s.modNames.filter((m) => m !== "CL").join(" ") : modList(s.mods).join(" "),
     rate,
     acc: Math.round(acc * 100) / 100,
-    stableAcc: Math.round(acc * 100) / 100,
-    lazerAcc: null,
+    stableAcc: s.lazer ? null : Math.round(acc * 100) / 100,
+    lazerAcc: s.lazer ? Math.round(acc * 100) / 100 : null,
     counts: s.counts.slice(),
     grade: gradeOf(acc),
     hands: [],
@@ -324,13 +330,15 @@ async function buildRecord(s, file, ctx) {
     dan: null,
     isDan: isDanText([meta.Title, meta.TitleUnicode, meta.Version, meta.Artist].filter(Boolean).join(" | ")),
     cleared: false,
-    pauses: 0,
+    pauses: s.pauses || 0,
     pp: null,
     stars: null,
     multi: null,
     lengthMs: Math.round((last - map.notes[0].time) / rate),
     imported: true,
   };
+  if (s.lazer) rec.source = "lazer";
+  else if (s.fromLazerStore) rec.source = "lazer-stable";
   // MSD and dan at the score's rate, pp and stars for its mods (the calculator caches the map)
   if (ctx.helper && map.keys >= 4 && map.keys <= 8) {
     const key = `${s.md5}|${rate}`;
@@ -345,7 +353,7 @@ async function buildRecord(s, file, ctx) {
     } else if (d && !d.error && d.msd != null) rec.dan = { name: null, ln: false, msd: d.msd };
   }
   if (ctx.helper) {
-    const p = await ctx.helper({ cmd: "pp", key: `import:${s.md5}`, text, mods: s.mods >>> 0, rate, lazer: false, counts: s.counts }, 15000);
+    const p = await ctx.helper({ cmd: "pp", key: `import:${s.md5}`, text, mods: s.mods >>> 0, rate, lazer: !!s.lazer, counts: s.counts }, 15000);
     if (p && !p.error) {
       if (p.pp != null) rec.pp = p.pp;
       if (p.stars != null) rec.stars = p.stars;
@@ -353,11 +361,12 @@ async function buildRecord(s, file, ctx) {
   }
   // note by note, from the replay
   let analysis = null;
-  const replay = ctx.replays ? findReplay(ctx.replays, s) : null;
+  const replay = s.replayFile || (ctx.replays ? findReplay(ctx.replays, s) : null);
   // a dan course finished at 96%+ (osu! doesn't keep pauses, so they can't be checked)
-  rec.cleared = rec.isDan && acc >= 96;
+  rec.cleared = rec.isDan && acc >= 96 && !rec.pauses;
   rec.fromReplay = !!replay;
-  if (replay && !(s.mods & (MOD.RD | MOD.CO)) && !(s.mods & KEY_MODS)) {
+  const odd = s.variableRate || (s.modNames && s.modNames.some((m) => /^(RD|CO|IN|HO|\d+K|DS)$/.test(m)));
+  if (replay && !odd && !(s.mods & (MOD.RD | MOD.CO)) && !(s.mods & KEY_MODS)) {
     try {
       const b = await fs.promises.readFile(replay);
       const r = holds.replayCore().parseOsr(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
@@ -366,8 +375,10 @@ async function buildRecord(s, file, ctx) {
       const { judgements, releases } = judgeReplay(map, r.frames, w, mirror);
       const bd = breakdown(map, judgements, rate, mirror, ctx.settings);
       // judged close to how osu! did (a replay of another play, or a map edited since, won't be)
-      const off = Math.abs(accOf(bd.counts) - acc);
-      if (off <= 1) {
+      // (lazer counts long notes at both ends and MAX as 305, so it's compared more loosely there)
+      const off = s.lazer ? Math.abs(lazerAccOf(bd.counts) - acc) : Math.abs(accOf(bd.counts) - acc);
+      if (off <= (s.lazer ? 2.5 : 1)) {
+        if (s.lazer) rec.stableAcc = Math.round(accOf(bd.counts) * 100) / 100;
         rec.patterns = bd.patterns.length ? bd.patterns.map((p) => ({ k: p.k, acc: p.acc, n: p.n })) : null;
         rec.fingers = bd.fingers;
         rec.hands = bd.hands;
@@ -398,7 +409,7 @@ async function buildRecord(s, file, ctx) {
 // opts: { folder, player, songs, libraryMaps, history, helper, settings, savePlay(at, data), progress(state), stop() }
 async function run(opts) {
   const { folder, history } = opts;
-  const all = readScores(folder);
+  const all = opts.scores || readScores(folder);
   const mine = all.filter((s) => !opts.player || s.player.toLowerCase() === String(opts.player).toLowerCase());
   const res = { scores: mine.length, added: 0, withBreakdown: 0, dup: 0, noMap: 0, convert: 0, skipped: 0, failed: 0, stopped: false };
   const index = dupIndex(history.all());
@@ -406,7 +417,7 @@ async function run(opts) {
   const seen = new Set();
   for (const s of mine) {
     // nothing hit at all (a quit at the start), Autoplay or Cinema
-    if (!s.counts.slice(0, 5).some((x) => x) || s.mods & (MOD.AT | MOD.CN)) {
+    if (!s.counts.slice(0, 5).some((x) => x) || s.mods & (MOD.AT | MOD.CN) || (s.modNames && s.modNames.some((m) => m === "AT" || m === "CN"))) {
       res.skipped++;
       continue;
     }
@@ -420,8 +431,14 @@ async function run(opts) {
   }
   const say = (state) => opts.progress && opts.progress(state);
   say({ step: "maps", done: 0, total: todo.length });
-  const files = await mapIndex(new Set(todo.map((s) => s.md5)), opts.libraryMaps, opts.songs, (done, total) => say({ step: "songs", done, total }));
-  const ctx = { helper: opts.helper, settings: opts.settings || {}, danCache: new Map(), replays: replayFiles(folder) };
+  // maps handed in (lazer's file store) first, then the library and the Songs folder for the rest
+  const want = new Set(todo.map((s) => s.md5));
+  const given = new Map();
+  if (opts.mapFiles) for (const k of want) if (opts.mapFiles.has(k)) given.set(k, opts.mapFiles.get(k));
+  const rest = new Set([...want].filter((k) => !given.has(k)));
+  const files = rest.size ? await mapIndex(rest, opts.libraryMaps, opts.songs, (done, total) => say({ step: "songs", done, total })) : new Map();
+  for (const [k, f] of given) files.set(k, f);
+  const ctx = { helper: opts.helper, settings: opts.settings || {}, danCache: new Map(), replays: opts.scores ? null : replayFiles(folder) };
   const recs = [];
   let lastSay = 0;
   for (let i = 0; i < todo.length; i++) {

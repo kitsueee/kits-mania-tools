@@ -90,6 +90,7 @@ const DEFAULTS = {
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
   osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
+  lazerFolder: "", // osu!lazer's folder, when it isn't the usual %APPDATA%\osu
   replayVault: true,
   replayVaultDir: "",
   replayVaultOld: [],
@@ -911,6 +912,65 @@ ipcMain.handle("importRun", async (_e, opts) => {
     return r;
   } catch (err) {
     return { error: `Couldn't import: ${(err && err.message) || err}` };
+  } finally {
+    importJob = null;
+    importSend({ step: "done" });
+    hubSend("historyChanged");
+    if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  }
+});
+// osu!lazer: the replays in lazer's file store, read as plays (see lazerimport.js)
+const lazerimport = require("./lazerimport");
+ipcMain.handle("lazerPick", async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(parent, { title: "Choose osu!lazer's folder (the one with the \"files\" folder in it)", properties: ["openDirectory"], defaultPath: lazerimport.findFolder(settings.lazerFolder) || undefined });
+  if (r.canceled || !r.filePaths[0]) return { ok: !!lazerimport.findFolder(settings.lazerFolder), folder: lazerimport.findFolder(settings.lazerFolder) };
+  if (!lazerimport.isLazer(r.filePaths[0])) return { ok: false, reason: "nolazer", folder: r.filePaths[0] };
+  settings.lazerFolder = r.filePaths[0];
+  saveSettings();
+  return { ok: true, folder: r.filePaths[0] };
+});
+ipcMain.handle("lazerInfo", () => {
+  const f = lazerimport.findFolder(settings.lazerFolder);
+  return { ok: !!f, folder: f };
+});
+ipcMain.handle("lazerRun", async (_e, opts) => {
+  if (importJob) return { error: "An import is already running." };
+  const folder = lazerimport.findFolder(settings.lazerFolder);
+  if (!folder) return { error: "Couldn't find osu!lazer's folder. Choose it first.", reason: "nolazer" };
+  importJob = { stop: false };
+  const stop = () => importJob && importJob.stop;
+  try {
+    // what each file in lazer's store is (remembered, so only new files are looked at next time)
+    const store = await lazerimport.scanStore(folder, path.join(app.getPath("userData"), "lazer-files.json"), (done, total) => importSend({ step: "lazerfiles", done, total }), stop);
+    const list = await lazerimport.scores(store, (done, total) => importSend({ step: "lazerreplays", done, total }), stop);
+    if (!list.length) return { added: 0, scores: 0, lazer: true, none: true };
+    // whose plays: yours as tosu knows you, else the name on most of the replays
+    const names = new Map();
+    for (const s of list) names.set(s.player, (names.get(s.player) || 0) + 1);
+    const known = osuGame && osuGame.player && [...names.keys()].find((n) => n.toLowerCase() === String(osuGame.player).toLowerCase());
+    const player = (opts && opts.player) || known || [...names].sort((a, b) => b[1] - a[1])[0][0];
+    const songs = [songsFolder(), library.info().songs].find((f) => f && fs.existsSync(f)) || "";
+    const r = await importer.run({
+      folder,
+      scores: list,
+      mapFiles: store.maps,
+      player,
+      songs,
+      libraryMaps: library.list(),
+      history,
+      helper: helperCall,
+      settings: { middle: settings.middle, names: settings.names },
+      savePlay: async (at, data) => {
+        await fs.promises.mkdir(playsDir(), { recursive: true });
+        await fs.promises.writeFile(playFile(at), JSON.stringify(data));
+      },
+      progress: importSend,
+      stop,
+    });
+    return { ...r, lazer: true, player, players: [...names].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n) };
+  } catch (err) {
+    return { error: `Couldn't import from lazer: ${(err && err.message) || err}` };
   } finally {
     importJob = null;
     importSend({ step: "done" });

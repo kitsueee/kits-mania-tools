@@ -372,7 +372,7 @@
       ps
         .map((p) => {
           const d = p.predicted ? p.acc - p.predicted.acc : null;
-          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.imported ? `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>` : ""}</div></td><td>${p.keys}K</td><td>${rateTag(playRate(p))}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.imported ? (p.source === "lazer" ? `<span class="imp" title="Imported from osu!lazer's replays (lazer accuracy)">from lazer</span>` : p.source === "lazer-stable" ? `<span class="imp" title="An osu!stable play, imported from the copy in osu!lazer's files">from osu!</span>` : `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>`) : ""}</div></td><td>${p.keys}K</td><td>${rateTag(playRate(p))}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="7" class="notyet">No plays in this range.</td></tr>`;
   }
@@ -417,6 +417,7 @@
     if (!window.desk.importInfo) return;
     try {
       imp.info = await window.desk.importInfo();
+      if (window.desk.lazerInfo) imp.lazer = await window.desk.lazerInfo();
       if (imp.info && imp.info.running) imp.running = true;
     } catch {
       imp.info = null;
@@ -428,6 +429,8 @@
     if (imp.running) {
       const st = imp.state || {};
       if (st.step === "songs") return `Looking through your Songs folder for the maps… ${st.done} of ${st.total} folders`;
+      if (st.step === "lazerfiles") return `Looking through osu!lazer's files… ${st.done} of ${st.total} new files (only the first time takes long)`;
+      if (st.step === "lazerreplays") return `Reading lazer's replays… ${st.done} of ${st.total}`;
       if (st.step === "plays") return `Reading your plays… ${st.done} of ${st.total}`;
       return "Getting started…";
     }
@@ -435,13 +438,14 @@
       const r = imp.result;
       if (r.error) return `<span class="err">${esc(r.error)}</span>`;
       if (r.removed != null) return `<span class="ok">Removed ${plural(r.removed, "imported play")}.</span>`;
+      if (r.lazer && r.none) return `No osu!mania replays in osu!lazer's files.`;
       const extra = [
         r.dup ? `${r.dup} already saved` : "",
         r.noMap ? `${plural(r.noMap, "map")} not in your Songs folder` : "",
         r.convert ? `${r.convert} on osu!standard maps` : "",
         r.failed ? `${r.failed} couldn't be read` : "",
       ].filter(Boolean);
-      return `<span class="ok">Added ${plural(r.added, "play")}${r.withBreakdown ? ` (${r.withBreakdown} with accuracy per pattern and finger, from their replays)` : ""}.</span>${r.stopped ? " Stopped early." : ""}${extra.length ? ` ${esc(extra.join(", "))}.` : ""}`;
+      return `<span class="ok">Added ${plural(r.added, "play")}${r.lazer ? ` from osu!lazer (${esc(r.player)})` : ""}${r.withBreakdown ? ` (${r.withBreakdown} with accuracy per pattern and finger, from their replays)` : ""}.</span>${r.stopped ? " Stopped early." : ""}${extra.length ? ` ${esc(extra.join(", "))}.` : ""}`;
     }
     if (!i || !i.ok) {
       if (i && i.reason === "noscores") return `<span class="err">No scores.db in ${esc(i.folder || "that folder")}. Choose the folder that has osu!.exe in it.</span>`;
@@ -469,6 +473,10 @@
       if (i && i.ok && i.players.length > 1) btns.push(`<select id="imPlayer" title="Whose scores">${i.players.map((p) => `<option value="${esc(p.name)}"${p.name === (imp.player || i.player) ? " selected" : ""}>${esc(p.name)} (${p.n})</option>`).join("")}</select>`);
       btns.push(`<button class="main" data-imp="run"${i && i.ok ? "" : " disabled"}>Import my old plays from osu!</button>`);
       btns.push(`<button data-imp="pick">${i && i.ok ? "Other folder…" : "Choose osu! folder…"}</button>`);
+      if (window.desk.lazerRun) {
+        btns.push(`<button class="main" data-imp="lazer" title="Your plays from osu!lazer, read from the replays in lazer's files${imp.lazer && imp.lazer.folder ? ` (${esc(imp.lazer.folder)})` : ""}">Add lazer scores</button>`);
+        if (imp.lazer && !imp.lazer.ok) btns.push(`<button data-imp="lazerpick">Choose lazer folder…</button>`);
+      }
       const n = all.filter((p) => p.imported).length;
       if (n) btns.push(`<button class="warn" data-imp="undo">${imp.confirm ? `Remove ${plural(n, "play")}? Click again` : "Remove imported plays"}</button>`);
     }
@@ -483,6 +491,30 @@
     const what = b.dataset.imp;
     if (what !== "undo") imp.confirm = false;
     if (what === "stop") return window.desk.importStop();
+    if (what === "lazerpick") {
+      imp.result = null;
+      imp.lazer = await window.desk.lazerPick();
+      if (imp.lazer && imp.lazer.reason === "nolazer") imp.result = { error: `No "files" folder in ${imp.lazer.folder}. Choose osu!lazer's data folder (usually %APPDATA%\\osu).` };
+      return renderImport();
+    }
+    if (what === "lazer") {
+      imp.running = true;
+      imp.result = null;
+      imp.state = null;
+      renderImport();
+      try {
+        imp.result = await window.desk.lazerRun({});
+        if (imp.result && imp.result.reason === "nolazer") imp.lazer = { ok: false };
+      } catch (err) {
+        imp.result = { error: String((err && err.message) || err) };
+      }
+      imp.running = false;
+      if (imp.result && imp.result.added && view.range) {
+        const rb = document.querySelector('#range [data-v="0"]');
+        if (rb) rb.click();
+      }
+      return importRefresh();
+    }
     if (what === "pick") {
       imp.result = null;
       imp.info = await window.desk.importPick();
