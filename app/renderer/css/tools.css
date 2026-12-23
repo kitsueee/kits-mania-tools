@@ -57,3 +57,22 @@ input[type="color"] { width: 38px; height: 26px; border: 1px solid var(--line); 
 input[type="range"] { accent-color: var(--accent); width: 140px; }
 #bgBackups div { font-size: 13px; padding: 4px 0; display: flex; gap: 10px; align-items: center; color: var(--dim); flex-wrap: wrap; }
 #bgBackups button { border: 1px solid var(--line); background: #22222d; color: var(--text); border-radius: 6px; padding: 2px 8px; cursor: pointer; font: inherit; font-size: 12px; }
+/* rate presets, names, OD/HP; marathon rows */
+select { background: #121218; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; }
+button.act.small { padding: 5px 11px; font-size: 12.5px; }
+.presets .sep { flex: 0 0 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
+#presetName { width: 210px; }
+#ratePreset { max-width: 280px; }
+#rateName { width: 230px; font-family: inherit; }
+#rateName.bad, input.bad { border-color: #ff8a8a; }
+#rateNameHint.bad { color: #ff8a8a; }
+input.odhp { width: 64px; }
+.marlist li .opts { display: flex; gap: 6px; align-items: center; color: var(--dim); font-size: 12px; font-weight: 600; }
+.marlist li .opts input { width: 58px; padding: 3px 6px; font-size: 12.5px; }
+.marlist li .opts input.cut { width: 62px; }
+.marlist li .d { color: var(--accent); font-weight: 700; }
+@media (max-width: 900px) { .marlist li { flex-wrap: wrap; } .marlist li .t { flex-basis: 100%; } }
+.marlist .a .bad { color: #ff8a8a; }
+.pgroup { display: inline-flex; gap: 8px; align-items: center; }
+.marlist { max-height: 460px; overflow: auto; }
+.mapcard[hidden] { display: none; }

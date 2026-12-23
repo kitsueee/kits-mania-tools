@@ -143,6 +143,9 @@ const DEFAULTS = {
   layouts: {},
   layoutName: "Default",
   toolsRefresh: true,
+  // map tools: saved rate presets [{ name, mode: "list"|"range", list, from, to, step }], copy names
+  ratePresets: [],
+  rateNameTemplate: "{version} {rate}x",
   hubBounds: null,
   ingame: false,
   ingamePlace: null,
@@ -992,8 +995,8 @@ async function readOsu(file) {
   return fs.promises.readFile(file, "utf8");
 }
 function mapSummary(file, text) {
-  const i = maptools.info(maptools.parseOsuFile(text));
-  return { file, ...i, length: maptools.lastNoteTime(text), audioExists: !!i.audio && fs.existsSync(path.join(path.dirname(file), i.audio)) };
+  const doc = maptools.parseOsuFile(text), i = maptools.info(doc);
+  return { file, ...i, bpm: maptools.mainBpm(doc), length: maptools.lastNoteTime(text), audioExists: !!i.audio && fs.existsSync(path.join(path.dirname(file), i.audio)) };
 }
 ipcMain.handle("toolsInfo", async () => {
   let map = null;
@@ -1038,7 +1041,12 @@ ipcMain.handle("toolsPickFolder", async (e) => {
   if (r.canceled || !r.filePaths[0]) return null;
   return { folder: r.filePaths[0], maps: (await osuFilesIn(r.filePaths[0])).length };
 });
-ipcMain.handle("toolsRate", async (e, { file, folder, rates, pitch }) => {
+ipcMain.handle("toolsRate", async (e, { file, folder, rates, pitch, name, od, hp }) => {
+  const tpl = name == null || name === "" ? maptools.RATE_NAME : String(name);
+  const bad = maptools.checkRateName(tpl);
+  if (bad) throw new Error(`Difficulty name: ${bad}`);
+  for (const [k, v] of [["OD", od], ["HP", hp]]) if (v != null && String(v).trim() !== "" && String(v).trim().toLowerCase() !== "keep" && maptools.odhp(v) == null) throw new Error(`${k} needs to be "keep" or a number from 0 to 10.`);
+  const wantMsd = /\{msd\}/i.test(tpl);
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
   const files = folder ? await osuFilesIn(folder) : [file];
@@ -1058,7 +1066,12 @@ ipcMain.handle("toolsRate", async (e, { file, folder, rates, pitch }) => {
     }
     for (const r of list) {
       const audioName = `${path.parse(src.audio).name} ${maptools.rateTag(r)}${pitch ? " pitch" : ""}.mp3`;
-      const res = maptools.rateMap(text, r, audioName, pitch);
+      let msd = null;
+      if (wantMsd) {
+        const x = await helperCall({ cmd: "dan", text, rate: r, od: null }, 20000);
+        if (x && !x.error && x.msd != null) msd = x.msd;
+      }
+      const res = maptools.rateMap(text, r, audioName, pitch, { name: tpl, msd, od, hp });
       const target = path.join(dir, maptools.osuName(res.info));
       if (fs.existsSync(target)) {
         out.push({ rate: r, file: target, skipped: "already there" });
@@ -1454,40 +1467,135 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
   }
   return { items: out, refreshed: await refreshOsu() };
 });
-// a marathon: maps of the same key count one after another, in a new song folder
-ipcMain.handle("toolsMarathon", async (e, { files, gap, title, artist, creator, version, od, hp }) => {
-  if (!files || files.length < 2) throw new Error("Choose at least two maps.");
+// a marathon: maps of the same key count one after another, in a new song folder. Each entry can
+// have its own rate (the audio sped up, with or without pitch) and a cut (from/to in ms of the song
+// as it is, before the rate); the gap is seconds of silence, or beats of the next song's BPM.
+ipcMain.handle("toolsMarathon", async (e, { files, songs, gap, gapUnit, pitch, title, artist, creator, version, od, hp }) => {
+  const list = (songs && songs.length ? songs : (files || []).map((file) => ({ file }))).filter((x) => x && x.file);
+  if (list.length < 2) throw new Error("Choose at least two maps.");
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
   const maps = [];
-  for (const f of files) {
-    const text = await readOsu(f);
-    const i = maptools.info(maptools.parseOsuFile(text));
+  for (const [n, s] of list.entries()) {
+    const f = s.file;
+    const raw = await readOsu(f);
+    const i = maptools.info(maptools.parseOsuFile(raw));
     if (i.mode !== 3) throw new Error(`${path.basename(f)} isn't an osu!mania map.`);
     const audio = path.join(path.dirname(f), i.audio);
-    if (!fs.existsSync(audio)) throw new Error(`The audio of ${path.basename(f)} is missing.`);
-    maps.push({ file: f, text, info: i, audio, length: maptools.lastNoteTime(text) + 1500 });
+    if (!i.audio || !fs.existsSync(audio)) throw new Error(`The audio of ${path.basename(f)} is missing.`);
+    const rate = s.rate == null || s.rate === "" ? 1 : Math.round(+s.rate * 1000) / 1000;
+    if (!isFinite(rate) || rate < 0.25 || rate > 4) throw new Error(`Song ${n + 1} (${i.title}): the rate needs to be from 0.25 to 4.`);
+    const { ms: audioMs, hz } = await maptools.probe(ff, audio);
+    const from = s.from == null || s.from === "" ? 0 : +s.from;
+    // an end past the song's audio is the end of the audio
+    let to = s.to == null || s.to === "" ? null : +s.to;
+    if (to != null && audioMs && to > audioMs) to = Math.round(audioMs);
+    if (!isFinite(from) || from < 0 || (to != null && (!isFinite(to) || to <= from + 1000))) throw new Error(`Song ${n + 1} (${i.title}): the part needs to end at least a second after it starts.`);
+    // the map at its rate (times divided by the rate); the cut is then in that time too
+    const text = rate === 1 ? raw : maptools.rateMap(raw, rate, null, !!pitch).text;
+    const objs = maptools.objects(maptools.parseOsuFile(text)).filter((o) => o.t >= from / rate - 0.5 && (to == null || o.t <= to / rate + 0.5));
+    if (!objs.length) throw new Error(`Song ${n + 1} (${i.title}) has no notes in that part.`);
+    const lastEnd = Math.max(...objs.map((o) => (o.end != null ? o.end : o.t)));
+    const start = from / rate;
+    // without an end: up to the last note plus a bit; with one: there (or after a hold that runs past it)
+    const end = to == null ? lastEnd + 1500 : Math.max(to / rate, lastEnd + 300);
+    maps.push({ file: f, text, info: i, audio, rate, start, end, length: end - start, hz });
   }
   if (new Set(maps.map((m) => m.info.keys)).size > 1) throw new Error("All the maps need the same key count.");
-  const g = Math.max(0, Math.min(30000, +gap || 3000));
+  const beats = gapUnit === "beats";
+  const gv = Math.max(0, +gap || 0);
+  // the gap before each song: seconds, or beats of the red line that song starts with
+  const gapBefore = (m) => {
+    if (!beats) return Math.min(30000, (gap == null || gap === "" ? 3 : gv) * 1000);
+    const red = maptools.timingPoints(maptools.parseOsuFile(m.text)).filter((t) => t.uninherited && t.beat > 0).sort((a, b) => a.t - b.t);
+    const r = red.filter((t) => t.t <= m.start).pop() || red[0];
+    return Math.min(60000, Math.min(64, gv) * (r ? r.beat : 500));
+  };
   let at = 0;
-  for (const m of maps) {
+  maps.forEach((m, k) => {
+    if (k > 0) at += (m.gapBefore = gapBefore(m));
     m.offset = at;
-    at += m.length + g;
-  }
+    at += m.length;
+  });
   const name = maptools.safeName(title || "Marathon") || "Marathon";
-  const folder = await uniqueDir(path.join(songsDirFor(files[0]), maptools.safeName(`KMT Marathon - ${name}`)));
+  const folder = await uniqueDir(path.join(songsDirFor(list[0].file), maptools.safeName(`KMT Marathon - ${name}`)));
   toolsProgress(e, { phase: "marathon", f: 0 });
-  await maptools.joinAudio(ff, maps.map((m, i) => ({ file: m.audio, to: m.length, gapAfter: i < maps.length - 1 ? g : 0 })), path.join(folder, "audio.mp3"), (f) => toolsProgress(e, { phase: "marathon", f }));
+  await maptools.joinAudio(ff, maps.map((m, k) => ({ file: m.audio, from: m.start * m.rate, to: m.end * m.rate, rate: m.rate, pitch: !!pitch, hz: m.hz, gapAfter: k < maps.length - 1 ? maps[k + 1].gapBefore : 0 })), path.join(folder, "audio.mp3"), (f) => toolsProgress(e, { phase: "marathon", f }));
   const first = maps[0];
   const bgLine = (maptools.parseOsuFile(first.text).sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
   const bg = bgLine ? bgLine.split('"')[1] : null;
   if (bg && fs.existsSync(path.join(path.dirname(first.file), bg))) await fs.promises.copyFile(path.join(path.dirname(first.file), bg), path.join(folder, path.basename(bg))).catch(() => {});
-  const meta = { audio: "audio.mp3", title: name, artist: maptools.safeName(artist || "Various Artists"), creator: maptools.safeName(creator || first.info.creator), version: maptools.safeName(version || `${maps.length} songs`), od: od !== "" && od != null && isFinite(+od) ? +od : null, hp: hp !== "" && hp != null && isFinite(+hp) ? +hp : null };
+  const ov = maptools.odhp(od), hv = maptools.odhp(hp);
+  const meta = { audio: "audio.mp3", title: name, artist: maptools.safeName(artist || "Various Artists"), creator: maptools.safeName(creator || first.info.creator), version: maptools.safeName(version || `${maps.length} songs`), od: ov, hp: hv };
   const text = maptools.marathonMap(maps, meta);
   const target = path.join(folder, maptools.osuName(meta));
   await fs.promises.writeFile(target, text);
-  return { items: [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000) }], refreshed: await refreshOsu() };
+  return { items: [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000), ms: Math.round(at) }], refreshed: await refreshOsu() };
+});
+// fill the marathon list from a folder (a pack, a song, or a folder of songs): its osu!mania maps
+// with a difficulty number to order them by: MSD from the library if every map has one, else star
+// rating, else notes per second
+ipcMain.handle("toolsMarathonFolder", async (e, { hardestOnly, noRates } = {}) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a pack or a folder of songs", defaultPath: currentMap ? path.dirname(path.dirname(currentMap.file)) : undefined, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const root = r.filePaths[0];
+  const files = [];
+  const walk = async (dir, depth) => {
+    let names;
+    try {
+      names = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const d of names) {
+      if (files.length >= 2000) return;
+      const f = path.join(dir, d.name);
+      if (d.isDirectory() && depth < 1) await walk(f, depth + 1);
+      else if (d.isFile() && /\.osu$/i.test(d.name)) files.push(f);
+    }
+  };
+  await walk(root, 0);
+  let lib = new Map();
+  try {
+    lib = new Map(library.list().map((m) => [path.resolve(m.file).toLowerCase(), m]));
+  } catch {}
+  let maps = [], rates = 0;
+  for (const f of files) {
+    try {
+      const text = await readOsu(f);
+      const sum = mapSummary(f, text);
+      if (sum.mode !== 3 || /\bkmt_marathon\b/.test(sum.tags) || !sum.audioExists) continue;
+      if (noRates && /\bkmt_rate\b/.test(sum.tags)) {
+        rates++;
+        continue;
+      }
+      const objs = maptools.objects(maptools.parseOsuFile(text));
+      if (objs.length < 2) continue;
+      const first = Math.min(...objs.map((o) => o.t));
+      const rec = lib.get(path.resolve(f).toLowerCase());
+      const secs = Math.max(1, (sum.length - first) / 1000);
+      maps.push({ ...sum, notes: objs.length, nps: Math.round((objs.length / secs) * 100) / 100, msd: rec && rec.msd != null ? rec.msd : null, stars: rec && rec.stars != null ? rec.stars : null, song: `${sum.artist}\n${sum.title}`.toLowerCase() });
+    } catch {}
+  }
+  if (!maps.length) throw new Error("No osu!mania maps with their audio in that folder.");
+  // the most common key count; the others are left out
+  const byKeys = new Map();
+  for (const m of maps) byKeys.set(m.keys, (byKeys.get(m.keys) || 0) + 1);
+  const keys = [...byKeys.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const otherKeys = maps.filter((m) => m.keys !== keys).length;
+  maps = maps.filter((m) => m.keys === keys);
+  const by = maps.every((m) => m.msd != null) ? "msd" : maps.every((m) => m.stars != null) ? "stars" : "nps";
+  for (const m of maps) m.diff = m[by];
+  // one difficulty per song (by artist and title, so copies in practice packs count as the same song): the hardest
+  let samesong = 0;
+  if (hardestOnly) {
+    const best = new Map();
+    for (const m of maps) if (!best.has(m.song) || best.get(m.song).diff < m.diff) best.set(m.song, m);
+    samesong = maps.length - best.size;
+    maps = [...best.values()];
+  }
+  for (const m of maps) delete m.song;
+  return { folder: root, by, keys, otherKeys, samesong, rates, maps: maps.slice(0, 200), more: Math.max(0, maps.length - 200) };
 });
 // batch metadata: every .osu in a folder (and its folders, two levels down)
 ipcMain.handle("metaPickFolder", async (e) => {

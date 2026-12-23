@@ -127,24 +127,84 @@ const safeName = (s) => String(s).replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(
 const rateTag = (r) => `${Number(r.toFixed(3))}x`;
 
 // ---------- rate change ----------
-// every time in the map divided by the rate (beat lengths of red lines too); the audio is renamed
-function rateMap(text, rate, newAudio, pitch) {
+// the map's main BPM: the red line's beat that lasts longest (up to the last note), as osu! picks it
+function mainBeat(doc) {
+  const red = timingPoints(doc).filter((t) => t.uninherited && t.beat > 0).sort((a, b) => a.t - b.t);
+  if (!red.length) return null;
+  const O = objects(doc);
+  const last = O.length ? Math.max(...O.map((o) => (o.end != null ? o.end : o.t))) : red[red.length - 1].t;
+  const dur = new Map();
+  red.forEach((r, i) => {
+    const till = i + 1 < red.length ? red[i + 1].t : Math.max(last, r.t);
+    const k = Math.round(r.beat * 1000) / 1000;
+    dur.set(k, (dur.get(k) || 0) + Math.max(0, till - (i === 0 ? Math.min(r.t, 0) : r.t)));
+  });
+  let best = red[0].beat, bestD = -1;
+  for (const [k, d] of dur) if (d > bestD) (best = k), (bestD = d);
+  return best;
+}
+const mainBpm = (doc) => {
+  const b = mainBeat(doc);
+  return b ? 60000 / b : null;
+};
+
+// the difficulty name of a rate copy: a template with {version}, {rate}, {bpm}, {msd} (and {pitch})
+const RATE_NAME = "{version} {rate}x";
+const RATE_FIELDS = ["version", "rate", "bpm", "msd", "pitch"];
+// null when the template is fine, else what's wrong with it (in plain words)
+function checkRateName(tpl) {
+  const t = String(tpl == null ? "" : tpl);
+  if (!t.trim()) return "The name can't be empty.";
+  if (t.length > 120) return "The name is too long.";
+  const unknown = (t.match(/\{[^{}]*\}/g) || []).map((x) => x.slice(1, -1)).filter((x) => !RATE_FIELDS.includes(x.toLowerCase()));
+  if (unknown.length) return `Unknown field {${unknown[0]}}. Use {version}, {rate}, {bpm} or {msd}.`;
+  const rest = t.replace(/\{[^{}]*\}/g, "");
+  const bad = rest.match(/[<>:"/\\|?*\x00-\x1f{}]/);
+  if (bad) return /[\x00-\x1f]/.test(bad[0]) ? "The name has a control character in it." : /[{}]/.test(bad[0]) ? `A lone "${bad[0]}" can't be in the name.` : `"${bad[0]}" can't be in the name (Windows doesn't allow it in file names).`;
+  if (!/\{rate\}/i.test(t) && !/\{bpm\}/i.test(t) && !/\{msd\}/i.test(t)) return "Put {rate} or {bpm} in the name, or every copy gets the same name.";
+  return null;
+}
+// fill in the template; values are cleaned so the result is always a legal file name part
+function rateName(tpl, v) {
+  const t = checkRateName(tpl) ? RATE_NAME : String(tpl);
+  const clean = (x) => String(x == null ? "" : x).replace(/[<>:"/\\|?*\x00-\x1f]/g, "");
+  const out = t.replace(/\{(\w+)\}/g, (_, k) => {
+    k = k.toLowerCase();
+    if (k === "rate") return String(Number((+v.rate).toFixed(3)));
+    if (k === "bpm") return v.bpm ? String(Math.round(v.bpm)) : "";
+    if (k === "msd") return v.msd != null && isFinite(v.msd) ? (+v.msd).toFixed(2) : "";
+    if (k === "pitch") return v.pitch ? "(pitch)" : "";
+    return clean(v[k]);
+  });
+  // without {pitch}, pitched copies still get a different name from the plain ones
+  const named = /\{pitch\}/i.test(t) || !v.pitch ? out : `${out} (pitch)`;
+  return named.replace(/\s+/g, " ").replace(/^[\s.]+|[\s.]+$/g, "") || `${clean(v.version)} ${rateTag(+v.rate)}`.trim();
+}
+// "keep" (or empty) leaves the map's own value; a number 0-10 replaces it
+const odhp = (x) => (x == null || x === "" || String(x).trim().toLowerCase() === "keep" || !isFinite(+x) || +x < 0 || +x > 10 ? null : Math.round(+x * 10) / 10);
+
+// every time in the map divided by the rate (beat lengths of red lines too); the audio is renamed.
+// opts: { name: template, msd, od, hp } (or a bare boolean for pitch, as before)
+function rateMap(text, rate, newAudio, pitch, opts) {
+  opts = opts || {};
   const doc = parseOsuFile(text);
   const T = (t) => Math.round(t / rate);
-  const g = section(doc, "General");
+  const bpm0 = mainBpm(doc);
   if (newAudio) setKV(doc, "General", "AudioFilename", newAudio);
   const prev = getKV(doc, "General", "PreviewTime");
   if (prev != null && +prev > 0) setKV(doc, "General", "PreviewTime", T(+prev));
   const lead = getKV(doc, "General", "AudioLeadIn");
   if (lead != null && +lead > 0) setKV(doc, "General", "AudioLeadIn", T(+lead));
-  void g;
   const ed = getKV(doc, "Editor", "Bookmarks");
   if (ed) setKV(doc, "Editor", "Bookmarks", ed.split(",").filter((x) => x.trim()).map((x) => T(+x)).join(","));
   const v = getKV(doc, "Metadata", "Version") || "";
-  setKV(doc, "Metadata", "Version", `${v} ${rateTag(rate)}${pitch ? " (pitch)" : ""}`.trim());
+  setKV(doc, "Metadata", "Version", rateName(opts.name || RATE_NAME, { version: v, rate, bpm: bpm0 ? bpm0 * rate : null, msd: opts.msd, pitch }));
   setKV(doc, "Metadata", "BeatmapID", "0");
   const tags = getKV(doc, "Metadata", "Tags") || "";
   if (!/\bkmt_rate\b/.test(tags)) setKV(doc, "Metadata", "Tags", `${tags} kmt_rate`.trim());
+  const od = odhp(opts.od), hp = odhp(opts.hp);
+  if (od != null) setKV(doc, "Difficulty", "OverallDifficulty", od);
+  if (hp != null) setKV(doc, "Difficulty", "HPDrainRate", hp);
   // timing points
   const tps = section(doc, "TimingPoints");
   if (tps)
@@ -243,7 +303,11 @@ function subMap(text, part, version, offset) {
 }
 
 // ---------- marathon ----------
-// maps: [{ text, offset (ms in the joined audio), length }]; one difficulty with everything in it
+// maps: [{ text, offset (ms in the joined audio), start, end (the part of the map used, in its own
+// time; or length from 0) }]; one difficulty with everything in it. Each song starts with its own
+// red and green line, and its green lines are scaled so its scroll speed is what it was in its own
+// map (osu!mania scales scroll with the BPM against the map's main BPM).
+const SV_MIN = 0.1, SV_MAX = 10;
 function marathonMap(maps, meta) {
   const first = parseOsuFile(maps[0].text);
   setKV(first, "General", "AudioFilename", meta.audio);
@@ -252,22 +316,87 @@ function marathonMap(maps, meta) {
   for (const [k, v] of [["Title", meta.title], ["TitleUnicode", meta.title], ["Artist", meta.artist], ["ArtistUnicode", meta.artist], ["Creator", meta.creator], ["Version", meta.version], ["Source", ""], ["Tags", `marathon kmt_marathon ${maps.map((m) => info(parseOsuFile(m.text)).title).join(" ")}`.slice(0, 900)], ["BeatmapID", "0"], ["BeatmapSetID", "-1"]]) setKV(first, "Metadata", k, v);
   if (meta.od != null) setKV(first, "Difficulty", "OverallDifficulty", meta.od);
   if (meta.hp != null) setKV(first, "Difficulty", "HPDrainRate", meta.hp);
-  const tps = [], objs = [], brk = [];
+  // pass 1: each song's lines, notes and breaks in the marathon's time
+  const songs = [];
+  let prevEnd = -Infinity;
   maps.forEach((m, i) => {
     const doc = parseOsuFile(m.text);
-    const T = timingPoints(doc), O = objects(doc);
-    const red = T.filter((t) => t.uninherited);
-    // start each song on its own first red line, in phase, so the last song's timing and scroll speed end there
+    const start = m.start || 0, end = m.end != null ? m.end : start + m.length;
+    const shift = m.offset - start;
+    const T = timingPoints(doc).sort((a, b) => a.t - b.t), O = objects(doc);
+    const red = T.filter((t) => t.uninherited && t.beat > 0);
+    const lines = []; // { t, beat, red, p, sv }
+    const objs = O.filter((o) => o.t >= start - 0.5 && o.t <= end + 0.5);
+    const firstNote = objs.length ? Math.min(...objs.map((o) => o.t)) + shift : m.offset;
     if (red.length) {
-      const r0 = red[0], n = Math.floor(r0.t / r0.beat);
-      tps.push(tpLine(r0, m.offset + r0.t - Math.max(0, n) * r0.beat));
+      // the red line in force at the start, put on its beat just before the start (or just after,
+      // if that would land on the last song's notes), so the beat stays in phase
+      const r0 = red.filter((t) => t.t <= start).pop() || red[0];
+      let at = r0.t + Math.floor((start - r0.t) / r0.beat) * r0.beat + shift;
+      if (at <= prevEnd || at > firstNote) at = r0.t + Math.ceil((start - r0.t) / r0.beat) * r0.beat + shift;
+      if (at <= prevEnd || at > firstNote) at = m.offset;
+      const g0 = T.filter((t) => !t.uninherited && t.t <= start && t.t >= r0.t).pop();
+      lines.push({ t: at, beat: r0.beat, red: true, p: r0.p });
+      lines.push({ t: at, beat: g0 ? g0.beat : -100, red: false, p: g0 ? g0.p : r0.p, made: !g0 });
     }
-    for (const t of T) if (t.t >= 0 || t.uninherited) tps.push(tpLine(t, m.offset + Math.max(0, t.t)));
-    for (const o of O) if (o.t <= m.length) objs.push({ t: m.offset + o.t, line: objLine(o, m.offset + o.t, o.end != null ? m.offset + o.end : null) });
-    for (const b of breaks(doc)) if (b.end <= m.length) brk.push(`2,${Math.round(m.offset + b.start)},${Math.round(m.offset + b.end)}`);
-    if (i < maps.length - 1 && maps[i + 1].offset - (m.offset + m.length) >= 3000) brk.push(`2,${Math.round(m.offset + m.length + 500)},${Math.round(maps[i + 1].offset - 500)}`);
+    for (const t of T) if (t.t > start && t.t <= end) lines.push({ t: t.t + shift, beat: t.beat, red: t.uninherited, p: t.p });
+    const brk = [];
+    for (const b of breaks(doc)) if (b.start >= start && b.end <= end) brk.push([b.start + shift, b.end + shift]);
+    const out = objs.map((o) => ({ t: o.t + shift, line: objLine(o, o.t + shift, o.end != null ? o.end + shift : null) }));
+    const last = objs.length ? Math.max(...objs.map((o) => (o.end != null ? o.end : o.t))) + shift : m.offset;
+    prevEnd = Math.max(prevEnd, last);
+    songs.push({ m, i, doc, lines, out, brk, base: mainBeat(doc), endOut: m.offset + (end - start) });
   });
-  section(first, "TimingPoints").lines = [...new Set(tps)].sort((a, b) => +a.split(",")[0] - +b.split(",")[0]);
+  // the marathon's main beat, the same way osu! picks it (the red line's beat that lasts longest)
+  const reds = songs.flatMap((s) => s.lines.filter((l) => l.red)).sort((a, b) => a.t - b.t);
+  const lastOut = Math.max(...songs.flatMap((s) => s.out.map((o) => o.t)), 0);
+  const dur = new Map();
+  reds.forEach((r, k) => {
+    const till = k + 1 < reds.length ? reds[k + 1].t : Math.max(lastOut, r.t);
+    const key = Math.round(r.beat * 1000) / 1000;
+    dur.set(key, (dur.get(key) || 0) + Math.max(0, till - r.t));
+  });
+  let base = null, bestD = -1;
+  for (const [k, d] of dur) if (d > bestD) (base = k), (bestD = d);
+  // pass 2: osu!mania's scroll is (BPM / main BPM) x green line, so to keep each song's own scroll
+  // its green lines are scaled by (song's main beat / marathon's main beat)
+  const tps = [], objs = [], brk = [];
+  songs.forEach((s, i) => {
+    const k = base && s.base ? s.base / base : 1;
+    const scaled = Math.abs(k - 1) > 1e-6;
+    // every red line resets the scroll to 1x, so a scaled song needs a green line on each red one
+    const withGreens = [];
+    s.lines.forEach((l, j) => {
+      withGreens.push(l);
+      if (l.red && scaled && !s.lines.some((x, y) => y !== j && !x.red && Math.abs(x.t - l.t) < 0.5)) withGreens.push({ t: l.t, beat: -100, red: false, p: l.p, made: true });
+    });
+    for (const l of withGreens) {
+      if (l.red) {
+        tps.push({ t: l.t, red: true, line: tpLine({ p: l.p }, l.t, l.beat) });
+        continue;
+      }
+      let sv = l.beat < 0 ? -100 / l.beat : 1;
+      if (scaled) sv *= k;
+      sv = Math.max(SV_MIN, Math.min(SV_MAX, sv));
+      if (!scaled && !l.made) {
+        tps.push({ t: l.t, red: false, line: tpLine({ p: l.p }, l.t) });
+        continue;
+      }
+      const p = l.p.slice();
+      const pad = ["0", "0", "4", "0", "0", "100", "0", "0"];
+      while (p.length < 8) p.push(pad[p.length]);
+      p[6] = "0";
+      tps.push({ t: l.t, red: false, line: tpLine({ p }, l.t, String(Math.round((-100 / sv) * 1e6) / 1e6)) });
+    }
+    for (const o of s.out) objs.push(o);
+    for (const b of s.brk) brk.push(`2,${Math.round(b[0])},${Math.round(b[1])}`);
+    const next = songs[i + 1];
+    if (next && next.m.offset - s.endOut >= 3000) brk.push(`2,${Math.round(s.endOut + 500)},${Math.round(next.m.offset - 500)}`);
+  });
+  // red before green at the same time (osu! reads them in order)
+  tps.sort((a, b) => a.t - b.t || (a.red === b.red ? 0 : a.red ? -1 : 1));
+  const seen = new Set();
+  section(first, "TimingPoints").lines = tps.map((x) => x.line).filter((l) => (seen.has(l) ? false : seen.add(l)));
   section(first, "HitObjects").lines = objs.sort((a, b) => a.t - b.t).map((o) => o.line);
   let ev = section(first, "Events");
   if (!ev) {
@@ -581,19 +710,24 @@ async function rateAudio(ff, src, dst, rate, pitch, onP) {
 async function cutAudio(ff, src, dst, fromMs, toMs) {
   await run(ff, ["-hide_banner", "-y", "-ss", (fromMs / 1000).toFixed(3), "-to", (toMs / 1000).toFixed(3), "-i", src, "-vn", "-map", "0:a:0", "-c:a", "libmp3lame", "-q:a", "2", dst]);
 }
-// songs: [{ file, from 0, to ms, gapAfter ms }] joined into one mp3
+// songs: [{ file, from ms (0), to ms, rate (1), pitch, hz (the file's sample rate), gapAfter ms }]
+// joined into one mp3. Each part is cut from its own audio, sped up, then padded or trimmed to
+// exactly (to - from) / rate + gapAfter, so the notes placed by marathonMap stay on the music.
 async function joinAudio(ff, songs, dst, onP) {
   const args = ["-hide_banner", "-y"];
   for (const s of songs) args.push("-i", s.file);
   const parts = [];
   let total = 0;
   songs.forEach((s, i) => {
-    parts.push(`[${i}:a:0]atrim=0:${(s.to / 1000).toFixed(3)},asetpts=PTS-STARTPTS,aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo${s.gapAfter ? `,apad=pad_dur=${(s.gapAfter / 1000).toFixed(3)}` : ""}[a${i}]`);
-    total += s.to + (s.gapAfter || 0);
+    const from = Math.max(0, s.from || 0), rate = s.rate && isFinite(s.rate) ? s.rate : 1;
+    const len = (s.to - from) / rate + (s.gapAfter || 0);
+    const speed = Math.abs(rate - 1) < 1e-6 ? "" : s.pitch ? `asetrate=${Math.round((s.hz || 44100) * rate)},` : `${atempo(rate)},`;
+    parts.push(`[${i}:a:0]atrim=start=${(from / 1000).toFixed(3)}:end=${(s.to / 1000).toFixed(3)},asetpts=PTS-STARTPTS,${speed}aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${(len / 1000).toFixed(3)},atrim=duration=${(len / 1000).toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`);
+    total += len;
   });
   const filter = `${parts.join(";")};${songs.map((_, i) => `[a${i}]`).join("")}concat=n=${songs.length}:v=0:a=1[out]`;
   args.push("-filter_complex", filter, "-map", "[out]", "-c:a", "libmp3lame", "-q:a", "2", dst);
   await run(ff, args, progressFrom(total, onP));
 }
 
-module.exports = { parseOsuFile, writeOsuFile, getKV, setKV, info, objects, timingPoints, breaks, osuName, safeName, rateTag, rateMap, splitParts, subMap, marathonMap, lastNoteTime, editMeta, META_KEYS, probe, rateAudio, cutAudio, joinAudio, run, fullLN, noLN, zipFolder, crc32, solidPng, bgOf, setBg };
+module.exports = { parseOsuFile, writeOsuFile, getKV, setKV, info, objects, timingPoints, breaks, osuName, safeName, rateTag, rateMap, splitParts, subMap, marathonMap, lastNoteTime, editMeta, META_KEYS, probe, rateAudio, cutAudio, joinAudio, run, fullLN, noLN, zipFolder, crc32, solidPng, bgOf, setBg, RATE_NAME, checkRateName, rateName, mainBpm, mainBeat, odhp };
