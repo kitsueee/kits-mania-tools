@@ -86,7 +86,7 @@ function describe(full, text, bytes) {
 }
 
 // walk Songs/<set>/<diff>.osu; dan(text) gives { msd, dan, skills } for a map
-async function scan(songs, dan, onProgress) {
+async function scan(songs, dan, onProgress, opts = {}) {
   if (scanning) return scanning;
   scanning = (async () => {
     load();
@@ -109,20 +109,31 @@ async function scan(songs, dan, onProgress) {
       }
       for (const n of names) if (/\.osu$/i.test(n)) files.push(path.join(songs, d.name, n));
     }
-    let done = 0, added = 0, lastSave = Date.now();
-    for (const f of files) {
-      seen.add(f);
+    for (const f of files) seen.add(f);
+    let done = 0, added = 0, lastSave = Date.now(), lastShown = Date.now(), at = 0;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // several maps are read and rated at once (one per calculator copy, and a few more so
+    // the next files are ready); the scan waits while you're playing a map
+    const lanes = Math.max(1, Math.min(32, opts.concurrency || 1));
+    async function lane() {
+      while (at < files.length) {
+        while (opts.paused && opts.paused()) await sleep(1000);
+        const f = files[at++];
+        await one(f);
+      }
+    }
+    async function one(f) {
       done++;
       let st;
       try {
         st = await fs.promises.stat(f);
       } catch {
-        continue;
+        return;
       }
       const old = cache.maps[f];
       if (old && old.mtime === st.mtimeMs && old.size === st.size && old.msdDone) {
         if (done % 200 === 0 && onProgress) onProgress(done, files.length, added);
-        continue;
+        return;
       }
       try {
         const bytes = await fs.promises.readFile(f);
@@ -156,7 +167,13 @@ async function scan(songs, dan, onProgress) {
         save();
         lastSave = Date.now();
       }
+      // a long scan shows what it has found so far now and then
+      if (opts.onPartial && Date.now() - lastShown > 30000) {
+        lastShown = Date.now();
+        opts.onPartial();
+      }
     }
+    await Promise.all(Array.from({ length: lanes }, lane));
     for (const f of Object.keys(cache.maps)) if (!seen.has(f)) delete cache.maps[f];
     cache.scannedAt = Date.now();
     save();

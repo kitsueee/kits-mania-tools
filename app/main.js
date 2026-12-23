@@ -1846,16 +1846,33 @@ const songsFolder = () => (currentMap && currentMap.songs) || (osuGame && osuGam
 async function scanLibrary() {
   const songs = songsFolder();
   if (!songs || !fs.existsSync(songs)) throw new Error("The Songs folder isn't known yet. Open osu! with tosu running and hover a map.");
-  const dan = (text) => helperCall({ cmd: "dan", text, rate: 1, od: null }, 20000);
+  // a pool of calculator copies just for the scan (the overlay keeps its own), closed afterwards
+  const { createPool, poolSize } = require("./helperpool");
+  const pool = createPool(DAN_EXE, poolSize());
+  const dan = (text) => pool.call({ cmd: "dan", text, rate: 1, od: null }, 30000);
   let last = 0;
-  const r = await library.scan(songs, dan, (done, total, added) => {
-    if (Date.now() - last > 300 || done === total) {
-      last = Date.now();
-      hubSend("libraryProgress", { done, total, added });
-    }
-  });
-  hubSend("libraryChanged", library.info());
-  return r;
+  try {
+    const r = await library.scan(
+      songs,
+      dan,
+      (done, total, added) => {
+        if (Date.now() - last > 300 || done === total) {
+          last = Date.now();
+          hubSend("libraryProgress", { done, total, added });
+        }
+      },
+      {
+        concurrency: pool.size + 2,
+        // while you're playing a map (osu!'s play state), the scan waits so the game gets the CPU
+        paused: () => !!(hoverInfo && hoverInfo.state === 2),
+        onPartial: () => hubSend("libraryChanged", library.info()),
+      }
+    );
+    hubSend("libraryChanged", library.info());
+    return r;
+  } finally {
+    pool.close();
+  }
 }
 ipcMain.handle("libraryScan", () => scanLibrary());
 ipcMain.handle("libraryInfo", () => ({ ...library.info(), songsKnown: !!songsFolder() }));
