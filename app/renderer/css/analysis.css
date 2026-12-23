@@ -30,3 +30,4 @@ table.mini tr:last-child td { border-bottom: 0; }
 .cmp td, .cmp th { padding: 6px 10px; }
 .cmp .up { color: var(--good); font-weight: 800; }
 .cmp .down { color: #ffb06b; font-weight: 800; }
+.card.wide .chart.skill { height: 180px; }

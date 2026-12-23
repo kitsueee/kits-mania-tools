@@ -77,6 +77,64 @@
       return `<div class="sk${k === top ? " top" : ""}${k === "overall" ? " all" : ""}"><span>${name}</span><b>${v.toFixed(2)}</b><i><u style="width:${max ? (v / max) * 100 : 0}%"></u></i></div>`;
     }).join("")}</div>`;
   }
+  // the skill timeline (4K): a small strip, one bar per few seconds, as tall as its difficulty and
+  // coloured by the skill it leans on; worked out for the map osu! has selected, at your rate
+  const TL_SKILL = { stream: ["Stream", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jackspeed: ["Jack speed", "#00a888"], chordjack: ["Chordjack", "#d28e05"] };
+  const tlCache = new Map();
+  let tlAsking = null;
+  const tlRetries = new Map();
+  const tlKey = (h) => `${h.set}|${h.id}|${h.title}|${h.version}|${h.rate || 1}`;
+  function timelineHTML(tl, rate) {
+    const parts = (tl.parts || []).filter((p) => p.overall != null);
+    if (parts.length < 2) return "";
+    const max = Math.max(...parts.map((p) => p.overall)), min = Math.min(...parts.map((p) => p.overall));
+    const span = parts[parts.length - 1].to - parts[0].from || 1;
+    // each bar from halfway after the part before to halfway before the next
+    const edges = parts.map((p, i) => [i ? (parts[i - 1].t + p.t) / 2 : p.from, i < parts.length - 1 ? (p.t + parts[i + 1].t) / 2 : p.to]);
+    const share = {};
+    parts.forEach((p, i) => (share[p.lead] = (share[p.lead] || 0) + edges[i][1] - edges[i][0]));
+    const sec = (ms) => fmtLen(Math.max(0, ms) / rate) || "0:00";
+    const bars = parts
+      .map((p, i) => {
+        const sk = TL_SKILL[p.lead] || TL_SKILL.stream;
+        const hgt = 30 + 70 * ((p.overall - min) / (max - min || 1));
+        return `<i style="flex:${(edges[i][1] - edges[i][0]).toFixed(0)} 1 0;height:${hgt.toFixed(0)}%;background:${sk[1]}" title="${sec(p.from - parts[0].from)}–${sec(p.to - parts[0].from)} · difficulty ${p.overall.toFixed(2)} · leans on ${sk[0].toLowerCase()}"></i>`;
+      })
+      .join("");
+    const key = Object.keys(TL_SKILL)
+      .filter((k) => share[k])
+      .sort((a, b) => share[b] - share[a])
+      .map((k) => `<span style="--c:${TL_SKILL[k][1]}">${TL_SKILL[k][0]}<b>${Math.round((share[k] / span) * 100)}%</b></span>`)
+      .join("");
+    return `<div class="tlhead">Skill through the map <span>bar height is how hard each part is (${min.toFixed(1)} to ${max.toFixed(1)})</span></div><div class="tlstrip">${bars}</div><div class="mixkey">${key}</div>`;
+  }
+  async function fillTimeline(h) {
+    const k = tlKey(h);
+    if (tlCache.has(k) || tlAsking === k) return;
+    tlAsking = k;
+    const r = await desk.skillTimeline({ hovered: true, rate: h.rate || 1, version: h.version }).catch(() => null);
+    if (tlAsking === k) tlAsking = null;
+    // osu!'s selected file hasn't caught up with the hovered map: ask again in a moment
+    if (r && r.retry) {
+      const n = (tlRetries.get(k) || 0) + 1;
+      tlRetries.set(k, n);
+      if (n <= 5) return void setTimeout(() => fillTimeline(h), 800);
+    }
+    tlCache.set(k, r && !r.error && r.keys === 4 ? timelineHTML(r, h.rate || 1) : "");
+    if (tlCache.size > 40) tlCache.delete(tlCache.keys().next().value);
+    const el = document.getElementById("skTl");
+    if (el && el.dataset.k === k) {
+      el.innerHTML = tlCache.get(k);
+      el.hidden = !tlCache.get(k);
+    }
+  }
+  function timelineSlot(h) {
+    if (h.keys !== 4) return "";
+    const k = tlKey(h);
+    if (!tlCache.has(k)) setTimeout(() => fillTimeline(h), 0);
+    const html = tlCache.get(k);
+    return `<div class="sktl" id="skTl" data-k="${esc(k)}"${html === "" ? " hidden" : ""}>${html == null ? `<div class="tlhead">Skill through the map <span>working it out…</span></div>` : html}</div>`;
+  }
   function showHover(h) {
     const el = $("#hoverCard");
     if (!h || h.none) {
@@ -96,6 +154,7 @@
         <div class="stat"><div class="l">Stars</div><div class="n">${h.stars != null ? h.stars.toFixed(2) : "–"}<small>★</small></div><div class="x">${h.mods && h.mods.length ? "+" + esc(h.mods.join(" ")) : "no mods"}</div></div>
       </div>
       ${skillsHTML(h)}
+      ${timelineSlot(h)}
       ${mixHTML(h.patterns)}
       <div class="acts"><button data-preview="1">Preview</button><button data-go="tools">Rate copies</button><button data-tab="tools:pack">Add to a practice pack</button><button data-go="progress">Progress</button></div>`;
   }

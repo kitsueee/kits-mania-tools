@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("desk", {
   startTosu: () => ipcRenderer.send("startTosu"),
   dan: (req) => ipcRenderer.invoke("dan", req),
   pp: (req) => ipcRenderer.invoke("pp", req),
+  skillTimeline: (req) => ipcRenderer.invoke("skillTimeline", req),
   copyScore: (text, banner) => ipcRenderer.invoke("copyScore", text, banner),
   saveReplayVideo: (data, filename) => ipcRenderer.invoke("saveReplayVideo", data, filename),
   pickReplayFolder: () => ipcRenderer.invoke("pickReplayFolder"),

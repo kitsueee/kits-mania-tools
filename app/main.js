@@ -1714,6 +1714,44 @@ ipcMain.handle("dan", (_e, { key, text, rate, od }) => {
   return job;
 });
 
+// the skill timeline (4K): MinaCalc's skills for each few seconds of a map. From a saved play's
+// notes ({ notes, keys, rate }) or from the map osu! has selected ({ hovered: true, rate })
+const timelineCache = new Map();
+ipcMain.handle("skillTimeline", async (_e, req) => {
+  req = req || {};
+  const rate = isFinite(+req.rate) && +req.rate > 0 ? +req.rate : 1;
+  let key, ask;
+  if (req.hovered) {
+    const file = currentMap && currentMap.file;
+    if (!file) return { error: "No map selected in osu! yet." };
+    key = `${file}|${rate}`;
+    ask = async () => {
+      const text = await readOsu(file);
+      // the hub names the map it shows: tosu's selected file may not have caught up yet
+      const ver = /^Version:(.*)$/m.exec(text);
+      if (req.version != null && ver && ver[1].trim() !== String(req.version).trim()) return null;
+      return { cmd: "timeline", text, rate };
+    };
+  } else if (Array.isArray(req.notes)) {
+    key = req.key ? `${req.key}|${rate}` : null;
+    ask = async () => ({ cmd: "timeline", notes: req.notes, keys: +req.keys || 0, rate });
+  } else return { error: "Nothing to rate." };
+  if (key && timelineCache.has(key)) return timelineCache.get(key);
+  let r;
+  try {
+    const q = await ask();
+    if (!q) return { retry: true };
+    r = await helperCall(q, 20000);
+  } catch (e) {
+    return { error: (e && e.message) || "Couldn't read the map." };
+  }
+  if (key && r && !r.error) {
+    timelineCache.set(key, r);
+    if (timelineCache.size > 24) timelineCache.delete(timelineCache.keys().next().value);
+  }
+  return r;
+});
+
 // ---------- ipc ----------
 async function listReplayFiles(folder) {
   const files = [];
