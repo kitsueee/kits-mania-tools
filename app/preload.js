@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("desk", {
   libraryInfo: () => ipcRenderer.invoke("libraryInfo"),
   libraryList: () => ipcRenderer.invoke("libraryList"),
   libraryRateFor: (o) => ipcRenderer.invoke("libraryRateFor", o),
+  librarySaveCsv: (rows, name) => ipcRenderer.invoke("librarySaveCsv", rows, name),
   audioBytes: (file, name) => ipcRenderer.invoke("audioBytes", file, name),
   hoverInfo: (info) => ipcRenderer.send("hoverInfo", info),
   getHoverInfo: () => ipcRenderer.invoke("getHoverInfo"),

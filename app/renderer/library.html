@@ -12,6 +12,7 @@
       <h1>Library</h1>
       <div class="filters">
         <span id="libInfo" class="hint"></span>
+        <button class="act" id="exportCsv" title="Every map the filters show, with MSD, stars, skill ratings, PB and predicted accuracy">Export as a spreadsheet (.csv)</button>
         <button class="act" id="rescan">Rescan</button>
       </div>
     </header>
@@ -19,6 +20,7 @@
       <section class="card plan" id="plan"></section>
       <section class="card fbar">
         <input id="q" type="search" placeholder="Search title, artist, mapper, difficulty, tags" />
+        <button class="act push" id="push" title="Maps you'd get 91 to 94% on, from your saved plays, easiest first">Maps to push: predicted 91–94%</button>
         <div class="seg" id="keys"></div>
         <label>MSD <input id="msdMin" type="number" step="0.5" placeholder="from" /> – <input id="msdMax" type="number" step="0.5" placeholder="to" /></label>
         <label>Stars <input id="starMin" type="number" step="0.1" min="0" placeholder="min" /> – <input id="starMax" type="number" step="0.1" min="0" placeholder="max" /></label>
@@ -30,7 +32,7 @@
       </section>
       <div class="count hint" id="count"></div>
       <div class="tablewrap"><table id="maps">
-        <thead><tr><th>Map</th><th>Keys</th><th>MSD</th><th>Stars</th><th class="wide-only">Length</th><th>Patterns</th><th>PB</th><th>Predicted</th><th></th></tr></thead>
+        <thead><tr><th>Map</th><th>Keys</th><th>MSD</th><th id="starHead">Stars</th><th class="wide-only">Length</th><th>Patterns</th><th>PB</th><th>Predicted</th><th></th></tr></thead>
         <tbody></tbody>
       </table></div>
       <div id="toast" hidden></div>

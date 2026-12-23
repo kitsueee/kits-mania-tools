@@ -9,7 +9,7 @@ const maptools = require("./maptools");
 
 let file = null, cache = null, scanning = null;
 // bump when a record gains fields, so older library.json files are read again (3: skill ratings)
-const VERSION = 4; // 4: star ratings
+const VERSION = 5; // 4: star ratings, 5: lazer star ratings
 
 function init(dir) {
   file = path.join(dir, "library.json");
@@ -81,7 +81,7 @@ function describe(full, text, bytes) {
     title: i.title, artist: i.artist, creator: i.creator, version: i.version, tags: i.tags.slice(0, 300),
     keys: m.keys, od: i.od, hp: i.hp, audio: i.audio, bg: bgLine ? bgLine.split('"')[1] : "",
     notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first),
-    patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, stars: null, dan: null, skills: null,
+    patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, stars: null, starsLazer: null, dan: null, skills: null,
   };
 }
 
@@ -140,6 +140,7 @@ async function scan(songs, dan, onProgress) {
             if (r && !r.error && r.msd != null) {
               rec.msd = Math.round(r.msd * 100) / 100;
               if (r.stars != null) rec.stars = r.stars;
+              if (r.starsLazer != null) rec.starsLazer = r.starsLazer;
               rec.dan = r.dan ? `${r.dan.label}${r.dan.ln ? " (LN)" : ""}` : null;
               // MinaCalc's eight skill ratings at 1x, 4K only
               if (rec.keys === 4 && r.skills && r.skills.overall > 0) rec.skills = r.skills;
