@@ -133,6 +133,7 @@ const DEFAULTS = {
   showSession: true,
   sessionDiscord: false,
   sectionColours: true,
+  pbAccStyle: "line", // how each part went on the density bar: "line" or "colours"
   discordLink: true,
   lnBar: false,
   lnBarStyle: "colour",

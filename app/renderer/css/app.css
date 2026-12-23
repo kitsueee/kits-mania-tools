@@ -477,3 +477,10 @@ body.in-hub #settings .s-head { display: none; }
 #settings .seg.themes { flex-wrap: wrap; }
 #settings .seg.themes button { display: inline-flex; align-items: center; gap: 6px; }
 #settings .seg.themes button i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+/* how each part went, as a line over the density bars (pbAccStyle "line") */
+#playbar .accline { overflow: visible; }
+#playbar .accline polyline { fill: none; stroke: #fff; stroke-width: 2.2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
+#playbar .accline line.mid { stroke: rgba(255, 255, 255, 0.18); stroke-width: 1px; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; display: none; }
+#playbar.lined .accline line.mid { display: block; }
+#playbar.lined .done g { opacity: 0.6; }

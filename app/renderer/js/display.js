@@ -43,6 +43,7 @@
     igDensity: false,
     showSession: true,
     sectionColours: true,
+    pbAccStyle: "line",
     discordLink: true,
     lnBar: false,
     lnBarStyle: "colour",
@@ -430,15 +431,35 @@
     const b = on && (st.playing || st.stateNum === 7) && playBreakdown();
     const results = !!(on && st.stateNum === 7 && b && b.sections);
     el.classList.toggle("results", results);
+    // how each part went: a line that goes up and down with your accuracy (the default), or the
+    // bars themselves coloured red to green
+    const asLine = settings.pbAccStyle !== "colours";
     const rects = el.querySelectorAll("svg.done rect");
-    const key = (b && b.sections ? b.sections.map((a) => (a == null ? "-" : a.toFixed(1))).join(",") : "") + (results ? "|r" : "");
+    const key = (b && b.sections ? b.sections.map((a) => (a == null ? "-" : a.toFixed(1))).join(",") : "") + (results ? "|r" : "") + (asLine ? "|l" : "");
     if (el.dataset.cols === key) return;
     el.dataset.cols = key;
+    const secs = (b && b.sections) || [];
     rects.forEach((r, i) => {
-      const c = b && b.sections ? sectionColour(b.sections[i]) : null;
+      const c = !asLine && secs.length ? sectionColour(secs[i]) : null;
       if (c) r.setAttribute("fill", c);
       else r.removeAttribute("fill");
     });
+    // the line: one point per part (about 5 seconds), 100% at the top. The bottom is 90%, or
+    // lower when several parts went worse than that; a single very bad part just sits at the bottom
+    const parts = ((b && b.parts) || []).filter((pt) => pt.acc != null);
+    const accs = parts.map((pt) => pt.acc).sort((x, y) => x - y);
+    const low = accs.length ? accs[Math.min(accs.length - 1, Math.floor(accs.length * 0.15))] : 100;
+    const lo = Math.max(70, Math.min(90, Math.floor((low - 0.5) / 5) * 5));
+    const yOf = (a) => (6 + ((100 - Math.max(lo, Math.min(100, a))) / (100 - lo)) * 88).toFixed(1);
+    const line = el.querySelector(".accline");
+    if (line) {
+      const nb = secs.length || 1;
+      const pts = asLine ? parts.map((pt) => `${((((pt.b0 + pt.b1) / 2) / nb) * 1000).toFixed(1)},${yOf(pt.acc)}`) : [];
+      line.querySelector("polyline").setAttribute("points", pts.join(" "));
+      line.querySelector("line.mid").setAttribute("y1", yOf((100 + lo) / 2));
+      line.querySelector("line.mid").setAttribute("y2", yOf((100 + lo) / 2));
+      el.classList.toggle("lined", pts.length > 1);
+    }
     // on the results: what the colours mean, and the weakest part
     const keyEl = el.querySelector(".pbkey"), mark = el.querySelector(".pbmark");
     if (!keyEl || !mark) return;
@@ -449,7 +470,10 @@
     }
     const w = weakestSection(b);
     const t = w && barTimes(w.b0, w.b1);
-    keyEl.innerHTML = `<em>ACCURACY THROUGH THE MAP</em><span class="scale"><span>90%</span><i style="background:${SECTION_GRADIENT}"></i><span>100%</span></span>${w ? `<span class="weak">weakest ${mmss(t[0])}–${mmss(t[1])} · <b>${w.acc.toFixed(2)}%</b></span>` : `<span class="weak">no weak parts</span>`}`;
+    const scale = asLine
+      ? `<span class="scale">line: <span>${lo}%</span> at the bottom, <span>100%</span> at the top</span>`
+      : `<span class="scale"><span>90%</span><i style="background:${SECTION_GRADIENT}"></i><span>100%</span></span>`;
+    keyEl.innerHTML = `<em>ACCURACY THROUGH THE MAP</em>${scale}${w ? `<span class="weak">weakest ${mmss(t[0])}–${mmss(t[1])} · <b>${w.acc.toFixed(2)}%</b></span>` : `<span class="weak">no weak parts</span>`}`;
     mark.hidden = !w;
     if (w) mark.style.left = `${w.x * 100}%`;
   }
@@ -714,7 +738,7 @@
       return `<rect x="${(i * W) / n + gap / 2}" y="${H - h}" width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}"/>`;
     }).join("");
     const layer = (cls) => `<svg class="${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${cls === "done" ? `<defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9cbff"/><stop offset="1" stop-color="#8f93e6"/></linearGradient></defs><g fill="url(#pbg)">` : "<g>"}${bars}</g></svg>`;
-    el.innerHTML = `${layer("all")}${layer("done")}<i class="head"></i><span class="left"></span><div class="pbkey"></div><i class="pbmark" hidden></i><div class="pbtip" hidden></div>`;
+    el.innerHTML = `${layer("all")}${layer("done")}<svg class="accline" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line class="mid" x1="0" x2="${W}" y1="50" y2="50"/><polyline/></svg><i class="head"></i><span class="left"></span><div class="pbkey"></div><i class="pbmark" hidden></i><div class="pbtip" hidden></div>`;
     delete el.dataset.cols;
     el.classList.add("on");
     st.pbLast = null;
