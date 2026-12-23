@@ -16,6 +16,18 @@
   const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const mapName = (p) => `${p.title || "?"}${p.version ? ` [${p.version}]` : ""}`;
   const rateTag = (r) => (r && Math.abs(r - 1) > 0.001 ? `${+r.toFixed(2)}x` : "1x");
+  // the rate a play was really at: DT/HT times the rate in the difficulty's name, for rate
+  // copies like "[Challenge 0.9x]", "[Marathon x1.3]", "[Hard (1.10x)]" or just "[1.2]"
+  function nameRate(version) {
+    const v = String(version || "").trim();
+    let m = v.match(/(?:^|[\s\[(_-])(?:x\s?(\d(?:\.\d{1,3})?)|(\d(?:\.\d{1,3})?)\s?x)(?=$|[\s\])_,-])/i);
+    let r = m ? parseFloat(m[1] || m[2]) : NaN;
+    if (!isFinite(r) && (m = v.match(/^\(?(\d\.\d{1,3})\)?$/))) r = parseFloat(m[1]); // a name that's only a rate
+    return isFinite(r) && r >= 0.5 && r <= 3 && Math.abs(r - 1) > 0.001 ? r : 1;
+  }
+  // the library's answer when it knows the map (it compares with the 1.0x difficulty), else the name
+  let mapRates = {};
+  const playRate = (p) => Math.round((p.rate || 1) * (mapRates[p.checksum] || nameRate(p.version)) * 1000) / 1000;
 
   let all = [];
   const view = { tab: "overview", keys: "all", range: 30, sort: "last", up: false, q: "" };
@@ -282,7 +294,7 @@
       ],
       {
         tipFor: (best, series) => {
-          if (best.p) return `<div style="color:var(--dim)">${fmtWhen(best.p.at)}</div><div>${esc(mapName(best.p))} ${best.p.keys}K${best.p.rate !== 1 ? ` ${rateTag(best.p.rate)}` : ""}</div><b>${pct(best.p.acc)}</b>${best.p.pb && best.p.prevBest != null ? ` <span style="color:var(--gold)">NEW PB</span>` : ""}`;
+          if (best.p) return `<div style="color:var(--dim)">${fmtWhen(best.p.at)}</div><div>${esc(mapName(best.p))} ${best.p.keys}K${playRate(best.p) !== 1 ? ` ${rateTag(playRate(best.p))}` : ""}</div><b>${pct(best.p.acc)}</b>${best.p.pb && best.p.prevBest != null ? ` <span style="color:var(--gold)">NEW PB</span>` : ""}`;
           return defaultTip(best, series.slice(1), pct);
         },
       }
@@ -316,7 +328,7 @@
     const rates = new Map();
     for (const p of ps) {
       if (p.acc == null) continue;
-      const k = Math.round((p.rate || 1) * 100) / 100;
+      const k = Math.round(playRate(p) * 100) / 100;
       if (!rates.has(k)) rates.set(k, []);
       rates.get(k).push(p.acc);
     }
@@ -331,7 +343,7 @@
     for (const p of filtered()) {
       const k = `${p.checksum}|${rateTag(p.rate)}`;
       let r = m.get(k);
-      if (!r) m.set(k, (r = { p, title: mapName(p), artist: p.artist, keys: p.keys, rate: p.rate || 1, plays: 0, best: null, pbAt: 0, last: 0 }));
+      if (!r) m.set(k, (r = { p, title: mapName(p), artist: p.artist, keys: p.keys, rate: playRate(p), plays: 0, best: null, pbAt: 0, last: 0 }));
       r.plays++;
       const a = lazerOf(p);
       if (a != null && (r.best == null || a > r.best)) (r.best = a), (r.pbAt = p.at);
@@ -360,7 +372,7 @@
       ps
         .map((p) => {
           const d = p.predicted ? p.acc - p.predicted.acc : null;
-          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.imported ? `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>` : ""}</div></td><td>${p.keys}K</td><td>${rateTag(p.rate)}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.imported ? `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>` : ""}</div></td><td>${p.keys}K</td><td>${rateTag(playRate(p))}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="7" class="notyet">No plays in this range.</td></tr>`;
   }
@@ -536,11 +548,17 @@
   async function load() {
     all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
     detailed = new Set((await window.desk.playsWithAnalysis()) || []);
+    try {
+      mapRates = (window.desk.historyRates && (await window.desk.historyRates())) || {};
+    } catch {
+      mapRates = {};
+    }
     render();
     if (!imp.running) importRefresh();
   }
   window.desk.on("historyChanged", load);
   window.desk.on("playSaved", load);
+  window.desk.on("libraryChanged", load);
   let rz = 0;
   window.addEventListener("resize", () => {
     clearTimeout(rz);

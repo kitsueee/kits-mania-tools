@@ -73,6 +73,11 @@ function describe(full, text, bytes) {
   const pats = {};
   for (const k of classify(m.notes, 1)) pats[k] = (pats[k] || 0) + 1;
   const bgLine = (doc.sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
+  let bpm = null;
+  try {
+    const beat = maptools.mainBeat(doc);
+    if (beat > 0) bpm = Math.round((60000 / beat) * 100) / 100;
+  } catch {}
   return {
     file: full,
     folder: path.basename(path.dirname(full)),
@@ -80,7 +85,7 @@ function describe(full, text, bytes) {
     md5: crypto.createHash("md5").update(bytes || Buffer.from(text, "utf8")).digest("hex"),
     title: i.title, artist: i.artist, creator: i.creator, version: i.version, tags: i.tags.slice(0, 300),
     keys: m.keys, od: i.od, hp: i.hp, audio: i.audio, bg: bgLine ? bgLine.split('"')[1] : "",
-    notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first),
+    notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first), bpm,
     patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, stars: null, starsLazer: null, dan: null, skills: null,
   };
 }
@@ -132,6 +137,16 @@ async function scan(songs, dan, onProgress, opts = {}) {
       }
       const old = cache.maps[f];
       if (old && old.mtime === st.mtimeMs && old.size === st.size && old.msdDone) {
+        // from before maps had a BPM: add it without rating the map again
+        if (!old.skip && old.bpm === undefined) {
+          try {
+            const bytes = await fs.promises.readFile(f);
+            const rec = describe(f, bytes.toString("utf8"), bytes);
+            old.bpm = rec ? rec.bpm : null;
+          } catch {
+            old.bpm = null;
+          }
+        }
         if (done % 200 === 0 && onProgress) onProgress(done, files.length, added);
         return;
       }

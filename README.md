@@ -105,6 +105,8 @@ Open it with **Ctrl+Alt+P**, the hub, or the tray.
 
 Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Mania Tools`). Only finished plays of your own are saved, not fails or quits.
 
+The rate shown for a play is the real one for rate copies too: the app compares the map with the 1.0x difficulty in the same song folder (same notes, the song's own audio), falls back to a rate in the difficulty name ("0.9x", "x1.3", or a name like "1.2"), then to its BPM against the 1.0x, and multiplies by DT/HT.
+
 Progress also has a **Plays** tab with every saved play and its predicted accuracy; open one to analyse it (or click a dot on the accuracy chart). The **Rates** chart shows your average accuracy at each rate.
 
 **Import my old plays from osu!** (Progress → Plays, or Settings → Progress & tools) brings in your osu!stable local scores (`scores.db` in the osu! folder) for maps still in your Songs folder, so the prediction and the charts don't start empty. Scores whose replay osu! still keeps (`Data\r`) are judged note by note against the map, which adds accuracy per pattern, finger and hand and a full play analysis; the others have their accuracy, MSD, dan and pp. Plays already saved are skipped, and **Remove imported plays** takes them all back out.

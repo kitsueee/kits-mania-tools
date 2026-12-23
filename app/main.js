@@ -721,6 +721,56 @@ ipcMain.handle("historyAdd", (_e, rec) => {
 ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer, lazer ? null : localBest(checksum, rate)));
 ipcMain.handle("historySession", () => history.session());
 ipcMain.handle("historyAll", () => history.all());
+// the rate each saved play's map really is, for rate copies, from the library: a difficulty with the
+// same notes in the same song folder using the song's own audio is the 1.0x, and the rate is how much
+// shorter this one is; otherwise the rate in its name; otherwise its BPM against the 1.0x's
+ipcMain.handle("historyRates", () => {
+  let maps = [];
+  try { maps = library.list(); } catch {}
+  const byMd5 = new Map(), byDir = new Map();
+  for (const m of maps) {
+    if (!m.md5) continue;
+    byMd5.set(m.md5, m);
+    const d = path.dirname(m.file);
+    if (!byDir.has(d)) byDir.set(d, []);
+    byDir.get(d).push(m);
+  }
+  const snap = (r) => {
+    let x = Math.round(r * 100) / 100;
+    const f = Math.round(r * 20) / 20; // a step of 0.05 when it's that close
+    if (Math.abs(f - r) < 0.006) x = f;
+    return x >= 0.5 && x <= 3 && Math.abs(x - 1) > 0.009 ? x : null;
+  };
+  const nameRate = (v) => {
+    v = String(v || "").trim();
+    let m = v.match(/(?:^|[\s\[(_-])(?:x\s?(\d(?:\.\d{1,3})?)|(\d(?:\.\d{1,3})?)\s?x)(?=$|[\s\])_,-])/i);
+    let r = m ? parseFloat(m[1] || m[2]) : NaN;
+    if (!isFinite(r) && (m = v.match(/^\(?(\d\.\d{1,3})\)?$/))) r = parseFloat(m[1]);
+    return isFinite(r) ? snap(r) : null;
+  };
+  const out = {};
+  for (const cs of new Set(history.all().map((p) => p.checksum).filter(Boolean))) {
+    const m = byMd5.get(cs);
+    if (!m) continue;
+    const sibs = byDir.get(path.dirname(m.file)) || [];
+    // the song's own audio: the file most difficulties use
+    const count = new Map();
+    for (const s of sibs) if (s.audio) count.set(s.audio.toLowerCase(), (count.get(s.audio.toLowerCase()) || 0) + 1);
+    const own = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0];
+    const ownAudio = own ? own[0] : null;
+    if (ownAudio && String(m.audio || "").toLowerCase() === ownAudio && count.size > 1) continue; // it's an original
+    let r = null;
+    const base = sibs.find((s) => s !== m && s.keys === m.keys && s.notes === m.notes && String(s.audio || "").toLowerCase() === ownAudio && s.length > 0);
+    if (base && m.length > 0) r = snap(base.length / m.length);
+    if (r == null) r = nameRate(m.version);
+    if (r == null && m.bpm && ownAudio) {
+      const b2 = sibs.find((s) => s !== m && String(s.audio || "").toLowerCase() === ownAudio && s.bpm);
+      if (b2) r = snap(m.bpm / b2.bpm);
+    }
+    if (r != null) out[cs] = r;
+  }
+  return out;
+});
 
 // ---------- play analysis: a file per finished play (notes, judgements, patterns, hold times) ----------
 const playsDir = () => path.join(app.getPath("userData"), "plays");

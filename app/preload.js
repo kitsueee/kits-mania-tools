@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld("desk", {
   historyBest: (checksum, rate, lazer) => ipcRenderer.invoke("historyBest", checksum, rate, lazer),
   historySession: () => ipcRenderer.invoke("historySession"),
   historyAll: () => ipcRenderer.invoke("historyAll"),
+  historyRates: () => ipcRenderer.invoke("historyRates"),
   historyGet: (at) => ipcRenderer.invoke("historyGet", at),
   importInfo: () => ipcRenderer.invoke("importInfo"),
   importPick: () => ipcRenderer.invoke("importPick"),
