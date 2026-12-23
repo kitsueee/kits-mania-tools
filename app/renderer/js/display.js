@@ -499,7 +499,7 @@
       };
       const pr = predictionNow();
       st.predAtPlay = { at: endedAt, value: pr };
-      if (pr) rec.predicted = { acc: pr.acc, lo: pr.lo, hi: pr.hi };
+      if (pr) rec.predicted = { acc: pr.acc, lo: pr.lo, hi: pr.hi, mapa: pr.mapa, misses: pr.misses, weak: pr.weak && pr.weak.length ? pr.weak.map((w) => ({ from: Math.round(w.from), to: Math.round(w.to), acc: w.acc, main: w.main })) : undefined };
       const r = await desk.historyAdd(rec);
       if (st.history) st.history.push(rec);
       st.predCache = null;
@@ -576,6 +576,12 @@
     if (st.predCache && st.predCache.key === key) return st.predCache.value;
     const model = MFPredict.build(st.history, keys);
     const value = model.ready ? MFPredict.predict(model, dd.msd, patternCounts()) : null;
+    if (value && MFPredict.weakSections) {
+      // the parts of the map you'd likely do worst on, in play time (the map's times over the rate)
+      const rate = (st.danMods && st.danMods.rate) || 1;
+      const pats = st.map.patterns || [];
+      value.weak = MFPredict.weakSections(model, dd.msd, st.map.notes.map((n, i) => ({ t: n.time / rate, p: pats[i] || "stream" })));
+    }
     st.predCache = { key, value, model };
     return value;
   }
@@ -599,8 +605,11 @@
       const need = predNeeds();
       return need ? `<div class="predline wait"><em>PREDICTED</em> <span class="was">${need}</span></div>` : "";
     }
-    const range = `<span class="was">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · outside your usual difficulty" : ""}</span>`;
-    const x = (st.playing || st.stateNum === 7) && st.lastDrawn && st.lastDrawn.d && gameScore(st.lastDrawn.d);
+    const live = st.playing || st.stateNum === 7;
+    // before a play, the expected misses too (kept short; the hub's Home page has the rest)
+    const miss = !live && !p.outside && p.misses != null ? ` · ${p.misses < 0.5 ? "<1 miss" : `~${Math.round(p.misses)} miss${Math.round(p.misses) === 1 ? "" : "es"}`}` : "";
+    const range = `<span class="was">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · outside your usual difficulty" : ""}${miss}</span>`;
+    const x = live && st.lastDrawn && st.lastDrawn.d && gameScore(st.lastDrawn.d);
     const diff = x && x.acc != null ? x.acc - p.acc : null;
     const vs = diff != null ? ` <span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span>` : "";
     return `<div class="predline"><em>PREDICTED</em> <b>${p.acc.toFixed(2)}%</b> ${range}${vs}</div>`;
@@ -1708,7 +1717,7 @@
           skills: st.map.keys === 4 && dd && dd.skills ? dd.skills : null,
           stars: st.pp && st.pp.stars != null ? st.pp.stars : null,
           pb: best ? { acc: best.acc, plays: best.plays, local: !!best.local } : null,
-          pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi, outside: !!pr.outside } : null,
+          pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi, outside: !!pr.outside, mapa: pr.mapa, misses: pr.misses, weak: pr.weak || null } : null,
           predNeeds: pr ? null : predNeeds(),
           patterns: patternCounts(),
           notes: st.map.notes.length,
