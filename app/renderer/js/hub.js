@@ -93,6 +93,7 @@
     const weak = (pr.weak || []).map((w) => `<b>${esc(MFPredict.weakLabel(w))}</b> (${pct(w.acc, 1)})`);
     if (!bits.length && !weak.length) return "";
     return `<div class="predmore" title="From your saved plays: how your MAX:300 ratio, misses and per-pattern accuracy change with MSD. The hardest parts are 10-second parts of the map, rated by their patterns and how dense they are.">${bits.length ? `Expected: ${bits.join(" · ")}` : ""}${weak.length ? `${bits.length ? "<br>" : ""}Hardest parts: ${weak.join(", ")}` : ""}</div>`;
+  }
   // the skill timeline (4K): a small strip, one bar per few seconds, as tall as its difficulty and
   // coloured by the skill it leans on; worked out for the map osu! has selected, at your rate
   const TL_SKILL = { stream: ["Stream", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jackspeed: ["Jack speed", "#00a888"], chordjack: ["Chordjack", "#d28e05"] };
