@@ -29,6 +29,7 @@
     showPauses: true,
     showMods: true,
     lazerAcc: false,
+    starRating: "stable",
     showCleared: true,
     showMulti: true,
     showPatterns: true,

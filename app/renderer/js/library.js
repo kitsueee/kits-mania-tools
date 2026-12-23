@@ -10,7 +10,13 @@
   // MinaCalc's eight skill ratings (4K maps only)
   const SKILLS = { overall: "Overall", stream: "Stream", jumpstream: "Jumpstream", handstream: "Handstream", stamina: "Stamina", jackspeed: "Jack speed", chordjack: "Chordjack", technical: "Technical" };
   const topSkill = (m) => (m.skills ? Object.keys(SKILLS).slice(1).reduce((b, k) => ((m.skills[k] || 0) > (m.skills[b] || 0) ? k : b), "stream") : null);
-  let maps = [], history = [], models = {}, view = { keys: "all", sort: "msd" };
+  let maps = [], history = [], models = {}, view = { keys: "all", sort: "msd", push: false }, settings = {};
+  let preds = new WeakMap(); // predicted() per map, until the next load
+  // the star rating the settings ask for: osu!stable's or lazer's (older scans only have stable's)
+  const lazerStars = () => settings.starRating === "lazer";
+  const starsOf = (m) => (lazerStars() && m.starsLazer != null ? m.starsLazer : m.stars);
+  // "good to push": maps you'd get 91 to 94% on, where the prediction is inside what you've played
+  const PUSH_LO = 91, PUSH_HI = 94;
 
   const toast = (t, bad) => {
     const el = $("#toast");
@@ -28,12 +34,23 @@
     if (!(keys in models)) models[keys] = window.MFPredict ? MFPredict.build(history, keys) : null;
     return models[keys];
   }
-  function predicted(m) {
+  function prediction(m) {
+    if (preds.has(m)) return preds.get(m);
     const md = model(m.keys);
-    if (!md || !md.ready || m.msd == null) return null;
-    const p = MFPredict.predict(md, m.msd, m.patterns);
+    const p = !md || !md.ready || m.msd == null ? null : MFPredict.predict(md, m.msd, m.patterns);
+    preds.set(m, p);
+    return p;
+  }
+  function predicted(m) {
+    const p = prediction(m);
     return p ? p.acc : null;
   }
+  const pushable = (m) => {
+    const p = prediction(m);
+    return !!p && !p.outside && p.acc >= PUSH_LO && p.acc <= PUSH_HI;
+  };
+  // the key mode for the push picks: the one picked above, or the one you play most
+  const pushKeys = () => (view.keys !== "all" ? +view.keys : mainKeys());
 
   // ---------- filters ----------
   function buildKeys() {
@@ -48,6 +65,11 @@
     buildKeys();
     render();
   });
+  $("#push").addEventListener("click", () => {
+    view.push = !view.push;
+    if (view.push) $("#sort").value = "msd";
+    render();
+  });
   ["#q", "#msdMin", "#msdMax", "#starMin", "#starMax", "#focus", "#lenMin", "#lenMax", "#played", "#hideRates", "#sort"].forEach((id) => $(id).addEventListener("input", render));
   function filtered() {
     const q = $("#q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -55,13 +77,15 @@
     const slo = parseFloat($("#starMin").value), shi = parseFloat($("#starMax").value);
     const lmin = parseFloat($("#lenMin").value) * 60000, lmax = parseFloat($("#lenMax").value) * 60000;
     const focus = $("#focus").value, played = $("#played").value, hide = $("#hideRates").checked;
+    const pk = view.push ? pushKeys() : null;
     return maps.filter((m) => {
       if (view.keys !== "all" && m.keys !== +view.keys) return false;
+      if (pk != null && (m.keys !== pk || !pushable(m))) return false;
       if (hide && m.rate) return false;
       if (isFinite(lo) && !(m.msd >= lo)) return false;
       if (isFinite(hi) && !(m.msd <= hi)) return false;
-      if (isFinite(slo) && !(m.stars >= slo)) return false;
-      if (isFinite(shi) && !(m.stars <= shi)) return false;
+      if (isFinite(slo) && !(starsOf(m) >= slo)) return false;
+      if (isFinite(shi) && !(starsOf(m) <= shi)) return false;
       if (isFinite(lmin) && m.length < lmin) return false;
       if (isFinite(lmax) && m.length > lmax) return false;
       if (focus && share(m, focus) < 0.35) return false;
@@ -74,7 +98,8 @@
       return true;
     });
   }
-  function render() {
+  // the maps the filters show, in the chosen order
+  function shown() {
     const sort = $("#sort").value;
     let rows = filtered();
     const skill = sort.startsWith("skill:") ? sort.slice(6) : null;
@@ -82,23 +107,34 @@
       // highest first; maps without skill ratings (not 4K) at the end
       rows.sort((a, b) => ((b.skills && b.skills[skill]) ?? -1) - ((a.skills && a.skills[skill]) ?? -1));
     } else {
-    const key = { msd: (m) => m.msd ?? -1, stars: (m) => m.stars ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => (m._pred = predicted(m)) ?? -1, added: (m) => m.added || 0 }[sort];
+    const key = { msd: (m) => m.msd ?? -1, stars: (m) => starsOf(m) ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => predicted(m) ?? -1, added: (m) => m.added || 0 }[sort];
     rows.sort((a, b) => (sort === "title" ? (key(a) < key(b) ? -1 : 1) : key(b) - key(a)) * (sort === "msd" || sort === "stars" ? -1 : 1));
     }
-    $("#count").textContent = `${rows.length} of ${maps.length} maps${rows.length > 400 ? " (first 400 shown)" : ""}`;
+    return { rows, skill };
+  }
+  function render() {
+    const { rows, skill } = shown();
+    $("#push").classList.toggle("on", view.push);
+    $("#starHead").textContent = lazerStars() ? "Stars (lazer)" : "Stars";
+    let note = "";
+    if (view.push) {
+      const md = model(pushKeys());
+      note = !md || !md.ready ? ` · Predicted accuracy needs ${md ? Math.max(1, md.need - md.plays) : 6} more finished ${pushKeys()}K plays first` : ` · ${pushKeys()}K maps you'd get ${PUSH_LO}–${PUSH_HI}% on`;
+    }
+    $("#count").textContent = `${rows.length} of ${maps.length} maps${rows.length > 400 ? " (first 400 shown)" : ""}${note}`;
     $("#maps tbody").innerHTML =
       rows
         .slice(0, 400)
         .map((m, i) => {
-          const pr = m._pred !== undefined ? m._pred : predicted(m);
+          const pr = predicted(m);
           const mix = Object.keys(PAT).filter((k) => m.patterns[k]).map((k) => `<i style="width:${share(m, k) * 100}%;background:${PAT[k][1]}"></i>`).join("");
           const top = topPattern(m);
           // under the MSD: the skill being sorted by, or else the map's strongest skill
           const sk = m.skills ? (skill || topSkill(m)) : null;
           const skTitle = m.skills ? ` title="Skill ratings (MinaCalc, 1x)&#10;${Object.entries(SKILLS).map(([k, n]) => `${n}: ${(m.skills[k] || 0).toFixed(2)}`).join("&#10;")}"` : "";
-          return `<tr data-i="${maps.indexOf(m)}"><td class="map" title="Show it in osu!'s song select">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="stars">${m.stars != null ? `${m.stars.toFixed(2)}<small>★</small>` : "–"}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
+          return `<tr data-i="${maps.indexOf(m)}"><td class="map" title="Show it in osu!'s song select">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="stars">${starsOf(m) != null ? `${starsOf(m).toFixed(2)}<small>★</small>` : "–"}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
         })
-        .join("") || `<tr><td colspan="9" class="notyet">${maps.length ? "No maps match." : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
+        .join("") || `<tr><td colspan="9" class="notyet">${maps.length ? (view.push ? "No maps in the 91–94% range for you right now." : "No maps match.") : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
   }
 
   // ---------- row actions ----------
@@ -167,6 +203,11 @@
       return;
     }
     const L = level(keys);
+    if (L == null) {
+      // your accuracy doesn't go down with MSD yet (few or mixed plays), so there's no level to find
+      el.innerHTML = `<h2>Practice planner · ${keys}K</h2><div class="sub">Your plays don't show a clear level yet. Play a few maps around your usual difficulty.</div>${pushSection(keys)}`;
+      return;
+    }
     const at = (f) => f.a + f.b * L;
     const overall = at(md.overall);
     const deltas = Object.entries(md.fams).map(([k, f]) => [k, at(f) - overall]).sort((a, b) => a[1] - b[1]);
@@ -184,13 +225,33 @@
       <div class="weak">${deltas.map(([k, d], i) => `<span class="${i === 0 ? "worst" : ""}">${PAT[k][0]} <b>${d >= 0 ? "+" : ""}${d.toFixed(2)}%</b></span>`).join("")}</div>
       <div class="sub">Your weakest is <b>${PAT[weakest][0].toLowerCase()}</b>. ${picks.length ? `These ${picks.length} maps are mostly ${PAT[weakest][0].toLowerCase()}, around your level:` : `No maps in your library are mostly ${PAT[weakest][0].toLowerCase()} around MSD ${L.toFixed(1)}. Try rate copies of easier ones (Rate to… below).`}</div>
       ${picks.length ? `<div class="row">${picks.map((m) => `<button data-plan="${maps.indexOf(m)}" title="${esc(m.artist)} · MSD ${m.msd.toFixed(2)}">${esc(m.title)} [${esc(m.version)}] · ${m.msd.toFixed(1)}</button>`).join("")}</div>
-      <div class="row" style="margin-top:10px"><button class="main" id="planPack">Put them in a practice pack, "Practice - ${PAT[weakest][0]}"</button></div>` : ""}`;
+      <div class="row" style="margin-top:10px"><button class="main" id="planPack">Put them in a practice pack, "Practice - ${PAT[weakest][0]}"</button></div>` : ""}
+      ${pushSection(keys)}`;
     el.dataset.weakest = weakest;
     el.picks = picks;
+  }
+  // up to 8 maps you'd get 91 to 94% on: the ones nearest the middle of that range, easiest first
+  function pushSection(keys) {
+    const mid = (PUSH_LO + PUSH_HI) / 2;
+    const picks = maps
+      .filter((m) => m.keys === keys && !m.rate && pushable(m))
+      .sort((a, b) => Math.abs(predicted(a) - mid) - Math.abs(predicted(b) - mid))
+      .slice(0, 8)
+      .sort((a, b) => a.msd - b.msd);
+    return `<h3>Good to push</h3>
+      <div class="sub">${picks.length ? `Maps you'd get about ${PUSH_LO}–${PUSH_HI}% on: hard enough to learn from, close enough to beat. Click one to show it in osu!.` : `No ${keys}K maps in your library where you'd get ${PUSH_LO}–${PUSH_HI}%. Try Rate to… on a map you know.`}</div>
+      ${picks.length ? `<div class="row">${picks.map((m) => `<button data-plan="${maps.indexOf(m)}" title="${esc(m.artist)} · MSD ${m.msd.toFixed(2)} · predicted ${pct(predicted(m))}">${esc(m.title)} [${esc(m.version)}] · ${m.msd.toFixed(1)} · ${pct(predicted(m))}</button>`).join("")}<button id="planPush">See them all</button></div>` : ""}`;
   }
   $("#plan").addEventListener("click", async (e) => {
     const p = e.target.closest("[data-plan]");
     if (p) return showInOsu(maps[+p.dataset.plan]);
+    if (e.target.id === "planPush") {
+      view.push = true;
+      $("#sort").value = "msd";
+      render();
+      $("#count").scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
     if (e.target.id === "planPack") {
       const el = $("#plan"), pack = `Practice - ${PAT[el.dataset.weakest][0]}`;
       e.target.disabled = true;
@@ -213,9 +274,11 @@
     $("#libInfo").innerHTML = i.scanning ? `Scanning your Songs folder…<span class="scanbar"><i id="scanFill" style="width:0"></i></span>` : i.scannedAt ? `${i.maps} maps · scanned ${ago < 1 ? "just now" : ago < 60 ? `${ago} min ago` : `${Math.round(ago / 60)} h ago`}` : i.songsKnown ? "Not scanned yet" : "Open osu! with tosu running, and hover a map, so the app knows your Songs folder";
   }
   async function load() {
-    [maps, history] = await Promise.all([desk.libraryList(), desk.historyAll()]);
+    [maps, history, settings] = await Promise.all([desk.libraryList(), desk.historyAll(), desk.getSettings()]);
     history = history || [];
+    settings = settings || {};
     models = {};
+    preds = new WeakMap();
     buildKeys();
     render();
     renderPlan();
@@ -238,6 +301,31 @@
     else f.style.width = `${(p.done / p.total) * 100}%`;
   });
   desk.on("libraryChanged", load);
+  desk.on("settings", (s) => {
+    const was = settings.starRating;
+    settings = s || {};
+    if (settings.starRating !== was) render();
+  });
+  // ---------- export: the maps the filters show, as a spreadsheet ----------
+  $("#exportCsv").addEventListener("click", async () => {
+    const { rows } = shown();
+    if (!rows.length) return toast("No maps to export. Change the filters or scan first.", true);
+    const num = (v, d = 2) => (v == null || !isFinite(v) ? "" : +v.toFixed(d));
+    const head = ["Title", "Artist", "Mapper", "Difficulty", "Keys", "MSD", lazerStars() ? "Stars (lazer)" : "Stars (osu!stable)", "Dan", "Length", "Main pattern", "Main pattern %", "LN %", ...Object.values(SKILLS).map((n) => `${n} (4K)`), "PB", "Plays", "Predicted", "File"];
+    const data = rows.map((m) => {
+      const top = topPattern(m);
+      return [m.title, m.artist, m.creator, m.version, m.keys, num(m.msd), num(starsOf(m)), m.dan || "", fmtLen(m.length), PAT[top][0], Math.round(share(m, top) * 100), m.notes ? Math.round(((m.lns || 0) / m.notes) * 100) : "", ...Object.keys(SKILLS).map((k) => (m.skills ? num(m.skills[k]) : "")), num(m.pb), m.plays || 0, num(predicted(m)), m.file];
+    });
+    const btn = $("#exportCsv");
+    btn.disabled = true;
+    try {
+      const r = await desk.librarySaveCsv([head, ...data], view.push ? "maps to push" : "library");
+      if (r) toast(`Saved ${rows.length} map${rows.length === 1 ? "" : "s"} to ${esc(r)}`);
+    } catch (err) {
+      toast(esc(String(err.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")), true);
+    }
+    btn.disabled = false;
+  });
   desk.on("historyChanged", load);
   load();
   // ---- the preview panel: a perfect play of the map with your skin, right here ----

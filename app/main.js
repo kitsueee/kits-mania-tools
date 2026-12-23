@@ -118,6 +118,7 @@ const DEFAULTS = {
   showPauses: true,
   showMods: true,
   lazerAcc: false,
+  starRating: "stable", // the library's star numbers: "stable" | "lazer"
   showCleared: true,
   showMulti: true,
   showPatterns: true,
@@ -1346,6 +1347,26 @@ ipcMain.handle("libraryList", () => {
     const b = history.best(m.md5, 1, lazer, lazer ? null : localBest(m.md5, 1));
     return { ...m, pb: b ? b.acc : null, plays: b ? b.plays : 0 };
   });
+});
+// the library as a spreadsheet: rows of cells from the page, saved as CSV (UTF-8 with a BOM, so
+// Excel reads the names right)
+ipcMain.handle("librarySaveCsv", async (e, rows, name) => {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const w = BrowserWindow.fromWebContents(e.sender);
+  const base = `Kits Mania Tools ${String(name || "library").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 40)} ${new Date().toISOString().slice(0, 10)}.csv`;
+  const r = await dialog.showSaveDialog(w, { defaultPath: path.join(app.getPath("documents"), base), filters: [{ name: "Spreadsheet (CSV)", extensions: ["csv"] }] });
+  if (r.canceled || !r.filePath) return null;
+  const cell = (v) => {
+    if (v == null) return "";
+    if (typeof v === "number") return isFinite(v) ? String(v) : "";
+    let t = String(v);
+    // text that starts like a formula is kept as text, so a spreadsheet doesn't run it
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return /[",\r\n]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const text = rows.map((row) => (Array.isArray(row) ? row : []).map(cell).join(",")).join("\r\n") + "\r\n";
+  await fs.promises.writeFile(r.filePath, "\ufeff" + text, "utf8");
+  return r.filePath;
 });
 // the rate that puts a map at an MSD (MSD goes up with the rate)
 ipcMain.handle("libraryRateFor", async (_e, { file, target }) => {

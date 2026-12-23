@@ -52,3 +52,5 @@ button.act:hover, .row button:hover, .plan button:hover { background: rgba(255, 
 #maps td.map:hover { color: var(--accent); }
 #maps td.stars small { margin-left: 2px; color: var(--dim); font-size: 11px; }
 #plan [data-plan] { cursor: pointer; }
+button.act.push.on { background: var(--accent); border-color: var(--accent); color: #14141c; }
+.plan h3 { margin: 16px 0 4px; font-size: 14px; }

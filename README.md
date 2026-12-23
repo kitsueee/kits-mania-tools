@@ -114,6 +114,9 @@ The hub's **Library** page lists every mania map in your Songs folder. It reads 
 - 4K maps also have MinaCalc's eight skill ratings (at 1x): the strongest one is shown under the MSD, hover the MSD for all eight, and you can sort by any of them (Sort, "Skill rating (4K)").
 - Each map shows your PB and its predicted accuracy, with buttons to **Preview** it (a perfect play with your skin and its audio, in a panel right there in the library), **Rate to…** an MSD you type (the app finds the rate that gets there and makes the copy; it says so if no rate between 0.5x and 2x reaches it) or add it to a **Pack**
 - **Practice planner:** works out your level (the MSD where you'd get about 96%), which pattern family you're weakest at for that level, and picks maps around your level that are mostly that pattern. One button puts them in a practice pack.
+- **Good to push:** the planner also lists up to 8 maps you'd get about 91–94% on (from your predicted accuracy): hard enough to learn from, close enough to beat. The **Maps to push: predicted 91–94%** button shows all of them for your key count, easiest first.
+- **Export as a spreadsheet (.csv):** saves every map the filters show (title, artist, mapper, difficulty, keys, MSD, stars, dan, length, main pattern, LN %, the eight skill ratings, PB, plays, predicted accuracy and the file) in a file Excel and Google Sheets open as is.
+- **Star rating:** Settings → Counter → Star rating picks osu!stable's or lazer's star numbers for the library.
 
 ### Music player
 The hub's **Music** page plays the songs in your Songs folder, one entry per song, with the map's background as cover art. Search, previous/next, shuffle, volume, and a speed from 0.25x to 3x with or without changing the pitch, so you can hear what a rate sounds like. **Play the hovered map** plays the song you're on in osu!.
