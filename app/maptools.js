@@ -301,6 +301,240 @@ function editMeta(text, changes) {
   return writeOsuFile(doc);
 }
 
+// ---------- Full LN / No LN ----------
+const COLS = (doc) => Math.max(1, Math.min(18, Math.round(+getKV(doc, "Difficulty", "CircleSize") || 4)));
+const colOf = (x, keys) => Math.max(0, Math.min(keys - 1, Math.floor((x * keys) / 512)));
+// the hit sample part of a line ("0:0:0:0:"), without a hold's end time
+function hitSample(o) {
+  const e = o.p[5];
+  if (e == null || e === "") return "0:0:0:0:";
+  if (!o.hold) return e;
+  const i = e.indexOf(":");
+  return i < 0 ? "0:0:0:0:" : e.slice(i + 1) || "0:0:0:0:";
+}
+function noteLine(o, end) {
+  const p = o.p.slice(0, 5);
+  while (p.length < 5) p.push("0");
+  let type = (+p[3] || 0) & ~(1 | 2 | 8 | 128);
+  if (end != null) {
+    p[3] = String(type | 128);
+    p.push(`${Math.round(end)}:${hitSample(o)}`);
+  } else {
+    p[3] = String(type | 1);
+    p.push(hitSample(o));
+  }
+  return p.join(",");
+}
+// the beat length (ms) in force at a time: the last red line at or before it (else the first one)
+function beatAt(reds, t) {
+  let b = reds.length ? reds[0].beat : 500;
+  for (const r of reds) if (r.t <= t + 1) b = r.beat;
+  return b > 0 && isFinite(b) ? b : 500;
+}
+function renamed(doc, tag, kmtTag) {
+  const v = getKV(doc, "Metadata", "Version") || "";
+  setKV(doc, "Metadata", "Version", `${v} (${tag})`.trim());
+  setKV(doc, "Metadata", "BeatmapID", "0");
+  const tags = getKV(doc, "Metadata", "Tags") || "";
+  if (!new RegExp(`\\b${kmtTag}\\b`).test(tags)) setKV(doc, "Metadata", "Tags", `${tags} ${kmtTag}`.trim());
+}
+// every note becomes a long note that ends `gap` before the next note in its column, where gap is
+// a fraction of a beat (gapBeat, e.g. 0.25) but at least minGap ms. A long note that would be shorter
+// than minLen ms stays a normal note. The last note in each column holds for one beat.
+function fullLN(text, opts = {}) {
+  const gapBeat = opts.gapBeat > 0 ? +opts.gapBeat : 0.25, minGap = opts.minGap >= 0 ? +opts.minGap : 30, minLen = opts.minLen > 0 ? +opts.minLen : 30;
+  const doc = parseOsuFile(text);
+  const keys = COLS(doc);
+  const reds = timingPoints(doc).filter((t) => t.uninherited).sort((a, b) => a.t - b.t);
+  const objs = objects(doc);
+  const byCol = new Map();
+  objs.forEach((o, i) => {
+    const c = colOf(+o.p[0], keys);
+    if (!byCol.has(c)) byCol.set(c, []);
+    byCol.get(c).push(i);
+  });
+  const ends = new Array(objs.length).fill(null);
+  for (const list of byCol.values()) {
+    list.sort((a, b) => objs[a].t - objs[b].t);
+    for (let k = 0; k < list.length; k++) {
+      const o = objs[list[k]];
+      let next = null;
+      for (let j = k + 1; j < list.length; j++) if (objs[list[j]].t > o.t) { next = objs[list[j]].t; break; }
+      let end;
+      if (next == null) end = o.end != null ? o.end : o.t + beatAt(reds, o.t);
+      else end = next - Math.max(minGap, beatAt(reds, next) * gapBeat);
+      end = Math.floor(end);
+      ends[list[k]] = end - o.t >= minLen ? end : null;
+    }
+  }
+  const ho = section(doc, "HitObjects");
+  ho.lines = objs.map((o, i) => noteLine(o, ends[i]));
+  renamed(doc, "Full LN", "kmt_fullln");
+  return { text: writeOsuFile(doc), info: info(doc), notes: objs.length, lns: ends.filter((e) => e != null).length };
+}
+// every long note becomes a normal note at its start
+function noLN(text) {
+  const doc = parseOsuFile(text);
+  const objs = objects(doc);
+  const ho = section(doc, "HitObjects");
+  ho.lines = objs.map((o) => noteLine(o, null));
+  renamed(doc, "No LN", "kmt_noln");
+  return { text: writeOsuFile(doc), info: info(doc), notes: objs.length, lns: 0, had: objs.filter((o) => o.hold).length };
+}
+
+// ---------- zip (.osz) ----------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function dosTime(d) {
+  return {
+    time: ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff,
+    date: (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff,
+  };
+}
+// every file in dir (and its folders) into a standard zip at out; deflated when that's smaller
+async function zipFolder(dir, out, onP) {
+  const zlib = require("zlib");
+  const { promisify } = require("util");
+  const deflate = promisify(zlib.deflateRaw);
+  const files = [];
+  const walk = async (d, rel) => {
+    for (const e of await fs.promises.readdir(d, { withFileTypes: true })) {
+      const f = path.join(d, e.name), r = rel ? `${rel}/${e.name}` : e.name;
+      if (path.resolve(f) === path.resolve(out)) continue;
+      if (e.isDirectory()) await walk(f, r);
+      else if (e.isFile()) files.push({ f, r });
+    }
+  };
+  await walk(dir, "");
+  if (!files.length) throw new Error("That folder is empty.");
+  const tmp = `${out}.part`;
+  const fh = await fs.promises.open(tmp, "w");
+  const central = [];
+  let off = 0;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const { f, r } = files[i];
+      const data = await fs.promises.readFile(f);
+      const st = await fs.promises.stat(f);
+      const crc = crc32(data);
+      let body = data, method = 0;
+      if (data.length > 64 && !/\.(mp3|ogg|jpe?g|png|mp4|avi|flv|webm|zip|osz)$/i.test(r)) {
+        const z = await deflate(data, { level: 6 });
+        if (z.length < data.length) (body = z), (method = 8);
+      }
+      if (off + body.length > 0xfffffff0) throw new Error("Too big for an .osz (over 4 GB).");
+      const name = Buffer.from(r, "utf8");
+      const { time, date } = dosTime(st.mtime);
+      const h = Buffer.alloc(30);
+      h.writeUInt32LE(0x04034b50, 0);
+      h.writeUInt16LE(20, 4);
+      h.writeUInt16LE(0x0800, 6); // names are UTF-8
+      h.writeUInt16LE(method, 8);
+      h.writeUInt16LE(time, 10);
+      h.writeUInt16LE(date, 12);
+      h.writeUInt32LE(crc, 14);
+      h.writeUInt32LE(body.length, 18);
+      h.writeUInt32LE(data.length, 22);
+      h.writeUInt16LE(name.length, 26);
+      h.writeUInt16LE(0, 28);
+      await fh.write(Buffer.concat([h, name]));
+      await fh.write(body);
+      const c = Buffer.alloc(46);
+      c.writeUInt32LE(0x02014b50, 0);
+      c.writeUInt16LE(20, 4);
+      c.writeUInt16LE(20, 6);
+      c.writeUInt16LE(0x0800, 8);
+      c.writeUInt16LE(method, 10);
+      c.writeUInt16LE(time, 12);
+      c.writeUInt16LE(date, 14);
+      c.writeUInt32LE(crc, 16);
+      c.writeUInt32LE(body.length, 20);
+      c.writeUInt32LE(data.length, 24);
+      c.writeUInt16LE(name.length, 28);
+      c.writeUInt32LE(off, 42);
+      central.push(Buffer.concat([c, name]));
+      off += 30 + name.length + body.length;
+      if (onP) onP((i + 1) / files.length);
+    }
+    const cd = Buffer.concat(central);
+    const e = Buffer.alloc(22);
+    e.writeUInt32LE(0x06054b50, 0);
+    e.writeUInt16LE(files.length, 8);
+    e.writeUInt16LE(files.length, 10);
+    e.writeUInt32LE(cd.length, 12);
+    e.writeUInt32LE(off, 16);
+    await fh.write(Buffer.concat([cd, e]));
+  } catch (err) {
+    await fh.close();
+    await fs.promises.unlink(tmp).catch(() => {});
+    throw err;
+  }
+  await fh.close();
+  await fs.promises.rename(tmp, out);
+  return { files: files.length, bytes: off };
+}
+
+// ---------- plain colour PNG ----------
+function solidPng(w, h, hex) {
+  const zlib = require("zlib");
+  const m = String(hex || "").match(/^#?([0-9a-f]{6})$/i);
+  const rgb = m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : [0, 0, 0];
+  const row = Buffer.alloc(1 + w * 3);
+  for (let x = 0; x < w; x++) row.set(rgb, 1 + x * 3);
+  const raw = Buffer.alloc(row.length * h);
+  for (let y = 0; y < h; y++) row.copy(raw, y * row.length);
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+// the background image named in a map's [Events] ("0,0,"bg.jpg",0,0"), or ""
+function bgOf(text) {
+  const ev = section(parseOsuFile(text), "Events");
+  const l = ev && ev.lines.find((x) => /^0,0,"/.test(x.trim()));
+  return l ? l.trim().split('"')[1] || "" : "";
+}
+// the map with its background line pointing at img (a line is added when there's none)
+function setBg(text, img) {
+  const doc = parseOsuFile(text);
+  let ev = section(doc, "Events");
+  if (!ev) {
+    ev = { name: "Events", lines: ["//Background and Video events"] };
+    doc.sections.splice(Math.max(0, doc.sections.findIndex((x) => x.name === "TimingPoints")), 0, ev);
+  }
+  const i = ev.lines.findIndex((x) => /^0,0,"/.test(x.trim()));
+  if (i >= 0) {
+    const m = ev.lines[i].trim().match(/^0,0,"[^"]*"(.*)$/);
+    ev.lines[i] = `0,0,"${img}"${m ? m[1] : ",0,0"}`;
+  } else {
+    const at = ev.lines.findIndex((x) => /Background and Video/i.test(x));
+    ev.lines.splice(at >= 0 ? at + 1 : 0, 0, `0,0,"${img}",0,0`);
+  }
+  return writeOsuFile(doc);
+}
+
 // ---------- FFmpeg ----------
 function run(bin, args, onLine) {
   return new Promise((resolve, reject) => {
@@ -362,4 +596,4 @@ async function joinAudio(ff, songs, dst, onP) {
   await run(ff, args, progressFrom(total, onP));
 }
 
-module.exports = { parseOsuFile, writeOsuFile, getKV, setKV, info, objects, timingPoints, breaks, osuName, safeName, rateTag, rateMap, splitParts, subMap, marathonMap, lastNoteTime, editMeta, META_KEYS, probe, rateAudio, cutAudio, joinAudio, run };
+module.exports = { parseOsuFile, writeOsuFile, getKV, setKV, info, objects, timingPoints, breaks, osuName, safeName, rateTag, rateMap, splitParts, subMap, marathonMap, lastNoteTime, editMeta, META_KEYS, probe, rateAudio, cutAudio, joinAudio, run, fullLN, noLN, zipFolder, crc32, solidPng, bgOf, setBg };

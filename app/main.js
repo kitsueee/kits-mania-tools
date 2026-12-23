@@ -1002,8 +1002,21 @@ ipcMain.handle("toolsRate", async (e, { file, folder, rates, pitch }) => {
 });
 // a practice pack: difficulties copied (with their audio and background) into one song folder of
 // their own, "KMT Practice - name", which osu! lists as one set
-ipcMain.handle("toolsPack", async (_e, { file, pack }) => {
-  const name = maptools.safeName(pack || "Practice") || "Practice";
+// The difficulty name can get its main pattern added, "[Hard] (Chordjack 62%)" (label, on by default).
+const PATTERN_NAMES = { stream: "Stream", jumpstream: "Jumpstream", handstream: "Handstream", jack: "Jacks", chordjack: "Chordjack", ln: "LN" };
+function mainPattern(file, text) {
+  let pats = null;
+  try {
+    const d = library.describe(file, text);
+    pats = d && d.patterns;
+  } catch {}
+  if (!pats) return null;
+  const total = Object.values(pats).reduce((a, b) => a + b, 0);
+  const top = Object.entries(pats).sort((a, b) => b[1] - a[1])[0];
+  if (!total || !top) return null;
+  return `${PATTERN_NAMES[top[0]] || top[0]} ${Math.round((top[1] / total) * 100)}%`;
+}
+async function packOne(file, name, label) {
   const text = await readOsu(file);
   const doc = maptools.parseOsuFile(text), src = maptools.info(doc), dir = path.dirname(file);
   const folder = path.join(songsDirFor(file), maptools.safeName(`KMT Practice - ${name}`));
@@ -1030,10 +1043,235 @@ ipcMain.handle("toolsPack", async (_e, { file, pack }) => {
   maptools.setKV(doc, "Metadata", "BeatmapSetID", "-1");
   const tags = maptools.getKV(doc, "Metadata", "Tags") || "";
   if (!/\bkmt_practice\b/.test(tags)) maptools.setKV(doc, "Metadata", "Tags", `${tags} kmt_practice`.trim());
+  const pat = label !== false && !/ \([A-Za-z]+ \d+%\)$/.test(src.version) ? mainPattern(file, text) : null;
+  if (pat) maptools.setKV(doc, "Metadata", "Version", (src.version = `${src.version} (${pat})`));
   const target = path.join(folder, maptools.osuName(src));
-  if (fs.existsSync(target)) return { items: [{ file: target, skipped: "already in the pack" }], refreshed: null, folder };
+  if (fs.existsSync(target)) return { file: target, skipped: "already in the pack", folder };
   await fs.promises.writeFile(target, maptools.writeOsuFile(doc));
-  return { items: [{ file: target }], refreshed: await refreshOsu(), folder };
+  return { file: target, folder, pattern: pat };
+}
+// one map (file) or a queue of them (files), copied together; osu! is refreshed once at the end
+ipcMain.handle("toolsPack", async (e, { file, files, pack, label }) => {
+  const name = maptools.safeName(pack || "Practice") || "Practice";
+  const list = (files && files.length ? files : [file]).filter(Boolean);
+  if (!list.length) throw new Error("No maps to add.");
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    try {
+      items.push(await packOne(list[i], name, label));
+    } catch (err) {
+      if (list.length === 1) throw err;
+      items.push({ file: list[i], skipped: String(err.message || err) });
+    }
+    toolsProgress(e, { phase: "split", i: i + 1, n: list.length });
+  }
+  const folder = (items.find((x) => x.folder) || {}).folder;
+  return { items, refreshed: items.some((x) => !x.skipped) ? await refreshOsu() : null, folder };
+});
+// a song or pack folder zipped into an .osz (osu! imports it when you open it)
+ipcMain.handle("toolsPickSongFolder", async (e, title) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: title || "Choose a song or pack folder", defaultPath: currentMap ? path.dirname(currentMap.file) : songsFolder() || undefined, properties: ["openDirectory"] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle("toolsExportOsz", async (e, { folder }) => {
+  if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new Error("Choose a folder first.");
+  if (!fs.readdirSync(folder).some((n) => /\.osu$/i.test(n))) throw new Error("That folder has no .osu files, so it isn't a song folder.");
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title: "Save the .osz", defaultPath: path.join(app.getPath("desktop"), `${maptools.safeName(path.basename(folder))}.osz`), filters: [{ name: "osu! beatmap", extensions: ["osz"] }] });
+  if (r.canceled || !r.filePath) return null;
+  const out = /\.osz$/i.test(r.filePath) ? r.filePath : `${r.filePath}.osz`;
+  const z = await maptools.zipFolder(folder, out, (f) => toolsProgress(e, { phase: "marathon", f }));
+  return { file: out, ...z };
+});
+
+// ---------- mods: Full LN / No LN copies and background changes ----------
+// the song folders a choice covers: a folder with .osu files is one song; otherwise its subfolders
+// that have .osu files (a Songs folder or a folder of songs), up to 3000
+async function songFoldersIn(folder) {
+  const has = async (d) => (await fs.promises.readdir(d).catch(() => [])).some((n) => /\.osu$/i.test(n));
+  if (await has(folder)) return [folder];
+  const out = [];
+  for (const d of await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (out.length >= 3000) break;
+    if (d.isDirectory() && (await has(path.join(folder, d.name)))) out.push(path.join(folder, d.name));
+  }
+  return out;
+}
+ipcMain.handle("modsPickFolder", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a song folder, or a folder of songs", defaultPath: currentMap ? path.dirname(currentMap.file) : songsFolder() || undefined, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const songs = await songFoldersIn(r.filePaths[0]);
+  let maps = 0;
+  for (const s of songs) maps += (await fs.promises.readdir(s)).filter((n) => /\.osu$/i.test(n)).length;
+  return { folder: r.filePaths[0], songs: songs.length, maps };
+});
+// kind "full" or "none"; a copy of each difficulty next to it, same audio file
+ipcMain.handle("modsLN", async (e, { file, folder, kind, gapBeat, minGap }) => {
+  const full = kind === "full";
+  let files = [];
+  if (folder) {
+    for (const s of await songFoldersIn(folder)) for (const n of await fs.promises.readdir(s)) if (/\.osu$/i.test(n)) files.push(path.join(s, n));
+  } else if (file) files = [file];
+  if (!files.length) throw new Error(folder ? "No maps in that folder." : "Hover a map in osu!'s song select first.");
+  const out = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    toolsProgress(e, { phase: "split", i, n: files.length });
+    let text;
+    try {
+      text = await readOsu(f);
+    } catch {
+      continue;
+    }
+    const src = maptools.info(maptools.parseOsuFile(text));
+    if (src.mode !== 3) {
+      if (!folder) throw new Error("That isn't an osu!mania map.");
+      continue;
+    }
+    // copies already made aren't made again
+    if (/\b(kmt_fullln|kmt_noln)\b/.test(src.tags)) continue;
+    const res = full ? maptools.fullLN(text, { gapBeat, minGap }) : maptools.noLN(text);
+    if (!full && !res.had) {
+      out.push({ file: f, skipped: "no long notes" });
+      continue;
+    }
+    const target = path.join(path.dirname(f), maptools.osuName(res.info));
+    if (fs.existsSync(target)) {
+      out.push({ file: target, skipped: "already there" });
+      continue;
+    }
+    await fs.promises.writeFile(target, res.text);
+    out.push({ file: target, notes: res.notes, lns: res.lns });
+  }
+  return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+ipcMain.handle("bgPickImage", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a picture", properties: ["openFile"], filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png"] }] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+const bgBackupsDir = () => path.join(app.getPath("userData"), "background-backups");
+// how: "color" (color "#rrggbb"), "blur" (blur 0-40, dim 0-90 %), "picture" (picture path).
+// apply: "lines" (a new image file, and every difficulty's [Events] line points at it) or "file"
+// (the existing background image is overwritten). Every changed file is backed up first.
+ipcMain.handle("bgApply", async (e, { file, folder, how, color, blur, dim, picture, apply }) => {
+  const songs = folder ? await songFoldersIn(folder) : file ? [path.dirname(file)] : [];
+  if (!songs.length) throw new Error(folder ? "No songs in that folder." : "Hover a map in osu!'s song select first.");
+  if (how === "picture" && !(picture && fs.existsSync(picture))) throw new Error("Choose a picture first.");
+  const ff = await findFfmpeg();
+  if (how === "blur" && !ff) throw new Error("FFmpeg is missing from this install, and it's needed to blur or darken.");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const bdir = path.join(bgBackupsDir(), stamp);
+  await fs.promises.mkdir(bdir, { recursive: true });
+  const manifest = { at: Date.now(), how, apply, color, blur, dim, picture: picture ? path.basename(picture) : "", files: [], created: [] };
+  let nb = 0;
+  const backup = async (f) => {
+    if (manifest.files.some((x) => x.file === f)) return;
+    const copy = `${String(nb++).padStart(4, "0")}${path.extname(f)}`;
+    await fs.promises.copyFile(f, path.join(bdir, copy));
+    manifest.files.push({ file: f, copy });
+  };
+  const blurArgs = () => {
+    const b = Math.max(0, Math.min(40, +blur || 0)), d = Math.max(0, Math.min(90, +dim || 0)) / 100;
+    const f = [];
+    if (b > 0) f.push(`gblur=sigma=${b}`);
+    if (d > 0) f.push(`colorchannelmixer=rr=${(1 - d).toFixed(3)}:gg=${(1 - d).toFixed(3)}:bb=${(1 - d).toFixed(3)}`);
+    return f.length ? f.join(",") : "null";
+  };
+  // makes the new picture at dst (its extension says the format) from src (the current background)
+  const makeImage = async (src, dst) => {
+    const tmp = `${dst}.kmt-tmp${path.extname(dst)}`;
+    if (how === "color") {
+      const png = maptools.solidPng(1920, 1080, color);
+      if (/\.png$/i.test(dst) || !ff) await fs.promises.writeFile(tmp, png);
+      else {
+        const p = `${tmp}.png`;
+        await fs.promises.writeFile(p, png);
+        await maptools.run(ff, ["-hide_banner", "-y", "-i", p, "-q:v", "2", tmp]).finally(() => fs.promises.unlink(p).catch(() => {}));
+      }
+    } else if (how === "blur") {
+      await maptools.run(ff, ["-hide_banner", "-y", "-i", src, "-vf", blurArgs(), "-frames:v", "1", "-q:v", "2", tmp]);
+    } else if (path.extname(picture).toLowerCase() === path.extname(dst).toLowerCase() || !ff) await fs.promises.copyFile(picture, tmp);
+    else await maptools.run(ff, ["-hide_banner", "-y", "-i", picture, "-frames:v", "1", "-q:v", "2", tmp]);
+    await fs.promises.rename(tmp, dst);
+  };
+  const out = [];
+  for (let si = 0; si < songs.length; si++) {
+    const dir = songs[si];
+    toolsProgress(e, { phase: "split", i: si, n: songs.length });
+    try {
+      const osus = (await fs.promises.readdir(dir)).filter((n) => /\.osu$/i.test(n)).map((n) => path.join(dir, n));
+      const texts = {};
+      for (const f of osus) texts[f] = await fs.promises.readFile(f, "utf8");
+      const bgs = [...new Set(Object.values(texts).map(maptools.bgOf).filter((b) => b && fs.existsSync(path.join(dir, b))))];
+      if (how === "blur" && !bgs.length) {
+        out.push({ file: dir, skipped: "no background to blur" });
+        continue;
+      }
+      if (apply === "file" && bgs.length) {
+        // overwrite each background image in place, keeping its name and format
+        for (const b of bgs) {
+          const f = path.join(dir, b);
+          await backup(f);
+          await makeImage(path.join(bdir, manifest.files.find((x) => x.file === f).copy), f);
+        }
+        out.push({ file: path.join(dir, bgs[0]), images: bgs.length });
+      } else {
+        const ext = how === "picture" ? path.extname(picture).toLowerCase() || ".jpg" : how === "color" ? ".png" : ".jpg";
+        let name = `kmt-bg${ext}`;
+        for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `kmt-bg ${n}${ext}`;
+        const dst = path.join(dir, name);
+        await makeImage(bgs[0] ? path.join(dir, bgs[0]) : null, dst);
+        manifest.created.push(dst);
+        let changed = 0;
+        for (const f of osus) {
+          const next = maptools.setBg(texts[f], name);
+          if (next === texts[f]) continue;
+          await backup(f);
+          await fs.promises.writeFile(f, next);
+          changed++;
+        }
+        out.push({ file: dst, maps: changed });
+      }
+    } catch (err) {
+      if (songs.length === 1) {
+        await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify(manifest, null, 2));
+        throw err;
+      }
+      out.push({ file: dir, skipped: String(err.message || err).slice(0, 120) });
+    }
+  }
+  await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify(manifest, null, 2));
+  return { items: out, backup: stamp, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+ipcMain.handle("bgBackups", async () => {
+  try {
+    const names = (await fs.promises.readdir(bgBackupsDir())).sort().reverse();
+    const out = [];
+    for (const n of names.slice(0, 50)) {
+      try {
+        const m = JSON.parse(await fs.promises.readFile(path.join(bgBackupsDir(), n, "manifest.json"), "utf8"));
+        if (!m.files.length && !m.created.length) continue;
+        const songs = new Set([...m.files.map((x) => path.dirname(x.file)), ...m.created.map((x) => path.dirname(x))]);
+        out.push({ id: n, at: m.at, how: m.how, apply: m.apply, color: m.color, picture: m.picture, songs: songs.size, files: m.files.length, restored: !!m.restored });
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
+  }
+});
+// puts the backed-up files back and removes the pictures that change made
+ipcMain.handle("bgRestore", async (_e, id) => {
+  const dir = path.join(bgBackupsDir(), path.basename(String(id)));
+  const m = JSON.parse(await fs.promises.readFile(path.join(dir, "manifest.json"), "utf8"));
+  let n = 0;
+  for (const x of m.files) {
+    await fs.promises.copyFile(path.join(dir, path.basename(x.copy)), x.file);
+    n++;
+  }
+  for (const f of m.created || []) if (/[\\/]kmt-bg( \d+)?\.(png|jpe?g)$/i.test(f)) await fs.promises.unlink(f).catch(() => {});
+  m.restored = Date.now();
+  await fs.promises.writeFile(path.join(dir, "manifest.json"), JSON.stringify(m, null, 2));
+  return { restored: n, refreshed: await refreshOsu() };
 });
 // chart conversion: Quaver and StepMania charts into a new song folder each (per source folder)
 ipcMain.handle("toolsPickCharts", async (e) => {

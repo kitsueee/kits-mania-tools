@@ -17,6 +17,7 @@
       $("#mapCard").hidden = b.dataset.tab === "marathon" || b.dataset.tab === "meta";
       if (b.dataset.tab === "pack") showPacks();
       if (b.dataset.tab === "meta") showBackups();
+      if (b.dataset.tab === "mods") showBgBackups();
     })
   );
 
@@ -196,16 +197,187 @@
       if (!$("#packName").value) $("#packName").value = localStorage.getItem("kmtPack") || "";
     } catch {}
   }
+  const packName = () => {
+    const pack = $("#packName").value.trim() || "Practice";
+    try {
+      localStorage.setItem("kmtPack", pack);
+    } catch {}
+    return pack;
+  };
+  let packLabel = true;
+  try {
+    packLabel = localStorage.getItem("kmtPackLabel") !== "0";
+  } catch {}
+  $("#packLabel").checked = packLabel;
+  $("#packLabel").addEventListener("change", () => {
+    try {
+      localStorage.setItem("kmtPackLabel", $("#packLabel").checked ? "1" : "0");
+    } catch {}
+  });
+  function packLog(pack, items, refreshed) {
+    const made = items.filter((x) => !x.skipped).length;
+    log(`Added ${made} map${made === 1 ? "" : "s"} to "${esc(pack)}": ${items.map(fileLine).join(", ")}.${refreshNote(refreshed)}`, made ? "okline" : "err");
+  }
   $("#doPack").addEventListener("click", (e) =>
     job(e.target, async () => {
       needMap();
-      const pack = $("#packName").value.trim() || "Practice";
-      try {
-        localStorage.setItem("kmtPack", pack);
-      } catch {}
-      const { items, refreshed } = await desk.toolsPack({ file: map.file, pack });
+      const pack = packName();
+      const { items, refreshed } = await desk.toolsPack({ file: map.file, pack, label: $("#packLabel").checked });
       log(`${items[0].skipped ? "Already in" : "Added to"} "${esc(pack)}": ${fileLine(items[0])}.${refreshNote(refreshed)}`, "okline");
       showPacks();
+    })
+  );
+  // the queue: maps gathered one by one, then copied into the pack together
+  const packQueue = [];
+  function showPackQueue() {
+    $("#packQueue").innerHTML =
+      packQueue
+        .map((m, i) => `<li><div class="t">${esc(m.artist)} - ${esc(m.title)} [${esc(m.version)}]<div class="a">${m.keys}K · ${Math.round(m.length / 1000)}s</div></div><button data-up="${i}">↑</button><button data-down="${i}">↓</button><button data-del="${i}">Remove</button></li>`)
+        .join("") || `<li class="hint">Nothing queued yet.</li>`;
+    $("#doPackQueue").textContent = packQueue.length ? `Make the pack (${packQueue.length})` : "Make the pack";
+  }
+  $("#packQueue").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const i = +(b.dataset.up ?? b.dataset.down ?? b.dataset.del);
+    if (b.dataset.del != null) packQueue.splice(i, 1);
+    else if (b.dataset.up != null && i > 0) [packQueue[i - 1], packQueue[i]] = [packQueue[i], packQueue[i - 1]];
+    else if (b.dataset.down != null && i < packQueue.length - 1) [packQueue[i + 1], packQueue[i]] = [packQueue[i], packQueue[i + 1]];
+    showPackQueue();
+  });
+  $("#packQueueAdd").addEventListener("click", async () => {
+    await refresh();
+    if (!current) return log("Hover a map in osu!'s song select first.", "err");
+    if (current.mode !== 3) return log("That isn't an osu!mania map.", "err");
+    if (packQueue.some((m) => m.file === current.file)) return log(`Already in the queue: ${esc(current.title)} [${esc(current.version)}]`, "err");
+    packQueue.push(current);
+    showPackQueue();
+  });
+  $("#packQueueClear").addEventListener("click", () => {
+    packQueue.length = 0;
+    showPackQueue();
+  });
+  $("#doPackQueue").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      if (!packQueue.length) throw new Error("Add some maps to the queue first.");
+      const pack = packName();
+      const { items, refreshed } = await desk.toolsPack({ files: packQueue.map((m) => m.file), pack, label: $("#packLabel").checked });
+      packLog(pack, items, refreshed);
+      packQueue.length = 0;
+      showPackQueue();
+      showPacks();
+    })
+  );
+  // .osz export: the pack named above, the hovered map's song, or any folder
+  async function exportOsz(folder) {
+    const r = await desk.toolsExportOsz({ folder });
+    if (r) log(`Saved ${fileLine(r)} (${r.files} files, ${(r.bytes / 1048576).toFixed(1)} MB).`, "okline");
+  }
+  $("#doOszPack").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      const pack = $("#packName").value.trim() || "Practice";
+      const i = await desk.toolsInfo();
+      if (!i.songs) throw new Error("Hover a map in osu! first, so the app knows where your Songs folder is.");
+      const safe = `KMT Practice - ${pack}`.replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\s+/g, " ").trim();
+      await exportOsz(`${i.songs.replace(/[\\/]+$/, "")}${i.songs.includes("\\") ? "\\" : "/"}${safe}`);
+    })
+  );
+  $("#doOszSong").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      needMap();
+      await exportOsz(map.file.replace(/[\\/][^\\/]+$/, ""));
+    })
+  );
+  $("#doOszPick").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      const f = await desk.toolsPickSongFolder("Choose a song or pack folder to export");
+      if (f) await exportOsz(f);
+    })
+  );
+  showPackQueue();
+
+  // ---------- LN and backgrounds ----------
+  // a folder choice for these two cards: a song folder, or a folder of songs
+  async function pickModsFolder(name, label) {
+    $(label).textContent = "";
+    const f = await desk.modsPickFolder();
+    if (!f || !f.maps) {
+      if (f) log("No maps in that folder.", "err");
+      document.querySelector(`input[name=${name}][value=one]`).checked = true;
+      return null;
+    }
+    $(label).textContent = `${f.folder.split(/[\\/]/).pop()} · ${f.songs} song${f.songs === 1 ? "" : "s"}, ${f.maps} difficult${f.maps === 1 ? "y" : "ies"}`;
+    return f.folder;
+  }
+  let lnFolder = null, bgFolder = null, bgPicture = null;
+  document.querySelectorAll("input[name=lnWhat]").forEach((r) =>
+    r.addEventListener("change", async () => {
+      $("#lnFolder").textContent = "";
+      if (r.value === "folder" && r.checked) lnFolder = await pickModsFolder("lnWhat", "#lnFolder");
+    })
+  );
+  document.querySelectorAll("input[name=lnKind]").forEach((r) => r.addEventListener("change", () => ($("#lnGapRow").hidden = document.querySelector("input[name=lnKind]:checked").value !== "full")));
+  $("#doLN").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      const kind = document.querySelector("input[name=lnKind]:checked").value;
+      const what = document.querySelector("input[name=lnWhat]:checked").value;
+      if (what === "folder" && !lnFolder) throw new Error("Choose a folder first.");
+      if (what === "one") needMap();
+      const { items, refreshed } = await desk.modsLN({ file: what === "one" ? map.file : null, folder: what === "folder" ? lnFolder : null, kind, gapBeat: +$("#lnGap").value, minGap: Math.max(0, +$("#lnMin").value || 0) });
+      const made = items.filter((x) => !x.skipped);
+      if (!items.length) throw new Error("Nothing to do: those maps are already Full LN or No LN copies.");
+      const shown = items.slice(0, 30).map((x) => (x.skipped ? fileLine(x) : kind === "full" ? `${fileLine(x)} (${x.lns} of ${x.notes} notes long)` : `${fileLine(x)} (${x.notes} notes)`)).join(", ");
+      log(`Made ${made.length} ${kind === "full" ? "Full LN" : "No LN"} cop${made.length === 1 ? "y" : "ies"}: ${shown}${items.length > 30 ? ` and ${items.length - 30} more` : ""}.${refreshNote(refreshed)}`, made.length ? "okline" : "err");
+    })
+  );
+  function bgHowShown() {
+    const how = document.querySelector("input[name=bgHow]:checked").value;
+    $("#bgBlurRow").hidden = how !== "blur";
+    $("#bgPicRow").hidden = how !== "picture";
+    $("#bgBlurV").textContent = +$("#bgBlur").value ? $("#bgBlur").value : "none";
+    $("#bgDimV").textContent = `${$("#bgDim").value}%`;
+  }
+  document.querySelectorAll("input[name=bgHow]").forEach((r) => r.addEventListener("change", bgHowShown));
+  ["#bgBlur", "#bgDim"].forEach((id) => $(id).addEventListener("input", bgHowShown));
+  bgHowShown();
+  $("#bgPickPic").addEventListener("click", async () => {
+    const f = await desk.bgPickImage();
+    if (f) (bgPicture = f), ($("#bgPic").textContent = fname(f));
+  });
+  document.querySelectorAll("input[name=bgWhat]").forEach((r) =>
+    r.addEventListener("change", async () => {
+      $("#bgFolder").textContent = "";
+      if (r.value === "folder" && r.checked) bgFolder = await pickModsFolder("bgWhat", "#bgFolder");
+    })
+  );
+  const howText = (x) => (x.how === "color" ? `plain colour ${esc(x.color || "")}` : x.how === "blur" ? "blurred / darker" : `picture ${esc(x.picture || "")}`);
+  async function showBgBackups() {
+    const b = await desk.bgBackups();
+    $("#bgBackups").innerHTML =
+      b
+        .map((x) => `<div><span>${new Date(x.at).toLocaleString()}</span><span>${x.songs} song${x.songs === 1 ? "" : "s"}: ${howText(x)}${x.apply === "file" ? ", picture replaced" : ""}</span>${x.restored ? `<span>(restored)</span>` : `<button data-bgrestore="${esc(x.id)}">Restore</button>`}</div>`)
+        .join("") || `<div>No changes made yet.</div>`;
+  }
+  $("#bgBackups").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-bgrestore]");
+    if (!b || !confirm("Put these backgrounds back the way they were before that change?")) return;
+    const r = await desk.bgRestore(b.dataset.bgrestore);
+    log(`Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.${refreshNote(r.refreshed)}`, "okline");
+    showBgBackups();
+  });
+  $("#doBg").addEventListener("click", (e) =>
+    job(e.target, async () => {
+      const how = document.querySelector("input[name=bgHow]:checked").value;
+      const what = document.querySelector("input[name=bgWhat]:checked").value;
+      const apply = document.querySelector("input[name=bgApply]:checked").value;
+      if (what === "folder" && !bgFolder) throw new Error("Choose a folder first.");
+      if (what === "one") needMap();
+      if (how === "picture" && !bgPicture) throw new Error("Choose a picture first.");
+      if (how === "blur" && !+$("#bgBlur").value && !+$("#bgDim").value) throw new Error("Set some blur or darkness first.");
+      const r = await desk.bgApply({ file: what === "one" ? map.file : null, folder: what === "folder" ? bgFolder : null, how, color: $("#bgColor").value, blur: +$("#bgBlur").value, dim: +$("#bgDim").value, picture: bgPicture, apply });
+      const done = r.items.filter((x) => !x.skipped);
+      log(`Changed the background of ${done.length} song${done.length === 1 ? "" : "s"}: ${r.items.slice(0, 30).map(fileLine).join(", ")}${r.items.length > 30 ? ` and ${r.items.length - 30} more` : ""}. Backup kept.${refreshNote(r.refreshed)}`, done.length ? "okline" : "err");
+      showBgBackups();
     })
   );
 

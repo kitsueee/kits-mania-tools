@@ -15,6 +15,7 @@
         <button data-tab="pack">Practice pack</button>
         <button data-tab="split">Split</button>
         <button data-tab="marathon">Marathon</button>
+        <button data-tab="mods">LN and backgrounds</button>
         <button data-tab="meta">Metadata</button>
         <button data-tab="convert">Convert</button>
       </nav>
@@ -47,9 +48,68 @@
       <section id="pack" class="tab">
         <div class="card">
           <div class="row"><label>Pack <input id="packName" type="text" placeholder="Practice" list="packList" /></label><datalist id="packList"></datalist></div>
-          <div class="btns"><button class="go" id="doPack">Add the hovered map to the pack</button></div>
+          <label class="check"><input type="checkbox" id="packLabel" checked /> Add the main pattern to the difficulty name, like "[Hard] (Chordjack 62%)"</label>
+          <div class="btns"><button class="go" id="doPack">Add the hovered map to the pack</button><button class="act" id="packQueueAdd">Add to the queue</button></div>
           <p class="hint">Copies the difficulty, its audio and background into one song folder, "KMT Practice - name", so your practice maps sit together in song select. Make rate copies of it there too.</p>
           <div id="packs" class="hint"></div>
+        </div>
+        <div class="card">
+          <div class="k">Queue</div>
+          <ol id="packQueue" class="marlist"></ol>
+          <div class="btns"><button class="go" id="doPackQueue">Make the pack</button><button class="act" id="packQueueClear">Clear the queue</button></div>
+          <p class="hint">Hover maps in osu! and add each one to the queue, then copy them all into the pack at once.</p>
+        </div>
+        <div class="card">
+          <div class="k">Export as .osz</div>
+          <div class="btns"><button class="go" id="doOszPack">Export this pack</button><button class="act" id="doOszSong">Export the hovered map's song</button><button class="act" id="doOszPick">Export a folder…</button></div>
+          <p class="hint">Zips a song or pack folder into one .osz file you can send to a friend. Opening it adds it to osu!.</p>
+        </div>
+      </section>
+
+      <section id="mods" class="tab">
+        <div class="card">
+          <div class="k">Full LN / No LN</div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="lnKind" value="full" checked /> Full LN: every note becomes a long note</label>
+            <label class="radio"><input type="radio" name="lnKind" value="none" /> No LN: every long note becomes a normal note</label>
+          </div>
+          <div class="row" id="lnGapRow">
+            <label>Each long note ends <select id="lnGap"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option><option value="1">1</option></select> of a beat before the next note in its lane</label>
+            <label>but at least <input id="lnMin" type="number" min="0" max="500" step="5" value="30" /> ms</label>
+          </div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="lnWhat" value="one" checked /> The hovered map</label>
+            <label class="radio"><input type="radio" name="lnWhat" value="folder" /> Every map in a folder</label>
+            <span id="lnFolder" class="hint"></span>
+          </div>
+          <div class="btns"><button class="go" id="doLN">Make the copies</button></div>
+          <p class="hint">Makes new difficulties, "[Version] (Full LN)" or "(No LN)", next to the originals. They use the same audio file, and the originals stay as they are.</p>
+        </div>
+        <div class="card">
+          <div class="k">Background</div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="bgHow" value="color" checked /> A plain colour <input id="bgColor" type="color" value="#000000" /></label>
+            <label class="radio"><input type="radio" name="bgHow" value="blur" /> The current one, blurred or darker</label>
+            <label class="radio"><input type="radio" name="bgHow" value="picture" /> A picture you choose</label>
+          </div>
+          <div class="row" id="bgBlurRow" hidden>
+            <label>Blur <input id="bgBlur" type="range" min="0" max="40" step="1" value="12" /> <span id="bgBlurV"></span></label>
+            <label>Darker <input id="bgDim" type="range" min="0" max="90" step="5" value="40" /> <span id="bgDimV"></span></label>
+          </div>
+          <div class="row" id="bgPicRow" hidden><button class="act" id="bgPickPic">Choose a picture…</button><span id="bgPic" class="hint"></span></div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="bgApply" value="lines" checked /> Add a new picture and point every difficulty at it</label>
+            <label class="radio"><input type="radio" name="bgApply" value="file" /> Replace the picture file itself</label>
+          </div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="bgWhat" value="one" checked /> The hovered map's song</label>
+            <label class="radio"><input type="radio" name="bgWhat" value="folder" /> Every song in a folder</label>
+            <span id="bgFolder" class="hint"></span>
+          </div>
+          <div class="btns"><button class="go" id="doBg">Change the background</button></div>
+          <p class="hint">Changed files are backed up first, and you can put them back below.</p>
+          <div class="k" style="margin-top:12px">Backups</div>
+          <div id="bgBackups" class="backups"></div>
         </div>
       </section>
 

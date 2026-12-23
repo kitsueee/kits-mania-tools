@@ -222,6 +222,7 @@
     ["Copy score", "cmd", "copyScore"], ["Send score to Discord", "cmd", "postDiscordMain"], ["Show the overlay", "cmd", "showOverlay"], ["Switch window / overlay mode", "cmd", "toggleMode"],
     ["Edit the overlay layout", "cmd", "editLayout"], ["Move the in-game overlay", "cmd", "moveIngame"], ["Move the LN release window", "cmd", "moveLnBar"],
     ["Preview the hovered map", "preview", ""], ["Rate copies of the hovered map", "page", "tools"], ["Add the hovered map to a practice pack", "tab", "tools:pack"],
+    ["Full LN / No LN copy of a map", "tab", "tools:mods"], ["Change a map's background", "tab", "tools:mods"], ["Export a song as .osz", "tab", "tools:pack"],
     ["Check for updates", "pane", "updates"], ["Report a bug", "page", "report"],
   ];
   function openPalette() {
