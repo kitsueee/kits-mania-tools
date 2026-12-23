@@ -179,10 +179,12 @@
     for (const s of series) {
       g.strokeStyle = g.fillStyle = s.color;
       if (s.dots) {
-        g.globalAlpha = s.alpha || 0.45;
+        const many = s.points.length;
+        g.globalAlpha = s.alpha || (many > 1500 ? 0.18 : many > 400 ? 0.28 : 0.45);
+        const rad = many > 1500 ? 1.8 : many > 400 ? 2.3 : 3;
         for (const p of s.points) {
           g.beginPath();
-          g.arc(X(p.x), Y(p.y), 3, 0, Math.PI * 2);
+          g.arc(X(p.x), Y(p.y), rad, 0, Math.PI * 2);
           g.fill();
         }
         g.globalAlpha = 1;
@@ -192,7 +194,8 @@
         g.beginPath();
         s.points.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y))));
         g.stroke();
-        for (const p of s.points) {
+        // circles on each point only while there's room for them
+        if (s.points.length <= 45) for (const p of s.points) {
           g.beginPath();
           g.arc(X(p.x), Y(p.y), 4, 0, Math.PI * 2);
           g.fillStyle = css("--card");
@@ -230,12 +233,13 @@
     };
   }
   function defaultTip(best, series, fmt) {
-    const k = dayKey(best.x);
+    const k = best.k != null ? best.k : dayKey(best.x);
     const rows = series
-      .map((s) => ({ s, p: s.points.find((p) => dayKey(p.x) === k) }))
+      .map((s) => ({ s, p: s.points.find((p) => (p.k != null ? p.k : dayKey(p.x)) === k) }))
       .filter((r) => r.p)
       .map((r) => `<div><span class="sw" style="background:${r.s.color}"></span>${esc(r.s.name)} <b>${fmt(r.p.y)}</b>${r.p.n ? ` <span style="color:var(--dim)">· ${r.p.n} play${r.p.n === 1 ? "" : "s"}</span>` : ""}</div>`);
-    return `<div style="color:var(--dim)">${fmtDate(k)}</div>${rows.join("")}`;
+    const when = period === "month" ? new Date(k).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : period === "week" ? `Week of ${fmtDate(k)}` : fmtDate(k);
+    return `<div style="color:var(--dim)">${when}</div>${rows.join("")}`;
   }
 
   // horizontal bars: [{label, value, n}]
@@ -275,17 +279,32 @@
   }
 
   // ---------- overview ----------
+  // averages per day, or per week / month over long ranges, so the lines stay readable
+  let period = "day";
+  function periodFor(plays) {
+    if (!plays.length) return "day";
+    const span = (plays[plays.length - 1].at - plays[0].at) / DAY;
+    return span > 400 ? "month" : span > 75 ? "week" : "day";
+  }
+  function periodKey(t) {
+    const d = new Date(dayKey(t));
+    if (period === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // from Monday
+    if (period === "month") d.setDate(1);
+    return d.getTime();
+  }
+  const periodLen = () => (period === "month" ? 30.4 * DAY : period === "week" ? 7 * DAY : DAY);
   function byDay(plays, get) {
     const m = new Map();
     for (const p of plays) {
       const v = get(p);
       if (v == null || !isFinite(v)) continue;
-      const k = dayKey(p.at);
+      const k = periodKey(p.at);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(v);
     }
-    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + DAY / 2, y: avg(vs), n: vs.length }));
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + periodLen() / 2, y: avg(vs), n: vs.length, k }));
   }
+  const periodWord = () => (period === "month" ? "month's" : period === "week" ? "week's" : "day's");
   const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
   function renderOverview(ps) {
     const accs = ps.map((p) => p.acc).filter((a) => a != null);
@@ -302,11 +321,19 @@
     ].join("");
 
     const s1 = css("--s1"), s2 = css("--s2"), s3 = css("--s3"), s4 = css("--s4");
+    period = periodFor(ps);
+    const sub = (id, text) => {
+      const el = $(id) && $(id).closest(".card").querySelector(".sub");
+      if (el) el.textContent = text;
+    };
+    sub("#cAcc", `each play, and the ${periodWord()} average`);
+    sub("#cHands", `${periodWord()} average`);
+    sub("#cPat", `${periodWord()} average`);
     timeChart(
       $("#cAcc"),
       [
         { name: "Each play", color: s1, dots: true, points: ps.filter((p) => p.acc != null).map((p) => ({ x: p.at, y: p.acc, p })) },
-        { name: "Day's average", color: s1, points: byDay(ps, (p) => p.acc) },
+        { name: `${periodWord()[0].toUpperCase()}${periodWord().slice(1)} average`, color: s1, points: byDay(ps, (p) => p.acc) },
       ],
       {
         tipFor: (best, series) => {
@@ -319,8 +346,8 @@
       { name: "Left", color: s1, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Left") || {}).acc) },
       { name: "Right", color: s2, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Right") || {}).acc) },
     ].filter((s) => s.points.length));
-    // fixed colour per pattern ("chord" is how 1.10 saved jumpstream and handstream together)
-    const PAT = [["stream", "Streams", s1], ["jumpstream", "Jumpstream", s2], ["handstream", "Handstream", css("--s6")], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")], ["chord", "Chords (1.10)", css("--s7")]];
+    // fixed colour per pattern (1.10's old "chord" family, jumpstream and handstream together, is left out)
+    const PAT = [["stream", "Streams", s1], ["jumpstream", "Jumpstream", s2], ["handstream", "Handstream", css("--s6")], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")]];
     timeChart(
       $("#cPat"),
       PAT.map(([k, name, color]) => ({ name, color, points: byDay(ps, (p) => (p.patterns && (p.patterns.find((x) => x.k === k) || {}).acc)) })).filter((s) => s.points.length)
@@ -341,14 +368,22 @@
       });
     $("#cFing").closest(".card").querySelector(".sub").textContent = keys ? `${keys}K, average over the range` : "average over the range";
     barChart($("#cFing"), [...f.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => ({ label: v.label, value: avg(v.vs), n: v.vs.length })));
-    const rates = new Map();
-    for (const p of ps) {
-      if (p.acc == null) continue;
-      const k = Math.round(playRate(p) * 100) / 100;
-      if (!rates.has(k)) rates.set(k, []);
-      rates.get(k).push(p.acc);
-    }
-    barChart($("#cRate"), [...rates.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ label: `${+k.toFixed(2)}x`, value: avg(vs), n: vs.length })));
+    // rates in steps of 0.05, or 0.1 / 0.25 when there'd be too many rows to read
+    const rateRows = (step) => {
+      const m = new Map();
+      for (const p of ps) {
+        if (p.acc == null) continue;
+        const k = Math.round(Math.round(playRate(p) / step) * step * 100) / 100;
+        if (!m.has(k)) m.set(k, []);
+        m.get(k).push(p.acc);
+      }
+      return [...m.entries()].sort((a, b) => a[0] - b[0]);
+    };
+    let rstep = 0.05, rrows = rateRows(rstep);
+    if (rrows.length > 14) rrows = rateRows((rstep = 0.1));
+    if (rrows.length > 14) rrows = rateRows((rstep = 0.25));
+    sub("#cRate", `average accuracy at each rate${rstep > 0.05 ? `, in steps of ${rstep}` : ""}`);
+    barChart($("#cRate"), rrows.map(([k, vs]) => ({ label: `${rstep > 0.05 ? "~" : ""}${+k.toFixed(2)}x`, value: avg(vs), n: vs.length })));
     timeChart($("#cRel"), [{ name: "Release", color: s3, points: byDay(ps, (p) => p.release && p.release.abs) }], { fmt: (v) => `${v.toFixed(1)}ms`, minPad: 1 });
   }
 
