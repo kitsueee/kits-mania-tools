@@ -526,7 +526,7 @@ function setClickThrough(on) {
 // Settings. The pages load inside it as frames (the preload runs in each), so main's events go to
 // every frame in it ----------
 let hubWin = null, hoverInfo = null;
-const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "tools", "replay", "settings"];
+const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "tools", "replay", "settings", "report"];
 function hubSend(channel, ...args) {
   if (!hubWin || hubWin.isDestroyed()) return;
   try {
@@ -1259,6 +1259,69 @@ ipcMain.handle("showInFolder", (_e, f) => {
   if (typeof f === "string" && fs.existsSync(f)) shell.showItemInFolder(f);
 });
 
+// ---------- bug reports: recent errors and the app's details, for "Report a bug" ----------
+// Nothing is sent from here: the report page shows the text, and you open it as a GitHub issue
+// or copy it yourself. Your Windows user folder and any webhook links are blanked out.
+const recentErrors = [];
+function noteError(where, msg) {
+  const line = `${new Date().toISOString().slice(11, 19)} ${where}: ${String(msg || "").split("\n").slice(0, 3).join(" / ").slice(0, 400)}`;
+  if (recentErrors.length && recentErrors[recentErrors.length - 1].endsWith(line.slice(9))) return;
+  recentErrors.push(line);
+  if (recentErrors.length > 40) recentErrors.shift();
+}
+process.on("uncaughtExceptionMonitor", (e) => noteError("main", e && (e.stack || e.message)));
+process.on("unhandledRejection", (e) => noteError("main", e && (e.stack || e.message || e)));
+app.on("web-contents-created", (_e, wc) => {
+  wc.on("console-message", (_ev, level, message, line, source) => {
+    if (level >= 3) noteError(`${String(source || "page").split(/[\\/]/).pop()}:${line}`, message);
+  });
+  wc.on("render-process-gone", (_ev, d) => noteError("page", `stopped: ${d && d.reason}`));
+});
+function redact(text) {
+  const os = require("os");
+  let s = String(text);
+  const home = os.homedir();
+  if (home) s = s.split(home).join("%USERPROFILE%").split(home.replace(/\\/g, "/")).join("%USERPROFILE%");
+  let user = "";
+  try { user = os.userInfo().username; } catch {}
+  if (user && user.length > 2) s = s.replace(new RegExp(`([\\\\/])${user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([\\\\/])`, "gi"), "$1<you>$2");
+  return s.replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\S+/gi, "[webhook]");
+}
+function bugDetails() {
+  const os = require("os");
+  const yes = (v) => (v ? "on" : "off");
+  const hv = hoverInfo && hoverInfo.map;
+  let maps = 0;
+  try { maps = library.list().length; } catch {}
+  const lines = [
+    `Kits Mania Tools ${MY_VERSION} (${settings.updateChannel === "beta" ? "beta" : "stable"} channel${app.isPackaged ? "" : ", from source"})`,
+    `${os.type()} ${os.release()} ${os.arch()}, Electron ${process.versions.electron}`,
+    `Mode: ${settings.mode}${settings.mode === "overlay" ? `, click-through ${yes(settings.clickThrough)}` : ""}; hub on start ${yes(settings.hubOnStart !== false)}; layout ${settings.layoutName || "Default"}`,
+    `${tosuState.label}; osu! folder ${osuGame && osuGame.folder ? "found" : "not found yet"}; Hashi ${yes(settings.openHashi)}`,
+    `Settings: lazer accuracy ${yes(settings.lazerAcc)}, dan calculator ${yes(settings.showDan !== false)}, prediction ${yes(settings.showPrediction !== false)}, in-game overlay ${yes(settings.ingame)}, LN window ${yes(settings.lnBar)}, Discord webhook ${settings.discordWebhook ? "set" : "not set"} (auto ${yes(settings.discordAuto)}), osu! refresh ${yes(settings.toolsRefresh !== false)}, theme ${settings.theme || "lavender"}`,
+    `Saved plays: ${history.all().length}; library: ${maps} maps`,
+    hv ? `Hovered map: ${hv.title || ""} [${hv.version || ""}] ${hv.keys || "?"}K (osu! state ${hoverInfo.state})` : `Hovered map: none`,
+    "",
+    recentErrors.length ? `Recent errors (newest last):\n${recentErrors.join("\n")}` : "Recent errors: none since the app started",
+  ];
+  return redact(lines.join("\n"));
+}
+ipcMain.handle("bugDetails", () => bugDetails());
+ipcMain.handle("bugOpen", async (_e, title, body) => {
+  // GitHub's new-issue page, filled in. Links can't be endlessly long, so a long report is cut
+  // there (the Copy button always has all of it)
+  const base = "https://github.com/kitsueee/kits-mania-tools/issues/new";
+  let b = String(body || "");
+  const make = () => `${base}?title=${encodeURIComponent(String(title || "Bug report").slice(0, 120))}&labels=bug&body=${encodeURIComponent(b)}`;
+  while (make().length > 7500 && b.length > 200) b = b.slice(0, Math.floor(b.length * 0.85)) + "\n\n(cut short: paste the rest from Copy the report)";
+  await shell.openExternal(make());
+  return true;
+});
+ipcMain.handle("copyText", (_e, text) => {
+  clipboard.writeText(String(text || ""));
+  return true;
+});
+
 // ---------- the map library (Songs folder, with MSD and pattern mix) ----------
 const songsFolder = () => (currentMap && currentMap.songs) || (osuGame && osuGame.folder ? path.join(osuGame.folder, "Songs") : "");
 async function scanLibrary() {
@@ -1378,6 +1441,7 @@ function buildTray() {
       },
       { type: "separator" },
       { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
+      { label: "Report a bug…", click: () => openHub("report") },
       { label: "Replay Renderer", click: () => openReplayWindow() },
       { label: "Progress and dans  (Ctrl+Alt+P)", click: () => openProgressWindow() },
       { label: "Analyze last play  (Ctrl+Alt+A)", click: () => openAnalysis() },

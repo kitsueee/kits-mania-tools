@@ -94,6 +94,7 @@ The overlay's toolbar has the **Hub** button and **Copy score**.
 - **Progress**, **Library**, **Music**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
 - **Command palette:** press **Ctrl+K** anywhere in the hub and type to jump to a page, a settings section or a command (copy score, send to Discord, preview the hovered map, the practice planner…)
 - **Themes:** pick the accent colour in Settings → Look → Theme (lavender, ocean, mint, rose, amber, crimson or mono)
+- **Report a bug** (in the sidebar, the Ctrl+K palette or the tray): describe what went wrong and the app adds its version, Windows version, settings and recent errors, with your user folder and webhook left out. **Open as a GitHub issue** opens GitHub's new issue page with all of it filled in; **Copy the report** copies it to paste there yourself. The app never sends anything by itself.
 - The sidebar shows whether tosu is running, Hashi, your Discord webhook, and when there's an update
 
 ### Progress and dans
