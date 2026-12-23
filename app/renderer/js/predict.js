@@ -26,7 +26,7 @@
   // a model for one key count from history records
   function build(plays, keys, now) {
     now = now || Date.now();
-    const usable = plays.filter((p) => p.keys === keys && p.dan && p.dan.msd != null && p.acc != null && !p.pauses);
+    const usable = plays.filter((p) => p.keys === keys && p.dan && p.dan.msd != null && p.acc != null && !p.pauses && !p.partial);
     if (usable.length < MIN_PLAYS) return { ready: false, plays: usable.length, need: MIN_PLAYS };
     const w = (p) => Math.pow(0.5, Math.max(0, now - p.at) / HALF_LIFE);
     const overall = fit(usable.map((p) => ({ x: p.dan.msd, y: p.acc, w: w(p) })), -1, 2);

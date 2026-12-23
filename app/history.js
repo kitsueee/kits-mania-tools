@@ -11,6 +11,24 @@ function init(dir) {
   file = path.join(dir, "history.jsonl");
 }
 
+// A play the app only started following partway through (it was restarted or updated mid-song)
+// has every note before that counted as missed, so its accuracy per pattern is far below the
+// real one. Those numbers are dropped (the play's own accuracy, from osu!, stays) and the play
+// is marked partial, so the prediction, the practice planner and the charts leave it out.
+function checkPartial(rec) {
+  if (!rec || !Array.isArray(rec.patterns) || !rec.patterns.length) return rec;
+  let n = 0, sum = 0;
+  for (const p of rec.patterns) if (p && p.n > 0 && p.acc != null) (n += p.n), (sum += p.acc * p.n);
+  if (!n) return rec;
+  const mean = sum / n;
+  const real = [rec.acc, rec.stableAcc, rec.lazerAcc].filter((a) => a != null);
+  if (real.length && Math.min(...real.map((a) => Math.abs(a - mean))) > 1.5) {
+    rec.partial = true;
+    rec.patterns = null;
+  }
+  return rec;
+}
+
 function load() {
   if (plays) return plays;
   plays = [];
@@ -18,7 +36,7 @@ function load() {
     for (const line of fs.readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
       try {
-        plays.push(JSON.parse(line));
+        plays.push(checkPartial(JSON.parse(line)));
       } catch {}
     }
   } catch {}
@@ -43,6 +61,7 @@ function bestBefore(rec) {
 // add a play; tells you whether it's a personal best and how the session stands
 // localPrev: your best from osu!'s own local scores before this play (or null)
 function add(rec, localPrev) {
+  checkPartial(rec);
   load();
   // the same play from a second window, or sent twice
   if (plays.some((p) => sameChart(p, rec) && Math.abs(p.at - rec.at) < 20000 && p.stableAcc === rec.stableAcc)) return { dup: true, pb: pbInfo(rec), session: session() };

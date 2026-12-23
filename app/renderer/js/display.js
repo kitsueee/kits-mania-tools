@@ -460,6 +460,12 @@
       const notes = st.map && st.map.notes;
       const span = notes && notes.length ? notes.reduce((a, n) => Math.max(a, n.end != null ? n.end : n.time), 0) - notes[0].time : 0;
       const bd = playBreakdown();
+      // joined partway through (the app was restarted or updated mid-song): the notes before
+      // it started all count as missed here, though osu! says otherwise
+      const js = noteString() || "";
+      const ourMisses = (js.match(/5/g) || []).length;
+      const osuMisses = (b.overall.counts && b.overall.counts[5]) || 0;
+      const partial = !!(notes && ourMisses - osuMisses > Math.max(20, notes.length * 0.02));
       const rec = {
         at: endedAt,
         checksum: st.checksum,
@@ -479,7 +485,8 @@
         hands: b.hands.map((h) => ({ label: h.label, acc: h.acc })),
         fingers: b.fingers.map((f) => ({ label: f.label, acc: f.acc })),
         release: b.lnRelease ? { abs: b.lnRelease.all.abs, mean: b.lnRelease.all.mean } : null,
-        patterns: bd && bd.patterns.length ? bd.patterns.map((p) => ({ k: p.k, acc: p.acc, n: p.n })) : null,
+        patterns: !partial && bd && bd.patterns.length ? bd.patterns.map((p) => ({ k: p.k, acc: p.acc, n: p.n })) : null,
+        partial: partial || undefined,
         dan: dd && dd.dan ? { name: danName(dd.dan), ln: !!dd.dan.ln, msd: dd.msd != null ? dd.msd : null } : null,
         isDan: isDanMap(x.d),
         cleared: !!b.cleared,
@@ -496,7 +503,7 @@
       if (st.history) st.history.push(rec);
       st.predCache = null;
       st.pbResult = { at: endedAt, info: r.pb };
-      if (!r.dup) saveAnalysis(endedAt, rec, x.d);
+      if (!r.dup && !partial) saveAnalysis(endedAt, rec, x.d);
       st.session = r.session;
       st.bestFor = null;
       st.dirty = true;

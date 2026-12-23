@@ -253,9 +253,11 @@
     $("#nodetail").hidden = detail;
     if (!detail) {
       const fresh = Date.now() - rec.at < 90000;
-      $("#nodetail").innerHTML = fresh
+      $("#nodetail").innerHTML = fresh && !(rec && rec.partial)
         ? `<b>Saving this play's detail…</b><span>It shows up here in a moment.</span>`
-        : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with version 2.0 or newer. This one only has its summary.</span>`;
+        : rec && rec.partial
+          ? `<b>No detail for this play</b><span>The app started partway through this play (it was restarted or updated mid-song), so it couldn't follow every note. Its accuracy and judgements are osu!'s own and are kept; it's left out of the prediction and the pattern charts.</span>`
+          : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with version 2.0 or newer. This one only has its summary.</span>`;
       return;
     }
     const rate = data.rate || 1;

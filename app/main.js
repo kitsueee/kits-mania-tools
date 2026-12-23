@@ -712,6 +712,9 @@ ipcMain.handle("playSave", async (_e, at, data) => {
   return true;
 });
 ipcMain.handle("playLoad", async (_e, at) => {
+  // a play the app joined partway through: its note-by-note detail is wrong, so there's none
+  const rec = history.all().find((p) => p.at === +at);
+  if (rec && rec.partial) return null;
   const data = await loadPlay(at);
   // a play that missed its replay: look again now (an open analysis updates when it's found)
   if (data && !data.holds && Array.isArray(data.notes)) holdsJob.fill(at).catch(() => {});
