@@ -126,7 +126,7 @@
     const X = (x) => L + ((x - x0) / (x1 - x0)) * (w - L - R);
     const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (h - T - B);
     // grid and axes, recessive
-    g.strokeStyle = "rgba(255,255,255,0.07)";
+    g.strokeStyle = css("--grid") || "rgba(255,255,255,0.07)";
     g.fillStyle = css("--dim");
     g.lineWidth = 1;
     g.textAlign = "right";
@@ -182,7 +182,7 @@
       for (const p of pts) if (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx)) best = p;
       if (!best || Math.abs(X(best.x) - mx) > 40) return c.onmouseleave();
       g.putImageData(base, 0, 0);
-      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.strokeStyle = css("--cross") || "rgba(255,255,255,0.35)";
       g.lineWidth = 1;
       g.beginPath();
       g.moveTo(Math.round(X(best.x)) + 0.5, T);
