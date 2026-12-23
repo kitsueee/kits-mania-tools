@@ -31,6 +31,21 @@
 
   let all = [];
   const view = { tab: "overview", keys: "all", range: 30, sort: "last", up: false, q: "" };
+  // the date range and key mode you picked are kept between starts of the app
+  let savedView = null;
+  try {
+    savedView = JSON.parse(localStorage.getItem("kmtProgressView") || "null");
+  } catch {}
+  if (savedView && [0, 7, 30, 90].includes(savedView.range)) view.range = savedView.range;
+  if (savedView && savedView.keys) view.keys = String(savedView.keys);
+  const keepView = () => {
+    try {
+      localStorage.setItem("kmtProgressView", JSON.stringify({ range: view.range, keys: view.keys }));
+    } catch {}
+  };
+  function showRange() {
+    for (const x of document.querySelectorAll("#range button")) x.classList.toggle("on", +x.dataset.v === view.range);
+  }
 
   // ---------- filters ----------
   function filtered() {
@@ -55,6 +70,7 @@
       for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
       if (b.parentElement.id === "keys") view.keys = b.dataset.v;
       else view.range = +b.dataset.v;
+      keepView();
       render();
     }
   });
@@ -453,7 +469,7 @@
       return "Bring in your osu! local scores, so the prediction and these charts don't start empty. Couldn't find your osu! folder yet: open osu! with tosu running, or choose the folder.";
     }
     const who = i.players.find((p) => p.name === (imp.player || i.player));
-    return `${who ? `${plural(who.n, "osu!mania score")} by ${esc(who.name)}` : "No osu!mania scores"} in ${esc(i.folder)}${i.fresh ? `, ${i.fresh} not saved here yet` : who ? ", all saved here already" : ""}. Scores whose replay osu! still has also get accuracy per pattern and finger.`;
+    return `${who ? `${plural(who.n, "osu!mania score")} by ${esc(who.name)}` : "No osu!mania scores"} in ${esc(i.folder)}${i.fresh ? `, ${i.fresh} not saved here yet` : who ? ", all saved here already" : ""}${i.skipped ? ` (${plural(i.skipped, "score")} skipped last time: map not in your Songs folder)` : ""}. Scores whose replay osu! still has also get accuracy per pattern and finger.`;
   }
   function renderImport() {
     const card = $("#importCard");
@@ -577,8 +593,14 @@
     else renderDans();
   }
 
+  let firstLoad = true;
   async function load() {
     all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    // never picked a range yet, and most of your plays are older than 30 days (imported ones):
+    // start on all of them
+    if (firstLoad && !savedView && all.length && all.filter((p) => p.at < Date.now() - 30 * DAY).length > all.length / 2) view.range = 0;
+    if (firstLoad) showRange();
+    firstLoad = false;
     detailed = new Set((await window.desk.playsWithAnalysis()) || []);
     try {
       mapRates = (window.desk.historyRates && (await window.desk.historyRates())) || {};

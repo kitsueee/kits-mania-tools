@@ -875,7 +875,23 @@ const importSend = (state) => {
   hubSend("importProgress", state);
   if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("importProgress", state);
 };
-const importInfo = () => ({ ...importer.info(importFolder(), history, osuGame && osuGame.player), running: !!importJob });
+// scores an import couldn't add (their map isn't in Songs, or it's a convert), so they don't show up
+// as new on every start; a later import tries them again (the map may be there by then)
+const skippedFile = () => path.join(app.getPath("userData"), "import-skipped.json");
+function readSkipped() {
+  try {
+    return new Set(JSON.parse(fs.readFileSync(skippedFile(), "utf8")));
+  } catch {
+    return new Set();
+  }
+}
+// each import tries every score not saved yet, so what it skipped is the whole list now
+function keepSkipped(keys) {
+  try {
+    fs.writeFileSync(skippedFile(), JSON.stringify([...new Set(keys || [])]));
+  } catch {}
+}
+const importInfo = () => ({ ...importer.info(importFolder(), history, osuGame && osuGame.player, readSkipped()), running: !!importJob });
 ipcMain.handle("importInfo", () => importInfo());
 ipcMain.handle("importPick", async (e) => {
   const parent = BrowserWindow.fromWebContents(e.sender);
@@ -909,6 +925,8 @@ ipcMain.handle("importRun", async (_e, opts) => {
       progress: importSend,
       stop: () => importJob && importJob.stop,
     });
+    keepSkipped(r.skippedKeys);
+    delete r.skippedKeys;
     return r;
   } catch (err) {
     return { error: `Couldn't import: ${(err && err.message) || err}` };
@@ -968,6 +986,7 @@ ipcMain.handle("lazerRun", async (_e, opts) => {
       progress: importSend,
       stop,
     });
+    delete r.skippedKeys;
     return { ...r, lazer: true, player, players: [...names].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n) };
   } catch (err) {
     return { error: `Couldn't import from lazer: ${(err && err.message) || err}` };

@@ -143,7 +143,9 @@ function readScores(folder) {
 }
 
 // what's there to import: the players in scores.db (most scores first), and how many are new
-function info(folder, history, player) {
+// skipped: keys (md5|ticks) of scores an earlier import couldn't add (map not found, or a convert),
+// so they aren't counted as new every time
+function info(folder, history, player, skipped) {
   if (!folder) return { ok: false, reason: "folder" };
   let scores;
   try {
@@ -158,8 +160,14 @@ function info(folder, history, player) {
   const imported = history.all().filter((p) => p.imported).length;
   let fresh = 0;
   const index = dupIndex(history.all());
-  if (pick) for (const s of scores) if (s.player === pick.name && s.counts.slice(0, 5).some((x) => x) && !isDup(index, s)) fresh++;
-  return { ok: true, folder, players, player: pick ? pick.name : null, total: scores.length, fresh, imported, replays: fs.existsSync(path.join(folder, "Data", "r")) };
+  let skippedHere = 0;
+  if (pick)
+    for (const s of scores) {
+      if (s.player !== pick.name || !s.counts.slice(0, 5).some((x) => x) || isDup(index, s)) continue;
+      if (skipped && skipped.has(`${s.md5}|${s.ticks}`)) skippedHere++;
+      else fresh++;
+    }
+  return { ok: true, folder, players, player: pick ? pick.name : null, total: scores.length, fresh, skipped: skippedHere, imported, replays: fs.existsSync(path.join(folder, "Data", "r")) };
 }
 
 // already saved: the same map within a minute, or the same map, rate and judgements (or the same
@@ -411,7 +419,7 @@ async function run(opts) {
   const { folder, history } = opts;
   const all = opts.scores || readScores(folder);
   const mine = all.filter((s) => !opts.player || s.player.toLowerCase() === String(opts.player).toLowerCase());
-  const res = { scores: mine.length, added: 0, withBreakdown: 0, dup: 0, noMap: 0, convert: 0, skipped: 0, failed: 0, stopped: false };
+  const res = { scores: mine.length, added: 0, withBreakdown: 0, dup: 0, noMap: 0, convert: 0, skipped: 0, failed: 0, stopped: false, skippedKeys: [] };
   const index = dupIndex(history.all());
   const todo = [];
   const seen = new Set();
@@ -448,12 +456,13 @@ async function run(opts) {
     }
     const s = todo[i];
     const file = files.get(s.md5);
-    if (!file) res.noMap++;
+    const skipKey = `${s.md5}|${s.ticks}`;
+    if (!file) res.noMap++, res.skippedKeys.push(skipKey);
     else {
       try {
         const r = await buildRecord(s, file, ctx);
-        if (r.skip === "convert") res.convert++;
-        else if (r.skip) res.noMap++;
+        if (r.skip === "convert") res.convert++, res.skippedKeys.push(skipKey);
+        else if (r.skip) res.noMap++, res.skippedKeys.push(skipKey);
         else {
           recs.push(r.rec);
           if (r.rec.patterns || r.rec.fingers.length) res.withBreakdown++;
