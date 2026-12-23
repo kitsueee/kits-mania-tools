@@ -73,7 +73,32 @@ async function findReplay(dirs, checksum, after, before) {
   return best;
 }
 
-function create({ replayDirs, history, load, save }) {
+// the replay vault: a copy of each play's replay, kept after osu! or you clear Data\r
+//   <vault>/<YYYY-MM>/<Artist - Title [Version]>/<YYYY-MM-DD HH-MM-SS> <acc>%.osr
+const safeName = (s, max = 120) => String(s == null ? "" : s).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim().slice(0, max).replace(/[. ]+$/, "") || "Unknown";
+function vaultPath(root, rec) {
+  const d = new Date(rec.at), p2 = (n) => String(n).padStart(2, "0");
+  const month = `${d.getFullYear()}-${p2(d.getMonth() + 1)}`;
+  const map = safeName(`${rec.artist || "Unknown"} - ${rec.title || "Unknown"} [${rec.version || "?"}]`);
+  const when = `${month}-${p2(d.getDate())} ${p2(d.getHours())}-${p2(d.getMinutes())}-${p2(d.getSeconds())}`;
+  const acc = rec.acc != null && isFinite(rec.acc) ? ` ${(+rec.acc).toFixed(2)}%` : "";
+  return path.join(root, month, map, `${when}${acc}.osr`);
+}
+async function sameFile(a, size) {
+  try { return (await fs.promises.stat(a)).size === size; } catch { return false; }
+}
+// copies a play's replay into the vault once; returns where it is
+async function vaultCopy(root, rec, file) {
+  const to = vaultPath(root, rec);
+  const size = (await fs.promises.stat(file)).size;
+  if (!(await sameFile(to, size))) {
+    await fs.promises.mkdir(path.dirname(to), { recursive: true });
+    await fs.promises.copyFile(file, to);
+  }
+  return to;
+}
+
+function create({ replayDirs, history, load, save, vaultDir }) {
   const busy = new Set();
   const watching = new Map();
 
@@ -85,7 +110,10 @@ function create({ replayDirs, history, load, save }) {
     try {
       const data = await load(at);
       if (!data || !Array.isArray(data.notes) || !data.keys) return "skip";
-      if (data.holds && data.holds.some((h) => h && h.length)) return "has";
+      const root = vaultDir ? vaultDir() : null;
+      const needHolds = !(data.holds && data.holds.some((h) => h && h.length));
+      const needVault = !!root && !(data.vaultFile && (await sameFile(data.vaultFile, data.vaultSize)));
+      if (!needHolds && !needVault) return "has";
       const all = history.all();
       const rec = all.find((p) => p.at === at);
       if (!rec || !rec.checksum) return "skip";
@@ -96,8 +124,16 @@ function create({ replayDirs, history, load, save }) {
       const bytes = await fs.promises.readFile(found.file);
       const r = replayCore().parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
       if (String(r.beatmapHash).toLowerCase() !== String(rec.checksum).toLowerCase()) return "none";
-      data.holds = holdTimes(data.notes, data.keys, r.frames, r.rate || rec.rate || 1);
+      if (needHolds) data.holds = holdTimes(data.notes, data.keys, r.frames, r.rate || rec.rate || 1);
       data.replay = true;
+      if (needVault) {
+        try {
+          data.vaultFile = await vaultCopy(root, rec, found.file);
+          data.vaultSize = bytes.byteLength;
+        } catch (e) {
+          console.warn("replay vault", at, e && e.message);
+        }
+      }
       await save(at, data);
       return "ok";
     } catch (e) {
@@ -135,4 +171,6 @@ function create({ replayDirs, history, load, save }) {
   return { fill, watch, backfill };
 }
 
-module.exports = { create, holdTimes, findReplay };
+const parseOsr = (bytes) => replayCore().parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+
+module.exports = { create, holdTimes, findReplay, vaultPath, vaultCopy, safeName, parseOsr };

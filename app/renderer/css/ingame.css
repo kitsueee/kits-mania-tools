@@ -12,6 +12,9 @@ body { font-family: "Outfit", "Segoe UI", sans-serif; font-weight: 700; color: #
 .j em { font-style: normal; font-size: 10px; letter-spacing: 0.06em; margin-right: 3px; }
 .j .m em { background: linear-gradient(90deg, #7ad7ff, #c59dff, #ffb5d8); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .j .p em { color: #ffd76a; } .j .g em { color: #8fe39a; } .j .o em { color: #7ec8ff; } .j .b em { color: #c59dff; } .j .x em { color: #ff6b6b; }
+.mapi { font-size: 13px; line-height: 1.25; margin-bottom: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mapi span { color: #9a9aae; }
+canvas.dens { display: block; width: 230px; height: 20px; margin-top: 7px; }
 .pb { margin-top: 6px; font-size: 12.5px; color: #c9c9d6; }
 .pb .new { color: #ffd76a; }
 .pb .up { color: #8fe39a; } .pb .down { color: #ffb06b; }

@@ -221,6 +221,7 @@
       return;
     }
     document.title = `${rec.title} [${rec.version}] · analysis`;
+    $("#watchReplay").hidden = !(data && data.vaultFile);
     $("#title").textContent = `${rec.artist ? rec.artist + " - " : ""}${rec.title}`;
     const pr = rec.predicted;
     const diff = pr ? rec.acc - pr.acc : null;
@@ -371,6 +372,9 @@
     });
   }
 
+  $("#watchReplay").addEventListener("click", () => {
+    if (data && data.vaultFile) window.desk.openHub("replay", `vault:${data.vaultFile}`);
+  });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-export]");
     if (!b) return;

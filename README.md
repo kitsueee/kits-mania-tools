@@ -128,6 +128,9 @@ Open it with **Ctrl+Alt+A** (your last play), the hub's Analysis page, or Progre
 - **Your plays on this map** at that rate
 - **Compare with** another play of the same map and rate: accuracy, each pattern and misses side by side with the change, and its running accuracy on the same chart
 - **Save image** (PNG of the whole page) and **Save JSON** (the play and every note's judgement)
+- **Watch replay:** opens the play's replay from the replay vault in the Replay renderer
+
+**Replay vault:** after each play, the app keeps a copy of the replay osu! saves in `Data\r` (which osu! can clear), as `Replay vault\<year-month>\<Artist - Title [Version]>\<date time> <acc>%.osr` in the app's data folder. Change the folder, open it or turn it off in **Settings → Progress & tools**.
 
 The detail for each play is saved in `plays\` in the app's data folder, from 2.0 on. Plays from before only have their summary.
 
@@ -135,7 +138,7 @@ The detail for each play is saved in `plays\` in the app's data folder, from 2.0
 Once you've finished 6 plays of a key count with the dan calculator on, the main screen shows a prediction for the selected map under the overall accuracy (and until then, how many plays it still needs), like "predicted 97.40% 96.5–98.3%". For each pattern family it fits your accuracy on that pattern against the map's MSD, with newer plays counting more (a month-old play counts half), then weights the families by how many notes of each the map has. It only trusts itself near the MSDs you've played: further out it says "harder or easier than you usually play" and widens the range. Plays with pauses are left out. While you play it shows how you're doing against it, and on the results screen how you did against the prediction made before the play.
 
 ### In-game overlay
-A small card over osu! with your accuracy, pp, combo, unstable rate, judgements, and optionally each hand, your PB, the prediction and the dan. Clicks go through it, and it only shows while osu! is the window in front and you're playing (or also in song select, if you turn that on). It follows the osu! window when you move it. Turn it on in **Settings → Windows → In-game overlay**, pick what it shows, and place it with **Ctrl+Alt+I** (drag it, resize from the corner, double-click to lock). Works over borderless or windowed osu!, not exclusive fullscreen.
+A small card over osu! with your accuracy, pp, combo, unstable rate, judgements, and optionally each hand, your PB, the prediction and the dan. Clicks go through it, and it only shows while osu! is the window in front and you're playing (or also in song select, if you turn that on). It follows the osu! window when you move it. Turn it on in **Settings → Windows → In-game overlay**, pick what it shows, and place it with **Ctrl+Alt+I** (drag it, resize from the corner, double-click to lock), or pin it to a corner of osu! or beside the osu! window with **Where** and a gap. It can also show the map's name, MSD, BPM and a small density bar with where the song is. Works over borderless or windowed osu!, not exclusive fullscreen.
 
 ### Map tools
 Open it in the hub (Map tools). It works on the map you're hovering in osu!'s song select (through tosu), and follows it as you move. For osu!stable's Songs folder.
@@ -163,7 +166,7 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 - Combo numbers in your skin's combo font, and hitsounds (the map's, then your skin's, or "Skin only")
 - **Key overlay:** each key lights up while held, with its press count, and keys per second
 - **Preview the hovered map:** plays the map you're on in osu! as a perfect play with your skin and its audio
-- Exports MP4 video in the background, much faster than real time, with a progress bar
+- Exports MP4 video in the background, much faster than real time, with a progress bar, wide (720p to 1440p) or tall for phones (720×1280, 1080×1920: a bigger stage, the score above it and the keys below)
 
 ### Other
 - One-click updates from GitHub Releases; Settings says when a newer version is out

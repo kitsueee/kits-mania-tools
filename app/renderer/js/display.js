@@ -35,6 +35,11 @@
     showPB: true,
     showPrediction: true,
     ingame: false,
+    ingameMenus: false,
+    igMap: false,
+    igMsd: false,
+    igBpm: false,
+    igDensity: false,
     showSession: true,
     sectionColours: true,
     discordLink: true,
@@ -275,6 +280,32 @@
     const max = Math.max(...sm);
     if (max <= 0) return null;
     return { from, to, values: sm.map((v) => Math.pow(v / max, 0.72)) };
+  }
+
+  // the map's BPM from its red timing points: the one it spends longest at, and the lowest and highest
+  function mapBpm(text, end) {
+    const sec = /\[TimingPoints\]([\s\S]*?)(?:\n\s*\[|$)/.exec(String(text || ""));
+    if (!sec) return null;
+    const pts = [];
+    for (const line of sec[1].split(/\r?\n/)) {
+      const f = line.split(",");
+      if (f.length < 2) continue;
+      const t = +f[0], bl = +f[1];
+      if (!isFinite(t) || !(bl > 0) || (f.length > 6 && f[6].trim() === "0")) continue;
+      pts.push({ t, bpm: 60000 / bl });
+    }
+    if (!pts.length) return null;
+    pts.sort((a, b) => a.t - b.t);
+    const time = new Map();
+    pts.forEach((p, i) => {
+      const len = Math.max(0, (i + 1 < pts.length ? pts[i + 1].t : Math.max(end || 0, p.t + 1)) - p.t);
+      const k = Math.round(p.bpm * 100) / 100;
+      time.set(k, (time.get(k) || 0) + len);
+    });
+    let main = pts[0].bpm, best = -1;
+    for (const [k, v] of time) if (v > best) (best = v), (main = k);
+    const all = pts.map((p) => p.bpm).filter((b) => b >= 1 && b <= 10000);
+    return { main, min: all.length ? Math.min(...all) : main, max: all.length ? Math.max(...all) : main };
   }
 
   // ---- what kind of pattern each note is in, and how the play went per pattern and per section ----
@@ -885,6 +916,7 @@
   async function loadMap(cs) {
     if (window.MFShell) window.MFShell.onMap(cs, HOST);
     st.mapText = null;
+    st.bpm = null;
     st.dan = null;
     st.map = null;
     st.mapError = null;
@@ -900,6 +932,7 @@
       st.pp = null;
       st.ppSig = null;
       st.density = density(st.map.notes);
+      st.bpm = mapBpm(text, st.density ? st.density.to : 0);
       st.breakdown = null;
       st.pbResult = null;
       buildPlaybar();
@@ -1753,7 +1786,24 @@
       newPB: pb && pb.result && pb.result.isNew && !pb.result.first ? pb.result.delta : null,
       pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi } : null,
       dan: dd && dd.dan ? danName(dd.dan) : null,
+      ...ingameExtras(dd),
     });
+  }
+  // the map's name, MSD, BPM and density (with where the song is now), when those are switched on
+  function ingameExtras(dd) {
+    const out = {};
+    const rate = (st.danMods && st.danMods.rate) || st.rate || 1;
+    const bm = (st.v2 && st.v2.beatmap) || null;
+    if (settings.igMap && (bm || st.map)) out.map = { title: (bm && bm.title) || "", artist: (bm && bm.artist) || "", version: (bm && bm.version) || "", rate };
+    if (settings.igMsd && dd && dd.msd != null) out.msd = { v: dd.msd, name: `${dd.msdLn ? "LN " : ""}${st.map && st.map.keys >= 6 && st.map.keys <= 8 ? "Prism" : "MSD"}` };
+    if (settings.igBpm && st.bpm) out.bpm = { main: st.bpm.main * rate, min: st.bpm.min * rate, max: st.bpm.max * rate };
+    if (settings.igDensity && st.density) {
+      const dn = st.density, span = dn.to - dn.from;
+      if (sendIngame.dens !== dn) (sendIngame.dens = dn), (sendIngame.densVals = dn.values.map((v) => Math.round(v * 100) / 100));
+      const t = st.stateNum === 7 ? dn.to : songNow();
+      out.density = { values: sendIngame.densVals, pos: span > 0 && t != null ? Math.max(0, Math.min(1, (t - dn.from) / span)) : 0 };
+    }
+    return out;
   }
 
   function sendLnBar(now) {

@@ -342,8 +342,12 @@
   }
 
   function render() {
-    const W=canvas.width,H=canvas.height; ctx.clearRect(0,0,W,H); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,H);
+    const W=canvas.width,FH=canvas.height; ctx.clearRect(0,0,W,FH); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,FH);
     if(!st.map||!st.replay)return;
+    // a tall (portrait) video: the HUD in a band above the stage, the keys in a band below it, and
+    // the stage in between, as tall as it can be (so it comes out bigger than in a wide video)
+    const portrait=FH>W,u=W/720,topBand=portrait?Math.round(FH*.13):0,botBand=portrait?Math.round(FH*.12):0,H=FH-topBand-botBand;
+    ctx.save();if(topBand)ctx.translate(0,topBand);
     // Layout the way osu! places mania skins: the stage is 768 units tall, skin.ini positions are in
     // 480-unit space (x1.6), and pictures keep their own shape (column width sets the scale).
     const map=st.map, keys=map.keys, ini=st.skin.ini||{}, skin=st.skin, stage=skin.stage||{};
@@ -427,24 +431,40 @@
       }
     }
     for(let i=hitLo;i<st.hitEvents.length&&st.hitEvents[i].time<=st.t;i++){const ev=st.hitEvents[i],age=st.t-ev.time;
-      if(skin.comboBurst&&ev.hit&&ev.combo>=50&&ev.combo%50===0&&age<450){const burstW=Math.min(fieldW*.55,620),burstH=burstW*skin.comboBurst.naturalHeight/skin.comboBurst.naturalWidth,y=H/2-burstH/2,style=Number(ini.ComboBurstStyle??1);if(style===0||style===2)drawTexture(skin.comboBurst,stageX-burstW-12,y,burstW,burstH);if(style===1||style===2)drawTexture(skin.comboBurst,left+fieldW+rightWidth+12,y,burstW,burstH);}
+      if(skin.comboBurst&&ev.hit&&ev.combo>=50&&ev.combo%50===0&&age<450){const burstW=Math.min(fieldW*.55,620,portrait?Math.max(0,stageX-24):Infinity);if(burstW<60)continue;constburstH=burstW*skin.comboBurst.naturalHeight/skin.comboBurst.naturalWidth,y=H/2-burstH/2,style=Number(ini.ComboBurstStyle??1);if(style===0||style===2)drawTexture(skin.comboBurst,stageX-burstW-12,y,burstW,burstH);if(style===1||style===2)drawTexture(skin.comboBurst,left+fieldW+rightWidth+12,y,burstW,burstH);}
     }
-    ctx.save();
     ctx.restore();
     // key overlay: each key lit while it's held, presses per key, and keys per second
     if($("#showKeys")?.checked!==false){
       const fr=st.replay.frames;let lo2=0,hi2=fr.length;while(lo2<hi2){const m=(lo2+hi2)>>1;if(fr[m].time<st.t-1000*(st.replay.rate||1))lo2=m+1;else hi2=m;}
       let kps=0,prevK=lo2>0?fr[lo2-1].keys>>>0:0;for(let i=lo2;i<fr.length&&fr[i].time<=st.t;i++){const k=fr[i].keys>>>0;kps+=popcount(k&~prevK);prevK=k;}
       const counts=pressCounts(st.t);
-      const bw=Math.min(64,Math.max(34,(W*.16)/keys)),gap=8,total=keys*bw+(keys-1)*gap,bx=Math.min(W-total-48,left+fieldW+rightWidth+48),by=H-bw-70;
+      // portrait: centred in the band under the stage, with the KPS beside the keys
+      const kpsW=portrait?Math.round(110*u):0;
+      const bw=portrait?Math.min(64*u,Math.max(28*u,(W-48*u-kpsW)/keys-8*u),botBand*.62):Math.min(64,Math.max(34,(W*.16)/keys)),gap=portrait?Math.round(8*u):8,total=keys*bw+(keys-1)*gap;
+      const bx=portrait?Math.round((W-total+kpsW)/2):Math.min(W-total-48,left+fieldW+rightWidth+48),by=portrait?Math.round(topBand+H+(botBand-bw)/2):H-bw-70;
       ctx.save();ctx.font=`700 ${Math.round(bw*.3)}px Segoe UI, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";
-      for(let c=0;c<keys;c++){const x=bx+c*(bw+gap);roundRect(x,by,bw,bw,10,press[c]?"rgba(182,243,255,.92)":"rgba(255,255,255,.1)");ctx.fillStyle=press[c]?"#0b0d14":"#e8ecf6";ctx.fillText(String(counts[c]),x+bw/2,by+bw/2);}
-      ctx.font="800 22px Segoe UI, sans-serif";ctx.textAlign="left";ctx.fillStyle="#e8ecf6";ctx.fillText(`${kps} KPS`,bx,by-22);ctx.restore();
+      for(let c=0;c<keys;c++){const x=bx+c*(bw+gap);roundRect(x,by,bw,bw,10*(portrait?u:1),press[c]?"rgba(182,243,255,.92)":"rgba(255,255,255,.1)");ctx.fillStyle=press[c]?"#0b0d14":"#e8ecf6";ctx.fillText(String(counts[c]),x+bw/2,by+bw/2);}
+      if(portrait){ctx.font=`800 ${Math.round(22*u)}px Segoe UI, sans-serif`;ctx.textAlign="right";ctx.fillStyle="#e8ecf6";ctx.fillText(`${kps} KPS`,bx-gap*2,by+bw/2);}
+      else{ctx.font="800 22px Segoe UI, sans-serif";ctx.textAlign="left";ctx.fillStyle="#e8ecf6";ctx.fillText(`${kps} KPS`,bx,by-22);}
+      ctx.restore();
     }
     // replay HUD
-    if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
+    if($("#showHud").checked&&portrait){
+      // portrait: a card across the top band: the map, the player, then the score and judgements
+      const x0=Math.round(24*u),y0=Math.round(20*u),bwid=W-2*x0,bh=topBand-Math.round(36*u),pad=Math.round(20*u),maxW=bwid-2*pad;
+      roundRect(x0,y0,bwid,bh,12*u,"rgba(5,7,12,.72)");
+      ctx.save();ctx.textBaseline="alphabetic";ctx.textAlign="left";
+      const line=(i)=>y0+pad+bh*[0.08,0.3,0.55,0.76][i];
+      ctx.fillStyle="#fff";ctx.font=`700 ${Math.round(24*u)}px Segoe UI, sans-serif`;ctx.fillText(`${map.artist} — ${map.title}`,x0+pad,line(0),maxW);
+      ctx.font=`500 ${Math.round(16*u)}px Segoe UI, sans-serif`;ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,x0+pad,line(1),maxW);
+      ctx.font=`700 ${Math.round(22*u)}px Segoe UI, sans-serif`;ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,x0+pad,line(2),maxW);
+      ctx.font=`600 ${Math.round(14*u)}px Segoe UI, sans-serif`;ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,x0+pad,line(3),maxW);
+      ctx.restore();
+    }
+    else if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
     // timeline strip
-    ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,H-7,W*clamp(st.t/st.end,0,1),7);
+    ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,FH-7,W*clamp(st.t/st.end,0,1),7);
   }
 
   function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;$("#rebuildMapIndex").disabled=!st.replay;}
@@ -463,7 +483,8 @@
       st.end=st.map?Math.max(st.map.length,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;
       setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);
       updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();
-      if(st.settings.replayFolder) await findBeatmapForReplay();
+      if(st.map)$("#mapStatus").textContent=`${st.map.artist} — ${st.map.title} [${st.map.version}] · ${st.map.keys}K`;
+      else if(st.settings.replayFolder) await findBeatmapForReplay();
       return true;
     }catch(err){setLog(err.message,true);return false;}
   }
@@ -552,7 +573,9 @@
     if(!window.VideoEncoder||!window.VideoFrame)return setLog("This system can't encode video.",true);
     st.exporting=true;st.cancelExport=false;pause();updateReady();
     $("#cancelExport").hidden=false;setExportProgress(0,"Preparing…");
-    const height=Number($("#resolution").value),width=Math.round(height*16/9/2)*2,fps=Number($("#fps").value);
+    // "1080" is 1920×1080; "p1080" is the tall (portrait) 1080×1920
+    const res=String($("#resolution").value),tall=res.startsWith("p"),side=Number(res.replace(/^p/,"")),wide=Math.round(side*16/9/2)*2;
+    const width=tall?side:wide,height=tall?wide:side,fps=Number($("#fps").value);
     const savedT=st.t,step=1000/fps*Number($("#speed").value)*(st.replay.rate||1),startT=-1500,endT=st.end;
     const frames=Math.max(1,Math.ceil((endT-startT)/step)+1),duration=frames/fps;
     let videoEncoder=null,audioEncoder=null,failure=null;
@@ -685,4 +708,23 @@
     if(EMBED&&st.map&&!st.playing&&!$("#play").disabled)togglePlay();
   }
   {const pv=new URLSearchParams(location.search).get("preview");if(pv)setTimeout(()=>EMBED?embedPreview(pv):previewFile(pv),300);}
+  // ?replay=<file>: a replay from the replay vault (the analysis page's Watch replay)
+  async function vaultReplay(file){
+    try{
+      setLog("Loading the replay from the vault…");
+      const r=await window.desk.readVaultReplay(file);
+      if(r.map){
+        // its map first, so the replay doesn't go looking for it
+        const bytes=await window.desk.readOsuFile(r.map);
+        st.autoBeatmapPath=r.map;
+        const pseudoFile={name:r.map.split(/[\\/]/).pop(),webkitRelativePath:r.map,arrayBuffer:async()=>bytes.buffer};
+        const replay=core.parseOsr(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength));
+        st.replay=replay;await loadMapFile(pseudoFile,[],bytes);
+      }
+      const ok=await loadReplayBuffer(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength),r.name);
+      if(ok&&st.map){setTime(Math.max(-1500,(st.map.notes[0]?st.map.notes[0].start:0)-1500));setLog("Replay ready from the vault. Press play.");}
+      else if(ok&&!r.map&&!st.settings.replayFolder)setLog("Replay loaded. Choose its map below (or your osu! replay folder, so maps are found by themselves).",true);
+    }catch(e){setLog(e.message,true);}
+  }
+  {const rp=new URLSearchParams(location.search).get("replay");if(rp)setTimeout(()=>vaultReplay(rp),300);}
 })();
