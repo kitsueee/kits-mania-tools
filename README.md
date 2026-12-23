@@ -144,6 +144,9 @@ Open it with **Ctrl+Alt+A** (your last play), the hub's Analysis page, or Progre
 
 The detail for each play is saved in `plays\` in the app's data folder, from 2.0 on. Plays from before only have their summary.
 
+### All my plays
+The analysis page's **All my plays** button (or "Analysis of all my plays" in Ctrl+K) looks at every saved play of a key mode together, for the last 30 or 90 days or all of them, and lists **what costs you the most**, biggest first: your weakest pattern at your level, fading towards the end of long maps, a finger or hand behind the others, LN releases that are off (and whether early or late), and the pattern you miss most on, each with the numbers and where to practise it. Below are your accuracy and misses per pattern, your accuracy through each tenth of long maps, your fingers, each pattern at your level, and what's got better in the last 30 days. Patterns, misses and stamina use the plays with note-by-note detail (since 2.0, or imported with their replay); fingers, hands and LN releases use every play.
+
 ### Accuracy prediction
 Once you've finished 6 plays of a key count with the dan calculator on, the main screen shows a prediction for the selected map under the overall accuracy (and until then, how many plays it still needs), like "predicted 97.40% 96.5–98.3%". For each pattern family it fits your accuracy on that pattern against the map's MSD, with newer plays counting more (a month-old play counts half), then weights the families by how many notes of each the map has. It only trusts itself near the MSDs you've played: further out it says "harder or easier than you usually play" and widens the range. Plays with pauses are left out. While you play it shows how you're doing against it, and on the results screen how you did against the prediction made before the play.
 

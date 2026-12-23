@@ -91,6 +91,7 @@ const DEFAULTS = {
   replayFolder: "",
   osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
   lazerFolder: "", // osu!lazer's folder, when it isn't the usual %APPDATA%\osu
+  replaySkin: "", // the skin the Replay renderer uses: one in osu!'s Skins folder, or "" for osu!'s current skin
   replayVault: true,
   replayVaultDir: "",
   replayVaultOld: [],
@@ -722,6 +723,13 @@ ipcMain.handle("historyAdd", (_e, rec) => {
 ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer, lazer ? null : localBest(checksum, rate)));
 ipcMain.handle("historySession", () => history.session());
 ipcMain.handle("historyAll", () => history.all());
+// the analysis overview: everything your saved plays say together, for a key mode and time range
+ipcMain.handle("overviewData", (_e, o) => {
+  const keys = o && o.keys ? +o.keys : null, days = o && o.days ? +o.days : 0;
+  const from = days ? Date.now() - days * 86400000 : 0;
+  const plays = history.all().filter((p) => (!keys || p.keys === keys) && p.at >= from && !p.partial);
+  return require("./overview").compute(plays, playsDir());
+});
 // the rate each saved play's map really is, for rate copies, from the library: a difficulty with the
 // same notes in the same song folder using the song's own audio is the 1.0x, and the rate is how much
 // shorter this one is; otherwise the rate in its name; otherwise its BPM against the 1.0x's
@@ -2671,6 +2679,48 @@ ipcMain.handle("readBeatmapAsset", async (_e, beatmapFile, relativeName) => {
   if (!full.startsWith(base + path.sep)) throw new Error("Beatmap asset is outside the beatmap folder.");
   return new Uint8Array(await fs.promises.readFile(full));
 });
+// osu!'s Skins folder, for the Replay renderer's skin list: tosu's osu! folder, the one picked for
+// imports, the one next to the Songs folder, or the usual place
+function skinsDir() {
+  const songs = songsFolder();
+  const list = [osuGame && osuGame.folder && path.join(osuGame.folder, "Skins"), settings.osuFolder && path.join(settings.osuFolder, "Skins"), songs && path.join(path.dirname(songs), "Skins"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!", "Skins")];
+  return list.find((d) => { try { return d && fs.statSync(d).isDirectory(); } catch { return false; } }) || null;
+}
+ipcMain.handle("skinList", async () => {
+  const dir = skinsDir();
+  if (!dir) return { dir: null, skins: [] };
+  let skins = [];
+  try {
+    skins = (await fs.promises.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  } catch {}
+  return { dir, skins };
+});
+const skinPath = (name, rel) => {
+  const dir = skinsDir();
+  if (!dir) throw new Error("osu!'s Skins folder wasn't found.");
+  const base = path.resolve(dir, String(name || ""));
+  const full = path.resolve(base, String(rel || ""));
+  if (!base.startsWith(path.resolve(dir) + path.sep) || (full !== base && !full.startsWith(base + path.sep))) throw new Error("Outside the Skins folder.");
+  return { base, full };
+};
+// a skin's files (pictures, sounds and skin.ini, a few folders deep), as paths inside the skin
+ipcMain.handle("skinFiles", async (_e, name) => {
+  const { base } = skinPath(name, "");
+  const out = [];
+  async function walk(d, rel, depth) {
+    let items = [];
+    try { items = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
+    for (const it of items) {
+      if (out.length >= 4000) return;
+      const r = rel ? `${rel}/${it.name}` : it.name;
+      if (it.isDirectory()) { if (depth < 3) await walk(path.join(d, it.name), r, depth + 1); }
+      else if (/\.(png|jpe?g|wav|ogg|mp3|ini)$/i.test(it.name)) out.push(r);
+    }
+  }
+  await walk(base, "", 0);
+  return out;
+});
+ipcMain.handle("skinFile", async (_e, name, rel) => new Uint8Array(await fs.promises.readFile(skinPath(name, rel).full)));
 ipcMain.handle("readTosuSkinAsset", async (_e, name) => {
   const parts = String(name || "").replace(/\\/g, "/").split("/").filter(Boolean);
   if (!parts.length || parts.some(part => part === "." || part === "..")) throw new Error("Invalid skin asset path.");

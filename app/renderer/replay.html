@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* http://localhost:* http: data: blob:; connect-src 'self' ws: http:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* http://localhost:* http: data: blob:; connect-src 'self' ws: http: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
     <title>Replay Renderer</title>
     <link rel="stylesheet" href="css/replay.css" />
   </head>
@@ -34,8 +34,9 @@
           </section>
           <section class="panel" id="skinSlot">
             <h2>Skin</h2>
-            <div id="skinStatus" class="status">Load the active osu! skin from tosu or choose a skin folder.</div>
-            <div class="buttonRow"><button id="activeSkin">Use active skin</button><label class="button fileButton">Skin folder<input id="skinFolder" type="file" webkitdirectory directory multiple /></label></div>
+            <select id="skinPick" title="The skins in osu!'s Skins folder. The one you pick is used every time"><option value="">osu!'s current skin</option></select>
+            <div id="skinStatus" class="status">Pick a skin, or use osu!'s current one.</div>
+            <div class="buttonRow"><button id="activeSkin">Use active skin</button><label class="button fileButton">Other folder<input id="skinFolder" type="file" webkitdirectory directory multiple /></label></div>
           </section>
           <section class="panel compact">
             <h2>Playback</h2>

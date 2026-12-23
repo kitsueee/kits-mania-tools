@@ -1,0 +1,16 @@
+.struggles h2 { margin: 2px 0 2px; font-size: 16px; }
+.struggles > .sub { margin: 0 0 10px; color: var(--dim); font-size: 12.5px; }
+.st-item { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.st-item:first-of-type { border-top: 0; }
+.st-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 12px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text); }
+.st-item b { font-size: 14.5px; }
+.st-item .why { grid-column: 2 / 4; color: var(--dim); font-size: 12.5px; line-height: 1.5; }
+.st-item .big { font-weight: 800; font-size: 16px; color: #ff9b7a; white-space: nowrap; }
+.st-item .go { grid-column: 2 / 4; justify-self: start; }
+.st-item button, header button.act { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: 700 12.5px "Outfit", "Segoe UI", sans-serif; padding: 5px 11px; border-radius: 8px; cursor: pointer; }
+.st-item button:hover { background: rgba(255, 255, 255, 0.12); }
+.st-good { color: var(--good, #7fe0a4); font-size: 13px; padding: 6px 0; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.chart { height: 220px; position: relative; }
+.empty { color: var(--dim); font-size: 13px; padding: 30px 6px; text-align: center; }

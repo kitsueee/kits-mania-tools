@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>Kits Mania Tools: all my plays</title>
+    <link rel="stylesheet" href="css/progress.css" />
+    <link rel="stylesheet" href="css/overview.css" />
+  </head>
+  <body>
+    <header>
+      <div class="head"><h1>All my plays</h1></div>
+      <div class="filters">
+        <button class="act" id="toLast" title="The analysis of your last play">Last play</button>
+        <div class="seg" id="keys"></div>
+        <div class="seg" id="range"><button data-v="30">30 days</button><button data-v="90">90 days</button><button data-v="0" class="on">All</button></div>
+      </div>
+    </header>
+    <main>
+      <div class="tiles" id="tiles"></div>
+      <section class="card struggles"><h2>What costs you the most</h2><p class="sub">Biggest first. Each one is worked out from your saved plays.</p><div id="struggles"></div></section>
+      <div class="grid">
+        <figure class="card"><figcaption>Accuracy per pattern <span class="sub">every note of plays with detail</span></figcaption><div class="chart" id="cPat"></div></figure>
+        <figure class="card"><figcaption>Misses per pattern <span class="sub">per 1000 notes</span></figcaption><div class="chart" id="cMiss"></div></figure>
+        <figure class="card"><figcaption>Through the map <span class="sub" id="tenSub">your accuracy in each tenth of long maps</span></figcaption><div class="chart" id="cTen"></div></figure>
+        <figure class="card"><figcaption>Fingers <span class="sub">average accuracy</span></figcaption><div class="chart" id="cFing"></div></figure>
+        <figure class="card"><figcaption>At your level <span class="sub" id="lvlSub">each pattern against your patterns' average, at the MSD where you'd get 96%</span></figcaption><div class="chart" id="cLvl"></div></figure>
+        <figure class="card"><figcaption>Lately <span class="sub">accuracy per pattern, last 30 days against before</span></figcaption><div class="chart" id="cRecent"></div></figure>
+      </div>
+      <p class="hint" id="note"></p>
+    </main>
+    <div id="tip" hidden></div>
+    <script src="js/theme.js"></script>
+    <script src="js/predict.js"></script>
+    <script src="js/overview.js"></script>
+  </body>
+</html>
