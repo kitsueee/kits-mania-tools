@@ -1144,6 +1144,75 @@
       this.save(l);
     },
   };
+  // ---- layout codes: "KMT1." + deflated JSON in base64url; imports are checked strictly ----
+  const LAY_AREAS = { main: ["hands", "cols"], top: ["left", "mid", "right"], mid: ["song", "overall", "pred", "pb", "pp", "patterns", "multi", "pauses", "dan", "session"] };
+  const layoutBad = (msg) => Object.assign(new Error(msg), { kmt: true });
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
+  // { name, layout } from an imported object; throws a readable message when anything is off
+  function layoutCheck(obj) {
+    const bad = () => layoutBad("That layout has things in it this version doesn't know.");
+    if (!isObj(obj)) throw layoutBad("That isn't a layout.");
+    for (const k of Object.keys(obj)) if (!["kmtLayout", "name", "layout"].includes(k)) throw bad();
+    if (obj.kmtLayout !== 1) throw layoutBad("That isn't a layout from Kits Mania Tools.");
+    if (obj.name != null && typeof obj.name !== "string") throw bad();
+    const l = obj.layout;
+    if (!isObj(l)) throw bad();
+    const out = {};
+    for (const k of Object.keys(l)) {
+      const v = l[k];
+      if (k === "order") {
+        if (!isObj(v)) throw bad();
+        out.order = {};
+        for (const a of Object.keys(v)) {
+          const ok = own(LAY_AREAS, a) && LAY_AREAS[a], ids = v[a];
+          if (!ok || !Array.isArray(ids) || ids.length > ok.length) throw bad();
+          if (ids.some((id) => typeof id !== "string" || !ok.includes(id)) || new Set(ids).size !== ids.length) throw bad();
+          out.order[a] = ids.slice();
+        }
+      } else if (k === "hidden") {
+        if (!Array.isArray(v) || v.length > Object.keys(LAY_LABELS).length) throw bad();
+        if (v.some((id) => typeof id !== "string" || !own(LAY_LABELS, id)) || new Set(v).size !== v.length) throw bad();
+        out.hidden = v.slice();
+      } else if (k === "size") {
+        if (!isObj(v)) throw bad();
+        out.size = {};
+        for (const id of Object.keys(v)) {
+          const z = v[id];
+          if (!own(LAY_LABELS, id) || typeof z !== "number" || !Number.isFinite(z) || z < 50 || z > 200) throw layoutBad("Sizes in a layout go from 50% to 200%.");
+          if (Math.round(z) !== 100) out.size[id] = Math.round(z);
+        }
+      } else throw bad(); // anything else, on/off switches included, isn't part of a layout yet
+    }
+    const name = String(obj.name || "")
+      .replace(/[\u0000-\u001f\u007f<>]/g, "")
+      .replace(/ \(changed\)$/, "")
+      .trim()
+      .slice(0, 40);
+    return { name: name && name !== "__proto__" ? name : "Imported layout", layout: out };
+  }
+  const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function pipeBytes(bytes, stream) {
+    const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+    return new Uint8Array(await out.arrayBuffer());
+  }
+  async function layoutEncode(name, layout) {
+    const json = JSON.stringify({ kmtLayout: 1, name, layout });
+    return "KMT1." + b64u(await pipeBytes(new TextEncoder().encode(json), new CompressionStream("deflate-raw")));
+  }
+  async function layoutDecode(text) {
+    const t = String(text || "").replace(/\s+/g, "");
+    if (!t) throw layoutBad("Paste a layout code first.");
+    if (t.length > 8000) throw layoutBad("That code is too long to be a layout.");
+    if (t[0] === "{") return JSON.parse(t); // the inside of a layout file works too
+    const m = /^KMT1\.([A-Za-z0-9_-]+)$/.exec(t);
+    if (!m) throw layoutBad("That doesn't look like a layout code. They start with KMT1.");
+    const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((m[1].length + 3) % 4));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const raw = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+    if (raw.length > 65536) throw layoutBad("That code is too long to be a layout.");
+    return JSON.parse(new TextDecoder().decode(raw));
+  }
   function layoutEditorSetup() {
     const p = $("#ledit");
     if (!p) return;
@@ -1228,7 +1297,93 @@
       LAY.save({}, "Default");
       toastMsg(`Deleted the layout "${n}"`);
     });
+    // ---- share layouts: a short code or a .json file ----
+    const share = $("#leShare"), code = $("#leCode");
+    const shareMode = (mode) => {
+      share.hidden = !mode;
+      share.dataset.mode = mode || "";
+      code.readOnly = mode === "export";
+      $("#leCopy").hidden = $("#leSaveFile").hidden = mode !== "export";
+      $("#leAdd").hidden = $("#leOpenFile").hidden = mode !== "import";
+      code.placeholder = mode === "import" ? "Paste a layout code here" : "";
+    };
+    const shareName = () => {
+      const n = (settings.layoutName || "Default").replace(/ \(changed\)$/, "");
+      return n === "Default" && Object.keys(LAY.copy()).length ? "My layout" : n;
+    };
+    const addLayout = (obj) => {
+      const { name, layout } = layoutCheck(obj);
+      const layouts = settings.layouts || {};
+      const base = name.replace(/ \(\d+\)$/, "").slice(0, 34) || "Imported layout";
+      let n = name, k = 2;
+      while (n === "Default" || own(layouts, n)) n = `${base} (${k++})`;
+      settings.layouts = { ...layouts, [n]: layout };
+      if (window.desk && desk.setSettings) desk.setSettings({ layouts: settings.layouts });
+      LAY.save(JSON.parse(JSON.stringify(layout)), n);
+      shareMode(null);
+      toastMsg(`Added the layout "${n}"`);
+    };
+    $("#leExport").addEventListener("click", async () => {
+      shareMode("export");
+      code.value = "…";
+      try {
+        code.value = await layoutEncode(shareName(), LAY.copy());
+        code.select();
+      } catch {
+        code.value = "";
+        toastMsg("Couldn't make a code for this layout.");
+      }
+    });
+    $("#leImport").addEventListener("click", () => {
+      shareMode("import");
+      code.value = "";
+      code.focus();
+    });
+    $("#leShareX").addEventListener("click", () => shareMode(null));
+    $("#leCopy").addEventListener("click", async () => {
+      if (!code.value || !window.desk || !desk.copyText) return;
+      await desk.copyText(code.value);
+      toastMsg("Copied the layout code");
+    });
+    $("#leSaveFile").addEventListener("click", async () => {
+      if (!window.desk || !desk.layoutSaveFile) return;
+      const name = shareName();
+      const text = JSON.stringify({ kmtLayout: 1, name, layout: LAY.copy() }, null, 2);
+      try {
+        const f = await desk.layoutSaveFile(name, text);
+        if (f) toastMsg("Saved the layout file");
+      } catch {
+        toastMsg("Couldn't save the file.");
+      }
+    });
+    const importCode = async () => {
+      try {
+        addLayout(await layoutDecode(code.value));
+      } catch (err) {
+        toastMsg(err && err.kmt ? err.message : "That code doesn't look like a layout code.");
+      }
+    };
+    $("#leAdd").addEventListener("click", importCode);
+    code.addEventListener("keydown", (e) => e.key === "Enter" && share.dataset.mode === "import" && importCode());
+    $("#leOpenFile").addEventListener("click", async () => {
+      if (!window.desk || !desk.layoutOpenFile) return;
+      try {
+        const r = await desk.layoutOpenFile();
+        if (!r) return;
+        if (r.error) return toastMsg(r.error);
+        let obj;
+        try {
+          obj = JSON.parse(r.text);
+        } catch {
+          return toastMsg("That file isn't a layout file.");
+        }
+        addLayout(obj);
+      } catch (err) {
+        toastMsg(err && err.kmt ? err.message : "That file isn't a layout file.");
+      }
+    });
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && share && !share.hidden && document.activeElement === code) return shareMode(null);
       if (e.key === "Escape" && LAY.editing && document.activeElement !== $("#leName")) LAY.close();
     });
     if (window.desk && desk.on) desk.on("editLayout", () => LAY.open());

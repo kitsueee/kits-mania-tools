@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("desk", {
   bugDetails: () => ipcRenderer.invoke("bugDetails"),
   bugOpen: (title, body) => ipcRenderer.invoke("bugOpen", title, body),
   copyText: (t) => ipcRenderer.invoke("copyText", t),
+  layoutSaveFile: (name, text) => ipcRenderer.invoke("layoutSaveFile", name, text),
+  layoutOpenFile: () => ipcRenderer.invoke("layoutOpenFile"),
   openInOsu: (m) => ipcRenderer.invoke("openInOsu", m),
   playSave: (at, data) => ipcRenderer.invoke("playSave", at, data),
   playLoad: (at) => ipcRenderer.invoke("playLoad", at),

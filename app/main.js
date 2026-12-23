@@ -137,6 +137,7 @@ const DEFAULTS = {
   ffmpegPath: "",
   hubOnStart: true,
   theme: "lavender",
+  baseTheme: "dark",
   // the overlay layout: the one in use, saved ones by name, and its name
   layout: {},
   layouts: {},
@@ -1633,6 +1634,21 @@ ipcMain.handle("copyText", (_e, text) => {
   clipboard.writeText(String(text || ""));
   return true;
 });
+// overlay layouts as files, to share with friends (the overlay checks what's inside)
+ipcMain.handle("layoutSaveFile", async (e, name, text) => {
+  const safe = String(name || "layout").replace(/[\\/:*?"<>|\x00-\x1f]/g, "").trim().slice(0, 40) || "layout";
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Save the layout", defaultPath: path.join(app.getPath("documents"), `${safe}.kmtlayout.json`), filters: [{ name: "Layout", extensions: ["json"] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(text || "").slice(0, 65536));
+  return r.filePath;
+});
+ipcMain.handle("layoutOpenFile", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Open a layout", properties: ["openFile"], filters: [{ name: "Layout", extensions: ["json"] }] });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+  const f = r.filePaths[0];
+  if (fs.statSync(f).size > 65536) return { error: "That file is too big to be a layout." };
+  return { text: fs.readFileSync(f, "utf8") };
+});
 
 // ---------- the map library (Songs folder, with MSD and pattern mix) ----------
 const songsFolder = () => (currentMap && currentMap.songs) || (osuGame && osuGame.folder ? path.join(osuGame.folder, "Songs") : "");
@@ -2618,9 +2634,33 @@ app.whenReady().then(() => {
   globalShortcut.register("CommandOrControl+Alt+A", () => openAnalysis());
   globalShortcut.register("CommandOrControl+Alt+I", () => setIngameMoving(!ingameMoving));
   globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));
+  globalShortcut.register("CommandOrControl+Shift+L", () => editLayout());
+  watchCtrlE();
   check();
   setInterval(check, 3000);
 });
+
+// Ctrl+E opens the analysis of the last play, but only while osu! or one of this app's windows
+// is in front, so other apps keep their Ctrl+E (osu! in front comes from fgwatch, Windows only)
+let ctrlEOn = false, osuInFront = false;
+function updateCtrlE() {
+  const want = osuInFront || !!BrowserWindow.getFocusedWindow();
+  if (want === ctrlEOn) return;
+  if (want) ctrlEOn = globalShortcut.register("CommandOrControl+E", () => openAnalysis());
+  else {
+    globalShortcut.unregister("CommandOrControl+E");
+    ctrlEOn = false;
+  }
+}
+function watchCtrlE() {
+  app.on("browser-window-focus", updateCtrlE);
+  app.on("browser-window-blur", () => setTimeout(updateCtrlE, 50));
+  fgwatch.watch("ctrlE", (fg) => {
+    osuInFront = fgwatch.isOsu(fg) && !fg.minimised;
+    updateCtrlE();
+  });
+  updateCtrlE();
+}
 
 app.on("before-quit", (e) => {
   // the session summary goes to Discord first (not when quitting to install an update)
@@ -2631,6 +2671,7 @@ app.on("before-quit", (e) => {
     return;
   }
   fgwatch.stop();
+  fgwatch.unwatch("ctrlE");
   quitting = true;
   if (tosuChild && settings.closeTosuOnQuit) {
     try {

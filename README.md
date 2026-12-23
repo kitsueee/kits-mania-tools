@@ -83,7 +83,7 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - **Multiplayer:** your place large ("3rd of 6") and the other players smaller, with their scores and accuracy, live and on the results screen
 - **Lazer accuracy** option: judges the play the way osu!lazer does (each long note's start and release judged separately, MAX worth 305). On the results screen it's exact, worked out from the replay osu! saves.
 - Window and overlay modes, upscroll/downscroll for the LN picture, gradients, labels and more in Settings → Counter and Look
-- **Layout editor:** Settings → Look → Edit the layout (or "Edit the overlay layout" in the Ctrl+K palette). Drag any part of the overlay to move it (the hands, the middle column and each line in it, the fingers), make it bigger or smaller with − and +, or hide it. Save layouts by name and switch between them; Default is always there. It works in overlay mode too: the overlay takes clicks while you edit and goes back to click-through when you press Done or Esc.
+- **Layout editor:** Settings → Look → Edit the layout (or "Edit the overlay layout" in the Ctrl+K palette). Drag any part of the overlay to move it (the hands, the middle column and each line in it, the fingers), make it bigger or smaller with − and +, or hide it. Save layouts by name and switch between them; Default is always there. It works in overlay mode too: the overlay takes clicks while you edit and goes back to click-through when you press Done or Esc. **Export** gives a short code (Copy code) or a .json file (Save as file…) to send a friend; **Import** takes a pasted code (Add) or a file (Open a file…) and adds it as a new layout, with " (2)" on the name if you already have one called that. Ctrl+Shift+L opens the editor.
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
 
 ### The hub
@@ -93,7 +93,7 @@ The overlay's toolbar has the **Hub** button and **Copy score**.
 - **Home:** the map you're hovering in osu! with your personal best, the predicted accuracy, MSD, stars and its pattern mix (on 4K maps also MinaCalc's eight skill ratings at your rate: overall, stream, jumpstream, handstream, stamina, jack speed, chordjack and technical, as small bars with the strongest one highlighted); your last play with its accuracy, how it went against the prediction, the density bar coloured by part and the patterns that cost you the most; this session's plays, average, best, new PBs and dan clears; and buttons to show the overlay, copy the score or send it to Discord
 - **Progress**, **Library**, **Music**, **Analysis**, **Map tools**, **Replay renderer** and **Settings**, each a page in the hub. The shortcuts and tray items for them open the hub at that page
 - **Command palette:** press **Ctrl+K** anywhere in the hub and type to jump to a page, a settings section or a command (copy score, send to Discord, preview the hovered map, the practice planner…)
-- **Themes:** pick the accent colour in Settings → Look → Theme (lavender, ocean, mint, rose, amber, crimson or mono)
+- **Themes:** pick the accent colour in Settings → Look → Theme (lavender, ocean, mint, rose, amber, crimson or mono). Settings → Look → Base theme picks the background for the hub, its pages and settings: **Dark**, **Midnight** (pitch black, with a soft glow in the accent colour round the cards) or **Light**. The overlay keeps its own look
 - **Report a bug** (in the sidebar, the Ctrl+K palette or the tray): describe what went wrong and the app adds its version, Windows version, settings and recent errors, with your user folder and webhook left out. **Open as a GitHub issue** opens GitHub's new issue page with all of it filled in; **Copy the report** copies it to paste there yourself. The app never sends anything by itself.
 - The sidebar shows whether tosu is running, Hashi, your Discord webhook, and when there's an update
 
@@ -200,6 +200,8 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 | Ctrl+Alt+B | Move/resize the LN release window (double-click it to lock) |
 | Ctrl+Alt+P | Open Progress and dans |
 | Ctrl+Alt+A | Analyse your last play |
+| Ctrl+E | Analyse your last play (only while osu! or one of this app's windows is in front) |
+| Ctrl+Shift+L | Edit the overlay layout |
 | Ctrl+Alt+I | Move/resize the in-game overlay (double-click it to lock) |
 | Ctrl+K | Command palette (in the hub) |
 
