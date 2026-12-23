@@ -34,6 +34,11 @@ contextBridge.exposeInMainWorld("desk", {
   historySession: () => ipcRenderer.invoke("historySession"),
   historyAll: () => ipcRenderer.invoke("historyAll"),
   historyGet: (at) => ipcRenderer.invoke("historyGet", at),
+  importInfo: () => ipcRenderer.invoke("importInfo"),
+  importPick: () => ipcRenderer.invoke("importPick"),
+  importRun: (o) => ipcRenderer.invoke("importRun", o),
+  importStop: () => ipcRenderer.invoke("importStop"),
+  importUndo: () => ipcRenderer.invoke("importUndo"),
   bugDetails: () => ipcRenderer.invoke("bugDetails"),
   bugOpen: (title, body) => ipcRenderer.invoke("bugOpen", title, body),
   copyText: (t) => ipcRenderer.invoke("copyText", t),
@@ -77,7 +82,7 @@ contextBridge.exposeInMainWorld("desk", {
   lnBarMove: (phase, dx, dy, mode) => ipcRenderer.send("lnBarMove", phase, dx, dy, mode),
   lnBarSetMoving: (on) => ipcRenderer.send("lnBarSetMoving", on),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged", "editLayout"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged", "editLayout", "importProgress"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

@@ -26,6 +26,14 @@
       </div>
     </header>
     <main>
+      <div id="importCard" class="importcard" hidden>
+        <div class="imtext">
+          <b>Your plays from before the app</b>
+          <div class="imnote" id="imNote">Bring in your osu! local scores, so the prediction and these charts don't start empty.</div>
+        </div>
+        <div class="imbtns" id="imBtns"></div>
+        <div class="improg" id="imProg" hidden><i></i></div>
+      </div>
       <section id="overview" class="tab on">
         <div class="tiles" id="tiles"></div>
         <div class="grid">
@@ -59,7 +67,7 @@
         </table></div>
         <p class="hint">Dan course maps are found by their name (dan, course, a dan level). A clear is the course finished with no pauses at 96% or more.</p>
       </section>
-      <div id="empty" hidden>No finished plays saved yet. Play something and it shows up here.</div>
+      <div id="empty" hidden>No finished plays saved yet. Play something and it shows up here, or import your old plays from osu! above.</div>
     </main>
     <div id="tip" hidden></div>
     <script src="js/theme.js"></script>

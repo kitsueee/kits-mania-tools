@@ -135,4 +135,4 @@ function create({ replayDirs, history, load, save }) {
   return { fill, watch, backfill };
 }
 
-module.exports = { create, holdTimes, findReplay };
+module.exports = { create, holdTimes, findReplay, replayCore };

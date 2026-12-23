@@ -13,6 +13,7 @@ const fgwatch = require("./fgwatch");
 const maptools = require("./maptools");
 const localscores = require("./localscores");
 const library = require("./library");
+const importer = require("./importer");
 const convert = require("./convert");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
@@ -88,6 +89,7 @@ const DEFAULTS = {
   tosuPath: "",
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
+  osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
   replayVolume: 80,
   replayHitsoundVolume: 60,
   replayHitsoundSource: "map",
@@ -721,6 +723,77 @@ ipcMain.handle("playLoad", async (_e, at) => {
   return data;
 });
 ipcMain.handle("historyGet", (_e, at) => history.all().find((p) => p.at === +at) || null);
+// ---------- old plays from osu!'s local scores (scores.db), see importer.js ----------
+function importFolder() {
+  const has = (f) => f && fs.existsSync(path.join(f, "scores.db"));
+  const local = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!");
+  const songs = currentMap && currentMap.songs ? path.dirname(currentMap.songs) : null;
+  return [osuGame && osuGame.folder, settings.osuFolder, songs, local].find(has) || null;
+}
+let importJob = null;
+const importSend = (state) => {
+  hubSend("importProgress", state);
+  if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("importProgress", state);
+};
+const importInfo = () => ({ ...importer.info(importFolder(), history, osuGame && osuGame.player), running: !!importJob });
+ipcMain.handle("importInfo", () => importInfo());
+ipcMain.handle("importPick", async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(parent, { title: "Choose your osu! folder (the one with osu!.exe and scores.db)", properties: ["openDirectory"], defaultPath: importFolder() || undefined });
+  if (r.canceled || !r.filePaths[0]) return importInfo();
+  const f = r.filePaths[0];
+  if (!fs.existsSync(path.join(f, "scores.db"))) return { ok: false, reason: "noscores", folder: f };
+  settings.osuFolder = f;
+  saveSettings();
+  return importInfo();
+});
+ipcMain.handle("importRun", async (_e, opts) => {
+  if (importJob) return { error: "An import is already running." };
+  const folder = importFolder();
+  if (!folder) return { error: "Couldn't find your osu! folder. Choose it first." };
+  const songs = [songsFolder(), library.info().songs, path.join(folder, "Songs")].find((f) => f && fs.existsSync(f)) || "";
+  importJob = { stop: false };
+  try {
+    const r = await importer.run({
+      folder,
+      player: (opts && opts.player) || null,
+      songs,
+      libraryMaps: library.list(),
+      history,
+      helper: helperCall,
+      settings: { middle: settings.middle, names: settings.names },
+      savePlay: async (at, data) => {
+        await fs.promises.mkdir(playsDir(), { recursive: true });
+        await fs.promises.writeFile(playFile(at), JSON.stringify(data));
+      },
+      progress: importSend,
+      stop: () => importJob && importJob.stop,
+    });
+    return r;
+  } catch (err) {
+    return { error: `Couldn't import: ${(err && err.message) || err}` };
+  } finally {
+    importJob = null;
+    importSend({ step: "done" });
+    hubSend("historyChanged");
+    if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  }
+});
+ipcMain.handle("importStop", () => {
+  if (importJob) importJob.stop = true;
+  return true;
+});
+ipcMain.handle("importUndo", async () => {
+  if (importJob) return { error: "Wait for the import to finish." };
+  // only the analyses the import made go with them
+  const n = await importer.undo(history, async (at) => {
+    const data = await loadPlay(at);
+    if (data && data.imported) await fs.promises.unlink(playFile(at));
+  });
+  hubSend("historyChanged");
+  if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  return { removed: n };
+});
 ipcMain.handle("playsWithAnalysis", async () => {
   try {
     return (await fs.promises.readdir(playsDir())).filter((n) => /^\d+\.json$/.test(n)).map((n) => +n.slice(0, -5));
@@ -2188,6 +2261,7 @@ ipcMain.on("windowCmd", (e, cmd) => {
   else if (cmd === "openSettingsWindow") openSettingsWindow();
   else if (cmd === "postDiscordMain") send("postDiscord");
   else if (cmd === "progress") openProgressWindow();
+  else if (cmd === "importPlays") openHub("progress", "tab:plays");
   else if (cmd === "analysis") openAnalysis();
   else if (cmd === "tools") openTools();
   else if (cmd === "moveIngame") setIngameMoving(!ingameMoving);

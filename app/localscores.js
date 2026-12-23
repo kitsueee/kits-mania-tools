@@ -60,11 +60,11 @@ function parse(buf) {
       r.i32();
       r.str(); // md5 again
       const player = r.str();
-      r.str(); // replay md5
+      const replayMd5 = r.str();
       const c = { n300: r.i16(), n100: r.i16(), n50: r.i16(), geki: r.i16(), katu: r.i16(), miss: r.i16() };
       const score = r.i32();
-      r.i16(); // combo
-      r.u8(); // perfect
+      const combo = r.i16();
+      const perfect = !!r.u8();
       const mods = r.i32();
       r.str(); // life bar (empty)
       const ticks = r.i64();
@@ -72,7 +72,8 @@ function parse(buf) {
       r.i64(); // online score id
       if (mods & (1 << 23)) r.f64(); // Target Practice
       if (mode !== 3) continue;
-      list.push({ player, acc: maniaAcc(c), score, mods, rate: rateOf(mods), at: Number((ticks - TICKS_EPOCH) / 10000n), counts: [c.geki, c.n300, c.katu, c.n100, c.n50, c.miss] });
+      // (ticks: osu!'s own time stamp, which also names the score's replay in Data\r)
+      list.push({ player, acc: maniaAcc(c), score, mods, rate: rateOf(mods), at: Number((ticks - TICKS_EPOCH) / 10000n), counts: [c.geki, c.n300, c.katu, c.n100, c.n50, c.miss], md5: md5.toLowerCase(), replayMd5, combo, perfect, ticks: ticks.toString() });
     }
     if (list.length) byMd5.set(md5.toLowerCase(), list);
   }
