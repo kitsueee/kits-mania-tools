@@ -64,6 +64,7 @@ contextBridge.exposeInMainWorld("desk", {
   toolsPacks: () => ipcRenderer.invoke("toolsPacks"),
   toolsSplit: (o) => ipcRenderer.invoke("toolsSplit", o),
   toolsMarathon: (o) => ipcRenderer.invoke("toolsMarathon", o),
+  toolsMarathonFolder: (o) => ipcRenderer.invoke("toolsMarathonFolder", o),
   metaPickFolder: () => ipcRenderer.invoke("metaPickFolder"),
   metaScan: (folder) => ipcRenderer.invoke("metaScan", folder),
   metaApply: (o) => ipcRenderer.invoke("metaApply", o),

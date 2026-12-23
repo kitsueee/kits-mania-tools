@@ -97,6 +97,7 @@
     ffmpeg = i.ffmpeg;
     showMap();
     showFfmpeg();
+    showName();
   }
   const needMap = () => {
     if (!map) throw new Error("Hover a map in osu!'s song select first.");
@@ -169,11 +170,131 @@
       if (!rates.length) throw new Error(rateMode === "list" ? "Type at least one rate other than 1x, like 1.1, 1.2." : "Fill in the range, like from 0.8 to 0.9 (1x on its own doesn't count).");
       const folder = what === "folder" ? rateFolder : what === "song" ? map.file.replace(/[\\/][^\\/]+$/, "") : null;
       if (what === "folder" && !folder) throw new Error("Choose a folder first.");
-      const { items: res, refreshed } = await desk.toolsRate({ file: map && map.file, folder, rates, pitch: $("#pitch").checked });
+      const bad = nameProblem($("#rateName").value);
+      if (bad) throw new Error(`Difficulty name: ${bad}`);
+      for (const [k, id] of [["OD", "#rateOD"], ["HP", "#rateHP"]]) if (odhpVal(id) === undefined) throw new Error(`${k} needs to be "keep" or a number from 0 to 10.`);
+      const { items: res, refreshed } = await desk.toolsRate({ file: map && map.file, folder, rates, pitch: $("#pitch").checked, name: $("#rateName").value.trim(), od: odhpVal("#rateOD"), hp: odhpVal("#rateHP") });
       const made = res.filter((r) => !r.skipped).length;
       log(`Made ${made} rate cop${made === 1 ? "y" : "ies"}: ${res.map(fileLine).join(", ")}.${refreshNote(refreshed)}`, "okline");
     })
   );
+
+  // ---------- rate presets ----------
+  // built in, plus the ones you save (kept in settings); picking one fills in the rates above
+  const BUILTIN = [
+    { name: "Slower: 0.8, 0.85, 0.9, 0.95", mode: "list", list: "0.8, 0.85, 0.9, 0.95" },
+    { name: "Faster: 1.05–1.3 every 0.05", mode: "range", from: 1.05, to: 1.3, step: 0.05 },
+    { name: "Big steps: 1.1–1.5 every 0.1", mode: "range", from: 1.1, to: 1.5, step: 0.1 },
+  ];
+  let presets = [], settings = null;
+  function showPresets(pick) {
+    const opt = (v, p) => `<option value="${esc(v)}">${esc(p.name)}</option>`;
+    $("#ratePreset").innerHTML = `<option value="">Choose a preset…</option><optgroup label="Built in">${BUILTIN.map((p, i) => opt(`b${i}`, p)).join("")}</optgroup>${presets.length ? `<optgroup label="Saved">${presets.map((p, i) => opt(`u${i}`, p)).join("")}</optgroup>` : ""}`;
+    $("#ratePreset").value = pick || "";
+    $("#presetDel").hidden = !/^u/.test($("#ratePreset").value);
+  }
+  const presetAt = (v) => (/^b\d+$/.test(v) ? BUILTIN[+v.slice(1)] : /^u\d+$/.test(v) ? presets[+v.slice(1)] : null);
+  $("#ratePreset").addEventListener("change", () => {
+    const p = presetAt($("#ratePreset").value);
+    $("#presetDel").hidden = !/^u/.test($("#ratePreset").value);
+    if (!p) return;
+    if (p.mode === "range") {
+      $("#rFrom").value = p.from ?? "";
+      $("#rTo").value = p.to ?? "";
+      $("#rStep").value = p.step ?? "";
+    } else $("#rates").value = p.list || "";
+    setRateMode(p.mode === "range" ? "range" : "list");
+  });
+  $("#presetSave").addEventListener("click", () => {
+    const name = $("#presetName").value.trim().slice(0, 40);
+    if (!name) return log("Type a name for the preset first.", "err"), $("#presetName").focus();
+    if (!rateList().length) return log("Fill in some rates first (other than 1x).", "err");
+    const p = rateMode === "range" ? { name, mode: "range", from: num("#rFrom"), to: num("#rTo"), step: num("#rStep") > 0 ? num("#rStep") : 0.05 } : { name, mode: "list", list: $("#rates").value.trim() };
+    if (p.mode === "range") {
+      if (!isFinite(p.from)) p.from = p.to;
+      if (!isFinite(p.to)) p.to = p.from;
+    }
+    const at = presets.findIndex((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (at >= 0) presets[at] = p;
+    else presets.push(p);
+    desk.setSettings({ ratePresets: presets });
+    $("#presetName").value = "";
+    showPresets(`u${at >= 0 ? at : presets.length - 1}`);
+    log(`Saved the preset "${esc(name)}".`, "okline");
+  });
+  $("#presetDel").addEventListener("click", () => {
+    const v = $("#ratePreset").value, p = presetAt(v);
+    if (!p || !/^u/.test(v) || !confirm(`Delete the preset "${p.name}"?`)) return;
+    presets.splice(+v.slice(1), 1);
+    desk.setSettings({ ratePresets: presets });
+    showPresets();
+  });
+
+  // ---------- rate copy names, OD and HP ----------
+  // the same checks as the main process (maptools.checkRateName), so mistakes show while typing
+  const FIELDS = ["version", "rate", "bpm", "msd", "pitch"];
+  function nameProblem(tpl) {
+    const t = String(tpl || "");
+    if (!t.trim()) return "The name can't be empty.";
+    if (t.length > 120) return "The name is too long.";
+    const unknown = (t.match(/\{[^{}]*\}/g) || []).map((x) => x.slice(1, -1)).filter((x) => !FIELDS.includes(x.toLowerCase()));
+    if (unknown.length) return `Unknown field {${unknown[0]}}. Use {version}, {rate}, {bpm} or {msd}.`;
+    const bad = t.replace(/\{[^{}]*\}/g, "").match(/[<>:"/\\|?*\x00-\x1f{}]/);
+    if (bad) return /[\x00-\x1f]/.test(bad[0]) ? "The name has a control character in it." : /[{}]/.test(bad[0]) ? `A lone "${bad[0]}" can't be in the name.` : `"${bad[0]}" can't be in the name (Windows doesn't allow it in file names).`;
+    if (!/\{(rate|bpm|msd)\}/i.test(t)) return "Put {rate} or {bpm} in the name, or every copy gets the same name.";
+    return null;
+  }
+  function exampleName(tpl) {
+    const r = rateList()[0] || 1.1, v = map ? map.version : "Hard";
+    let out = tpl.replace(/\{(\w+)\}/g, (_, k) => {
+      k = k.toLowerCase();
+      if (k === "version") return v;
+      if (k === "rate") return String(r);
+      if (k === "bpm") return map && map.bpm ? String(Math.round(map.bpm * r)) : String(Math.round(180 * r));
+      if (k === "msd") return "24.50";
+      if (k === "pitch") return $("#pitch").checked ? "(pitch)" : "";
+      return "";
+    });
+    if ($("#pitch").checked && !/\{pitch\}/i.test(tpl)) out += " (pitch)";
+    return out.replace(/\s+/g, " ").trim();
+  }
+  let nameTimer = null;
+  function showName() {
+    const tpl = $("#rateName").value, bad = nameProblem(tpl);
+    $("#rateName").classList.toggle("bad", !!bad);
+    $("#rateNameHint").classList.toggle("bad", !!bad);
+    $("#rateNameHint").textContent = bad || `Like "${exampleName(tpl)}"${/\{msd\}/i.test(tpl) ? " (the MSD is worked out for each copy)" : ""}`;
+    clearTimeout(nameTimer);
+    if (!bad && settings && settings.rateNameTemplate !== tpl.trim()) nameTimer = setTimeout(() => desk.setSettings({ rateNameTemplate: (settings.rateNameTemplate = tpl.trim()) }), 600);
+  }
+  $("#rateName").addEventListener("input", showName);
+  $("#pitch").addEventListener("change", showName);
+  ["#rates", "#rFrom", "#rTo", "#rStep"].forEach((id) => $(id).addEventListener("input", showName));
+  // "keep" or empty is null, a number 0-10 is itself, anything else is undefined (wrong)
+  function odhpVal(id) {
+    const s = String($(id).value).trim().replace(",", ".");
+    if (!s || s.toLowerCase() === "keep") return null;
+    const n = Number(s);
+    return isFinite(n) && n >= 0 && n <= 10 ? n : undefined;
+  }
+  ["#rateOD", "#rateHP"].forEach((id) => {
+    try {
+      $(id).value = localStorage.getItem(`kmt${id.slice(1)}`) || "";
+    } catch {}
+    $(id).addEventListener("input", () => {
+      $(id).classList.toggle("bad", odhpVal(id) === undefined);
+      try {
+        localStorage.setItem(`kmt${id.slice(1)}`, $(id).value.trim());
+      } catch {}
+    });
+  });
+  desk.getSettings().then((s) => {
+    settings = s || {};
+    presets = Array.isArray(settings.ratePresets) ? settings.ratePresets.filter((p) => p && p.name) : [];
+    showPresets();
+    if (settings.rateNameTemplate && !nameProblem(settings.rateNameTemplate)) $("#rateName").value = settings.rateNameTemplate;
+    showName();
+  });
 
   // ---------- converting charts ----------
   $("#doConvert").addEventListener("click", (e) =>
@@ -220,15 +341,64 @@
   );
 
   // ---------- marathon ----------
+  // each entry: a map summary plus its own rate and cut (from/to as m:ss of the song before the rate)
+  const mmss = (ms) => {
+    const t = Math.max(0, Math.round(ms / 1000));
+    return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  };
+  // "1:23", "1:23.5", "83" -> ms; empty -> null; anything else -> NaN
+  function parseTime(v) {
+    const s = String(v || "").trim().replace(",", ".");
+    if (!s) return null;
+    const m = s.match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/);
+    if (!m) return NaN;
+    return Math.round(((+m[1] || 0) * 60 + +m[2]) * 1000);
+  }
+  const rateOf = (m) => {
+    const r = parseFloat(String(m.rate || "").replace(",", "."));
+    return m.rate === "" || m.rate == null ? 1 : r;
+  };
+  // the song's length in the marathon (after its cut and rate), or a problem with its boxes
+  function entryLen(m) {
+    const r = rateOf(m), from = parseTime(m.from), to = parseTime(m.to);
+    if (!isFinite(r) || r < 0.25 || r > 4) return { bad: "rate 0.25 to 4" };
+    if (Number.isNaN(from) || Number.isNaN(to)) return { bad: "times like 1:30" };
+    const a = from || 0, b = to == null ? m.length + 1500 : to;
+    if (b <= a + 1000) return { bad: "the end needs to be after the start" };
+    return { ms: (b - a) / r };
+  }
+  const diffText = (m) => (m.diff == null ? "" : m.by === "msd" ? `MSD ${(+m.diff).toFixed(1)}` : m.by === "stars" ? `${(+m.diff).toFixed(2)}★` : `${(+m.diff).toFixed(1)} notes/s`);
+  function entryInfo(m) {
+    const l = entryLen(m);
+    return `${m.keys}K · ${l.bad ? `<span class="bad">${esc(l.bad)}</span>` : mmss(l.ms)}${m.diff != null ? ` · <span class="d">${esc(diffText(m))}</span>` : ""}`;
+  }
+  function showTotal() {
+    const lens = marathon.map(entryLen);
+    $("#mVersion").placeholder = `${marathon.length || 5} songs`;
+    $("#marTotal") && ($("#marTotal").textContent = marathon.length && lens.every((l) => !l.bad) ? `About ${mmss(lens.reduce((a, l) => a + l.ms, 0))} of music, plus the gaps.` : "");
+  }
   function showMarathon() {
     $("#marList").innerHTML =
       marathon
         .map(
-          (m, i) => `<li><div class="t">${esc(m.artist)} - ${esc(m.title)} [${esc(m.version)}]<div class="a">${m.keys}K · ${Math.round(m.length / 1000)}s</div></div><button data-up="${i}">↑</button><button data-down="${i}">↓</button><button data-del="${i}">Remove</button></li>`
+          (m, i) => `<li><div class="t">${esc(m.artist)} - ${esc(m.title)} [${esc(m.version)}]<div class="a" data-info="${i}">${entryInfo(m)}</div></div><span class="opts"><label>rate <input data-i="${i}" data-k="rate" type="text" inputmode="decimal" placeholder="1" value="${esc(m.rate || "")}" /></label><label>from <input class="cut" data-i="${i}" data-k="from" type="text" placeholder="0:00" value="${esc(m.from || "")}" /></label><label>to <input class="cut" data-i="${i}" data-k="to" type="text" placeholder="${mmss(m.length + 1500)}" value="${esc(m.to || "")}" /></label></span><button data-up="${i}">↑</button><button data-down="${i}">↓</button><button data-del="${i}">Remove</button></li>`
         )
         .join("") || `<li class="hint">No songs yet.</li>`;
-    $("#mVersion").placeholder = `${marathon.length || 5} songs`;
+    showTotal();
   }
+  $("#marList").addEventListener("input", (e) => {
+    const inp = e.target.closest("input[data-k]");
+    if (!inp) return;
+    const m = marathon[+inp.dataset.i];
+    m[inp.dataset.k] = inp.value.trim();
+    const r = rateOf(m), from = parseTime(m.from), to = parseTime(m.to);
+    const mark = (k, bad) => $(`#marList input[data-i="${inp.dataset.i}"][data-k="${k}"]`).classList.toggle("bad", bad);
+    mark("rate", !(r >= 0.25 && r <= 4));
+    mark("from", Number.isNaN(from));
+    mark("to", Number.isNaN(to) || (to != null && !Number.isNaN(from) && to <= (from || 0) + 1000));
+    $(`[data-info="${inp.dataset.i}"]`).innerHTML = entryInfo(m);
+    showTotal();
+  });
   $("#marList").addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
@@ -238,20 +408,73 @@
     else if (b.dataset.down != null && i < marathon.length - 1) [marathon[i + 1], marathon[i]] = [marathon[i], marathon[i + 1]];
     showMarathon();
   });
+  const entry = (m) => ({ ...m, rate: "", from: "", to: "" });
   $("#marAdd").addEventListener("click", async () => {
-    for (const m of (await desk.toolsPickOsu(true)) || []) marathon.push(m);
+    for (const m of (await desk.toolsPickOsu(true)) || []) marathon.push(entry(m));
     showMarathon();
   });
   $("#marAddCur").addEventListener("click", async () => {
     await refresh();
-    if (current) marathon.push(current), showMarathon();
+    if (current) marathon.push(entry(current)), showMarathon();
     else log("No map is selected in osu! (is tosu running?)", "err");
+  });
+  $("#marClear").addEventListener("click", () => {
+    if (marathon.length && confirm(`Take all ${marathon.length} songs out of the list?`)) marathon.splice(0), showMarathon();
+  });
+  // ordering: by the difficulty number the folder gave, by length, or shuffled
+  function orderList(list, how) {
+    const len = (m) => (entryLen(m).ms != null ? entryLen(m).ms : m.length);
+    if (how === "random") {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+    } else if (how === "short" || how === "long") list.sort((a, b) => (how === "short" ? len(a) - len(b) : len(b) - len(a)));
+    else list.sort((a, b) => (how === "easy" ? (a.diff ?? 0) - (b.diff ?? 0) : (b.diff ?? 0) - (a.diff ?? 0)));
+    return list;
+  }
+  const BY = { msd: "MSD (from your library)", stars: "star rating (from your library)", nps: "notes per second" };
+  $("#marFolder").addEventListener("click", async (e) => {
+    if (busy) return;
+    if (marathon.length && !confirm(`Replace the ${marathon.length} songs in the list with the maps from a folder?`)) return;
+    e.target.disabled = true;
+    try {
+      const r = await desk.toolsMarathonFolder({ hardestOnly: $("#marHardest").checked, noRates: $("#marNoRates").checked });
+      if (!r) return;
+      const list = orderList(r.maps.map((m) => ({ ...entry(m), by: r.by })), $("#marOrder").value);
+      marathon.splice(0, marathon.length, ...list);
+      showMarathon();
+      const left = [r.otherKeys ? `${r.otherKeys} with another key count` : "", r.samesong ? `${r.samesong} other difficult${r.samesong === 1 ? "y" : "ies"} of the same songs` : "", r.rates ? `${r.rates} rate cop${r.rates === 1 ? "y" : "ies"}` : "", r.more ? `${r.more} past the first 200` : ""].filter(Boolean);
+      log(`Filled the list with ${list.length} ${r.keys}K maps from ${esc(fname(r.folder))}, ordered by ${$("#marOrder").selectedOptions[0].textContent.toLowerCase()}${/easy|hard/.test($("#marOrder").value) ? ` (${BY[r.by]})` : ""}.${left.length ? ` Left out: ${left.join(", ")}.` : ""}`, "okline");
+    } catch (err) {
+      log(esc(String(err.message || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")), "err");
+    } finally {
+      e.target.disabled = false;
+    }
+  });
+  // changing the order re-sorts a list that came from a folder (or shuffles it again)
+  $("#marOrder").addEventListener("change", () => {
+    const how = $("#marOrder").value;
+    if (marathon.length < 2 || (/easy|hard/.test(how) && marathon.some((m) => m.diff == null))) return;
+    orderList(marathon, how);
+    showMarathon();
+  });
+  $("#mGapUnit").addEventListener("change", () => {
+    const beats = $("#mGapUnit").value === "beats";
+    $("#mGap").step = beats ? "1" : "0.5";
+    if (beats && +$("#mGap").value === 3) $("#mGap").value = 8;
+    else if (!beats && +$("#mGap").value === 8) $("#mGap").value = 3;
   });
   $("#doMarathon").addEventListener("click", (e) =>
     job(e.target, async () => {
       if (marathon.length < 2) throw new Error("Add at least two maps.");
-      const { items: res, refreshed } = await desk.toolsMarathon({ files: marathon.map((m) => m.file), gap: (+$("#mGap").value || 0) * 1000, title: $("#mTitle").value.trim(), artist: $("#mArtist").value.trim(), creator: $("#mCreator").value.trim(), version: $("#mVersion").value.trim(), od: $("#mOD").value, hp: $("#mHP").value });
-      log(`Made a ${res[0].minutes}-minute marathon of ${res[0].songs} songs: ${fileLine(res[0])}.${refreshNote(refreshed)}`, "okline");
+      marathon.forEach((m, i) => {
+        const l = entryLen(m);
+        if (l.bad) throw new Error(`Song ${i + 1} (${m.title}): ${l.bad}.`);
+      });
+      const songs = marathon.map((m) => ({ file: m.file, rate: rateOf(m), from: parseTime(m.from), to: parseTime(m.to) }));
+      const { items: res, refreshed } = await desk.toolsMarathon({ songs, gap: +$("#mGap").value || 0, gapUnit: $("#mGapUnit").value === "beats" ? "beats" : "s", pitch: $("#mPitch").checked, title: $("#mTitle").value.trim(), artist: $("#mArtist").value.trim(), creator: $("#mCreator").value.trim(), version: $("#mVersion").value.trim(), od: $("#mOD").value, hp: $("#mHP").value });
+      log(`Made a ${mmss(res[0].ms)} marathon of ${res[0].songs} songs: ${fileLine(res[0])}.${refreshNote(refreshed)}`, "okline");
     })
   );
 
