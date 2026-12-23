@@ -115,7 +115,7 @@
   function showRange(el) {
     const out = el.parentElement.querySelector("output");
     if (out) out.textContent = `${el.value}%`;
-    if (el.dataset.key === "bgBlur") out.textContent = `${el.value}px`;
+    if (el.dataset.key === "bgBlur" || el.dataset.key === "igMargin") out.textContent = `${el.value}px`;
   }
 
   function set(patch) {
@@ -245,6 +245,8 @@
     if (cmd === "update") return checkAppUpdate(b);
     if (cmd === "moveLnBar") return desk.lnBarSetMoving && desk.lnBarSetMoving(true);
     if (cmd === "pickHashi") return desk.pickHashi && desk.pickHashi().then(showHashi);
+    if (cmd === "vaultOpen") return desk.vaultOpen && desk.vaultOpen().then((ok) => ok || toast("Couldn't open the folder"));
+    if (cmd === "vaultPick") return desk.vaultPick && desk.vaultPick().then(showVault);
     desk.windowCmd(cmd);
   });
   document.addEventListener("keydown", (e) => {
@@ -256,6 +258,11 @@
     if (el) el.textContent = r && r.path ? r.path : "not found. Is Hashi installed? Choose Hashi.exe";
   }
   if (desk.hashiStatus) desk.hashiStatus().then(showHashi).catch(() => {});
+  function showVault(v) {
+    const el = $("#vaultPath");
+    if (el && v) el.textContent = v.dir + (v.isDefault ? "  (the default)" : "");
+  }
+  if (desk.vaultInfo) desk.vaultInfo().then(showVault).catch(() => {});
 
   async function checkAppUpdate(button) {
     if (!desk.updateApp) return toast("Updates are only available in the installed Windows app");
@@ -487,7 +494,7 @@
     const s = {
       tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
       mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
-      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, starRating: "stable", showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, hubOnStart: true, toolsRefresh: true, theme: "lavender", baseTheme: "dark", ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: false, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85),
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, starRating: "stable", showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, hubOnStart: true, toolsRefresh: true, theme: "lavender", baseTheme: "dark", ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: false, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85), igPlace: "free", igMargin: 16, igMap: false, igMsd: false, igBpm: false, igDensity: false, replayVault: true,
     };
     return {
       getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),

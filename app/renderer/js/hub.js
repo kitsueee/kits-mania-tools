@@ -39,6 +39,7 @@
         frameFor("analysis", `analysis.html?at=${at}`);
       }
     } else if (page === "replay" && typeof arg === "string" && arg.startsWith("preview:")) frameFor("replay", `replay.html?preview=${encodeURIComponent(arg.slice(8))}`);
+    else if (page === "replay" && typeof arg === "string" && arg.startsWith("vault:")) frameFor("replay", `replay.html?replay=${encodeURIComponent(arg.slice(6))}`);
     else if (PAGE_SRC[page]) {
       const el = document.querySelector(`.page[data-page="${page}"] iframe`);
       if (!el) frameFor(page, PAGE_SRC[page]);

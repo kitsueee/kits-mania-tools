@@ -90,6 +90,9 @@ const DEFAULTS = {
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
   osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
+  replayVault: true,
+  replayVaultDir: "",
+  replayVaultOld: [],
   replayVolume: 80,
   replayHitsoundVolume: 60,
   replayHitsoundSource: "map",
@@ -151,6 +154,8 @@ const DEFAULTS = {
   ingamePlace: null,
   ingameMenus: false,
   ingameOpacity: 80,
+  igPlace: "free", // "free" (where you dragged it) | "tl" | "tr" | "bl" | "br" (corners of osu!) | "left" | "right" (beside osu!)
+  igMargin: 16,
   igAcc: true,
   igPP: true,
   igCombo: true,
@@ -160,6 +165,10 @@ const DEFAULTS = {
   igPB: true,
   igPred: false,
   igDan: false,
+  igMap: false,
+  igMsd: false,
+  igBpm: false,
+  igDensity: false,
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",
@@ -418,7 +427,23 @@ function osuArea() {
 function ingameBounds() {
   const a = osuArea(), p = settings.ingamePlace || { fx: 0.015, fy: 0.12, w: 250, h: 210 };
   const w = Math.max(160, Math.round(p.w || 250)), h = Math.max(90, Math.round(p.h || 210));
-  return { width: w, height: h, x: Math.round(a.x + p.fx * a.width), y: Math.round(a.y + p.fy * a.height) };
+  const place = settings.igPlace || "free", m = Math.max(0, Math.min(400, Math.round(+settings.igMargin || 0)));
+  if (place === "free") return { width: w, height: h, x: Math.round(a.x + p.fx * a.width), y: Math.round(a.y + p.fy * a.height) };
+  let x, y;
+  if (place === "left" || place === "right") {
+    // beside the osu! window, level with its top, kept on the screen osu! is on
+    x = place === "left" ? a.x - w - m : a.x + a.width + m;
+    y = a.y;
+    try {
+      const d = screen.getDisplayMatching({ x: Math.round(a.x), y: Math.round(a.y), width: Math.max(1, Math.round(a.width)), height: Math.max(1, Math.round(a.height)) }).bounds;
+      x = Math.max(d.x, Math.min(d.x + d.width - w, x));
+      y = Math.max(d.y, Math.min(d.y + d.height - h, y));
+    } catch {}
+  } else {
+    x = place === "tl" || place === "bl" ? a.x + m : a.x + a.width - w - m;
+    y = place === "tl" || place === "tr" ? a.y + m : a.y + a.height - h - m;
+  }
+  return { width: w, height: h, x: Math.round(x), y: Math.round(y) };
 }
 function openIngame() {
   if (ingameWin && !ingameWin.isDestroyed()) return;
@@ -486,7 +511,7 @@ ipcMain.on("ingame", (_e, data) => {
     ingameActive = active;
     updateIngame();
   }
-  if (ingameWin && !ingameWin.isDestroyed() && ingameWin.isVisible()) ingameWin.webContents.send("ingame", { ...data, opacity: settings.ingameOpacity, show: { acc: settings.igAcc !== false, pp: settings.igPP !== false, combo: settings.igCombo !== false, ur: settings.igUR !== false, judgements: settings.igJudgements !== false, hands: !!settings.igHands, pb: settings.igPB !== false, pred: settings.igPred !== false, dan: !!settings.igDan } });
+  if (ingameWin && !ingameWin.isDestroyed() && ingameWin.isVisible()) ingameWin.webContents.send("ingame", { ...data, opacity: settings.ingameOpacity, show: { acc: settings.igAcc !== false, pp: settings.igPP !== false, combo: settings.igCombo !== false, ur: settings.igUR !== false, judgements: settings.igJudgements !== false, hands: !!settings.igHands, pb: settings.igPB !== false, pred: settings.igPred !== false, dan: !!settings.igDan, map: !!settings.igMap, msd: !!settings.igMsd, bpm: !!settings.igBpm, density: !!settings.igDensity } });
 });
 ipcMain.on("ingameSetMoving", (_e, on) => setIngameMoving(on));
 ipcMain.on("ingameMove", (_e, phase, dx, dy, mode) => {
@@ -497,10 +522,17 @@ ipcMain.on("ingameMove", (_e, phase, dx, dy, mode) => {
     if (mode === "resize") ingameWin.setBounds({ x: b.x, y: b.y, width: Math.max(160, Math.round(b.width + dx)), height: Math.max(90, Math.round(b.height + dy)) });
     else ingameWin.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height });
   } else if (phase === "end") {
+    const from = ingameFrom;
     ingameFrom = null;
     const b = ingameWin.getBounds(), a = osuArea();
     settings.ingamePlace = { fx: (b.x - a.x) / a.width, fy: (b.y - a.y) / a.height, w: b.width, h: b.height };
+    // dragging it somewhere else means it goes where you put it from now on (resizing keeps the corner)
+    if (from && (b.x !== from.x || b.y !== from.y) && b.width === from.width && b.height === from.height && (settings.igPlace || "free") !== "free") {
+      settings.igPlace = "free";
+      send("settings", settings);
+    }
     saveSettings();
+    if ((settings.igPlace || "free") !== "free") ingameWin.setBounds(ingameBounds());
   }
 });
 
@@ -711,11 +743,62 @@ const replayDataDirs = () => {
   const roots = [osuGame && osuGame.folder, settings.replayFolder && path.dirname(settings.replayFolder), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!")].filter(Boolean);
   return [...new Set(roots.map((r) => path.join(path.resolve(String(r)), "Data", "r")))];
 };
-const holdsJob = require("./holds").create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay });
+// the replay vault: a copy of each play's replay (see holds.js), in a folder you can change
+const vaultDefault = () => path.join(app.getPath("userData"), "Replay vault");
+const vaultRoot = () => path.resolve(String(settings.replayVaultDir || vaultDefault()));
+const vaultDir = () => (settings.replayVault === false ? null : vaultRoot());
+const holdsMod = require("./holds");
+const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir });
+const wantsReplay = (data) => !data.holds || (settings.replayVault !== false && !data.vaultFile);
+// the .osu file of a map from its checksum: the library's list, or the map open in osu! now
+async function mapFileFor(checksum) {
+  const cs = String(checksum || "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(cs)) return null;
+  try {
+    const m = library.list().find((x) => x.md5 === cs && fs.existsSync(x.file));
+    if (m) return m.file;
+  } catch {}
+  if (currentMap && currentMap.file) {
+    try {
+      if (crypto.createHash("md5").update(await fs.promises.readFile(currentMap.file)).digest("hex") === cs) return currentMap.file;
+    } catch {}
+  }
+  return null;
+}
+ipcMain.handle("vaultInfo", () => ({ on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir }));
+ipcMain.handle("vaultOpen", async () => {
+  const dir = vaultRoot();
+  await fs.promises.mkdir(dir, { recursive: true }).catch(() => {});
+  const err = await shell.openPath(dir);
+  return !err;
+});
+ipcMain.handle("vaultPick", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Choose the replay vault folder", defaultPath: vaultRoot(), properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return { on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir };
+  const old = vaultRoot();
+  // replays already in the old folder can still be watched
+  settings.replayVaultOld = [old, ...(settings.replayVaultOld || []).filter((d) => d !== old)].slice(0, 10);
+  settings.replayVaultDir = r.filePaths[0];
+  saveSettings();
+  send("settings", settings);
+  return { on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir };
+});
+// reads a replay from the vault (the folder now, or one it was in before), and finds its map
+ipcMain.handle("readVaultReplay", async (_e, file) => {
+  const full = path.resolve(String(file || ""));
+  const roots = [vaultRoot(), vaultDefault(), ...(settings.replayVaultOld || [])].map((d) => path.resolve(String(d)));
+  if (path.extname(full).toLowerCase() !== ".osr" || !roots.some((d) => full.startsWith(d + path.sep))) throw new Error("That replay isn't in the replay vault.");
+  const bytes = await fs.promises.readFile(full);
+  let hash = null;
+  try {
+    hash = holdsMod.parseOsr(bytes).beatmapHash;
+  } catch {}
+  return { bytes: new Uint8Array(bytes), name: path.basename(full), map: await mapFileFor(hash) };
+});
 ipcMain.handle("playSave", async (_e, at, data) => {
   if (!isFinite(+at) || !data || typeof data !== "object") return false;
   await savePlay(at, data);
-  if (!data.holds) holdsJob.watch(at);
+  if (wantsReplay(data)) holdsJob.watch(at);
   return true;
 });
 ipcMain.handle("playLoad", async (_e, at) => {
@@ -724,7 +807,7 @@ ipcMain.handle("playLoad", async (_e, at) => {
   if (rec && rec.partial) return null;
   const data = await loadPlay(at);
   // a play that missed its replay: look again now (an open analysis updates when it's found)
-  if (data && !data.holds && Array.isArray(data.notes)) holdsJob.fill(at).catch(() => {});
+  if (data && wantsReplay(data) && Array.isArray(data.notes)) holdsJob.fill(at).catch(() => {});
   return data;
 });
 ipcMain.handle("historyGet", (_e, at) => history.all().find((p) => p.at === +at) || null);
@@ -2498,6 +2581,10 @@ ipcMain.on("setSettings", (_e, patch) => {
   if (patch.lnBar === true) openLnBar();
   if (patch.ingame === true) openIngame();
   if (patch.ingame === false) closeIngame();
+  if ("igPlace" in patch || "igMargin" in patch) {
+    if (ingameWin && !ingameWin.isDestroyed() && !ingameFrom) ingameWin.setBounds(ingameBounds());
+    updateIngame();
+  }
   if (patch.lnBar === false) closeLnBar();
   if (patch.lnBarStyle && lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.webContents.send("lnbarStyle", patch.lnBarStyle);
   send("settings", settings);
