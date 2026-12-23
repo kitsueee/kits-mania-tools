@@ -180,6 +180,7 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 - The song name links to the map's osu! page (which has the osu!direct button)
 
 ### Replay renderer
+- **Skins:** a list of every skin in osu!'s Skins folder; the one you pick is used every time after that (or osu!'s current skin, or any other folder)
 - Plays osu!mania `.osr` replays with your skin, laid out the way osu! does (hit position, column widths, upscroll, hold bodies, judgements)
 - Combo numbers in your skin's combo font, and hitsounds (the map's, then your skin's, or "Skin only")
 - **Key overlay:** each key lights up while held, with its press count, and keys per second

@@ -243,12 +243,12 @@
   }
 
   // horizontal bars: [{label, value, n}]
-  function barChart(el, rows, fmt = (v) => pct(v)) {
+  function barChart(el, rows, fmt = (v) => pct(v), opts = {}) {
     legend(el, []);
     if (!rows.length) return noData(el);
     const { c, g, w, h } = canvasIn(el);
     g.font = "600 12px Outfit, Segoe UI, sans-serif";
-    const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = 64;
+    const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = opts.counts ? 132 : 64;
     const lo = Math.max(0, Math.floor(Math.min(...rows.map((r) => r.value)) - 1)), hi = 100;
     const band = Math.min(30, (h - 6) / rows.length), bh = Math.max(8, band - 8);
     const X = (v) => L + ((v - lo) / (hi - lo)) * (w - L - R);
@@ -261,12 +261,22 @@
       g.fillText(r.label, L - 8, y + bh / 2);
       g.fillStyle = css("--s1");
       const x1 = Math.max(L + 4, X(r.value));
+      // a value from only a play or two is drawn fainter
+      if (opts.counts && r.n < 3) g.globalAlpha = r.n === 1 ? 0.4 : 0.65;
       g.beginPath();
       g.roundRect(L, y, x1 - L, bh, [0, 4, 4, 0]);
       g.fill();
+      g.globalAlpha = 1;
       g.fillStyle = css("--text");
       g.textAlign = "left";
-      g.fillText(fmt(r.value), x1 + 6, y + bh / 2);
+      const vt = fmt(r.value);
+      g.fillText(vt, x1 + 6, y + bh / 2);
+      if (opts.counts) {
+        g.fillStyle = css("--dim");
+        g.font = "500 11px Outfit, Segoe UI, sans-serif";
+        g.fillText(`${r.n} play${r.n === 1 ? "" : "s"}`, x1 + 12 + g.measureText(vt).width + 4, y + bh / 2);
+        g.font = "600 12px Outfit, Segoe UI, sans-serif";
+      }
       hits.push({ y0: y - 4, y1: y + bh + 4, r });
     });
     c.onmousemove = (e) => {
@@ -368,22 +378,21 @@
       });
     $("#cFing").closest(".card").querySelector(".sub").textContent = keys ? `${keys}K, average over the range` : "average over the range";
     barChart($("#cFing"), [...f.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => ({ label: v.label, value: avg(v.vs), n: v.vs.length })));
-    // rates in steps of 0.05, or 0.1 / 0.25 when there'd be too many rows to read
-    const rateRows = (step) => {
-      const m = new Map();
-      for (const p of ps) {
-        if (p.acc == null) continue;
-        const k = Math.round(Math.round(playRate(p) / step) * step * 100) / 100;
-        if (!m.has(k)) m.set(k, []);
-        m.get(k).push(p.acc);
-      }
-      return [...m.entries()].sort((a, b) => a[0] - b[0]);
-    };
-    let rstep = 0.05, rrows = rateRows(rstep);
-    if (rrows.length > 14) rrows = rateRows((rstep = 0.1));
-    if (rrows.length > 14) rrows = rateRows((rstep = 0.25));
-    sub("#cRate", `average accuracy at each rate${rstep > 0.05 ? `, in steps of ${rstep}` : ""}`);
-    barChart($("#cRate"), rrows.map(([k, vs]) => ({ label: `${rstep > 0.05 ? "~" : ""}${+k.toFixed(2)}x`, value: avg(vs), n: vs.length })));
+    // every rate you've played, each on its own row: the card grows to fit them, and spans the
+    // width when there are many
+    const rm = new Map();
+    for (const p of ps) {
+      if (p.acc == null) continue;
+      const k = Math.round(playRate(p) * 100) / 100;
+      if (!rm.has(k)) rm.set(k, []);
+      rm.get(k).push(p.acc);
+    }
+    const rrows = [...rm.entries()].sort((a, b) => a[0] - b[0]);
+    const rateEl = $("#cRate");
+    rateEl.closest(".card").classList.toggle("wide", rrows.length > 12);
+    rateEl.style.height = `${Math.max(220, rrows.length * 24 + 8)}px`;
+    sub("#cRate", `average accuracy at each rate · ${rrows.length} rate${rrows.length === 1 ? "" : "s"}`);
+    barChart(rateEl, rrows.map(([k, vs]) => ({ label: `${k.toFixed(2)}x`, value: avg(vs), n: vs.length })), (v) => pct(v), { counts: true });
     timeChart($("#cRel"), [{ name: "Release", color: s3, points: byDay(ps, (p) => p.release && p.release.abs) }], { fmt: (v) => `${v.toFixed(1)}ms`, minPad: 1 });
   }
 
