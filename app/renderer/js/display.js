@@ -1178,8 +1178,8 @@
       .replace(/[\u0000-\u001f\u007f<>]/g, "")
       .replace(/ \(changed\)$/, "")
       .trim()
-      .slice(0, 40) || "Imported layout";
-    return { name, layout: out };
+      .slice(0, 40);
+    return { name: name && name !== "__proto__" ? name : "Imported layout", layout: out };
   }
   const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   async function pipeBytes(bytes, stream) {
