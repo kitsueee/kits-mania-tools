@@ -1,7 +1,8 @@
 // Where a skin's files are when tosu can't hand them over. tosu reads them from stable's Skins
-// folder; lazer keeps skins inside its own database and file store, which tosu (and we) can't
-// read by name. So for lazer the skin is looked for, by its name, in:
+// folder; lazer keeps skins inside its own database and file store, which tosu can't read. So for
+// lazer the skin is looked for, by its name, in:
 //   1. the folder or .osk picked in Settings ("lazer skin"),
+//   then lazer's own database (lazerrealm.js), which has every skin imported into lazer,
 //   2. a folder in stable's Skins folder with the same name (most lazer skins came from there),
 //   3. an .osk in lazer's "exports" folder with the same name (Settings > Skin > Export in lazer).
 // Everything here only reads.
@@ -80,8 +81,10 @@ function readDirIndex(dir) {
   return out;
 }
 
+const lazerRealm = require("./lazerrealm").create();
+
 function create({ skinsDir, lazerFolder, picked }) {
-  let cur = { key: null, src: null };
+  let cur = { key: null, src: null, at: 0 };
 
   function candidates(name) {
     const want = norm(name);
@@ -123,15 +126,18 @@ function create({ skinsDir, lazerFolder, picked }) {
   // the source for a skin name, or null; a picked skin is used whatever lazer's skin is called
   function source(name) {
     const key = `${name}|${picked() || ""}`;
-    if (cur.key === key) return cur.src;
+    // looked up again now and then, for a skin imported or edited in lazer since
+    if (cur.key === key && Date.now() - cur.at < 30000) return cur.src;
     let src = null;
-    for (const c of candidates(name)) {
+    const lz = !picked() && lazerFolder();
+    if (lz) src = lazerRealm.find(lz, name);
+    if (!src) for (const c of candidates(name)) {
       try {
         const s = open(c);
         if (s.has("skin.ini") || [...["mania-note1.png", "mania-note1@2x.png"]].some((r) => s.has(r))) { src = s; break; }
       } catch {}
     }
-    cur = { key, src };
+    cur = { key, src, at: Date.now() };
     return src;
   }
 
@@ -146,7 +152,7 @@ function create({ skinsDir, lazerFolder, picked }) {
       if (!s || !r || r.split("/").includes("..") || !s.has(r)) return null;
       return new Uint8Array(s.read(r));
     },
-    reset() { cur = { key: null, src: null }; },
+    reset() { cur = { key: null, src: null, at: 0 }; },
   };
 }
 
