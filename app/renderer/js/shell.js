@@ -247,6 +247,8 @@
     if (cmd === "pickHashi") return desk.pickHashi && desk.pickHashi().then(showHashi);
     if (cmd === "vaultOpen") return desk.vaultOpen && desk.vaultOpen().then((ok) => ok || toast("Couldn't open the folder"));
     if (cmd === "vaultPick") return desk.vaultPick && desk.vaultPick().then(showVault);
+    if (cmd === "lazerSkinPick") return desk.lazerSkinPick && desk.lazerSkinPick(false).then(showLazerSkin);
+    if (cmd === "lazerSkinClear") return desk.lazerSkinPick && desk.lazerSkinPick(true).then(showLazerSkin);
     desk.windowCmd(cmd);
   });
   document.addEventListener("keydown", (e) => {
@@ -263,6 +265,11 @@
     if (el && v) el.textContent = v.dir + (v.isDefault ? "  (the default)" : "");
   }
   if (desk.vaultInfo) desk.vaultInfo().then(showVault).catch(() => {});
+  function showLazerSkin(v) {
+    const el = $("#lazerSkinPath");
+    if (el && v) el.textContent = v.picked || "Found by name";
+  }
+  if (desk.lazerSkinStatus) desk.lazerSkinStatus().then(showLazerSkin).catch(() => {});
 
   async function checkAppUpdate(button) {
     if (!desk.updateApp) return toast("Updates are only available in the installed Windows app");

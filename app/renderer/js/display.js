@@ -29,6 +29,7 @@
     showPauses: true,
     showMods: true,
     lazerAcc: false,
+    lazerSkinPath: "",
     starRating: "stable",
     showCleared: true,
     showMulti: true,
@@ -253,6 +254,7 @@
     requestPP(stateNum === 7 && !wasResults);
     const set = d.settings || {};
     st.skinName = (set.skin && set.skin.name) || "";
+    st.lazer = /lazer/i.test(d.client || "");
     st.upscroll = !!(set.mania && set.mania.scrollDirection && /up/i.test(set.mania.scrollDirection.name || ""));
     requestSkinArt();
     st.dirty = true;
@@ -768,11 +770,11 @@
   // ---- the skin's long note art, for the release picture ----
   function requestSkinArt() {
     if (!window.SkinArt || !st.map || st.map.mode !== 3 || !st.skinName) return;
-    const key = `${st.skinName}|${st.map.keys}`;
+    const key = `${st.skinName}|${st.map.keys}|${st.lazer ? "lazer" : ""}|${settings.lazerSkinPath || ""}`;
     if (st.skinArtKey === key) return;
     st.skinArtKey = key;
     st.skinArt = null;
-    window.SkinArt.get(HOST, st.skinName, st.map.keys).then((cols) => {
+    window.SkinArt.get(HOST, st.skinName, st.map.keys, st.lazer).then((cols) => {
       if (st.skinArtKey !== key) return;
       st.skinArt = cols;
       st.dirty = true;
@@ -1022,7 +1024,12 @@
   // ---- settings come from the app ----
   function applySettings(v) {
     if (!v || typeof v !== "object") return;
+    const oldSkin = settings.lazerSkinPath;
     for (const k of Object.keys(settings)) if (k in v) settings[k] = v[k];
+    if (settings.lazerSkinPath !== oldSkin && window.SkinArt) {
+      window.SkinArt.reset();
+      requestSkinArt();
+    }
     settings.fillFrom = Math.max(0, Math.min(99, +settings.fillFrom || 0));
     applyLook();
     st.dirty = true;

@@ -12,19 +12,51 @@
     return mirrored % 2 === 0 ? "1" : "2";
   }
 
-  async function iniText(host, skin) {
-    if (iniCache.key === skin) return iniCache.text;
+  // where the skin's files come from: tosu (stable's Skins folder), or, for lazer, a skin folder or
+  // .osk on this PC that the app found by the skin's name (main.js, skinsource.js)
+  function tosuSource(host, skin) {
+    const q = `?s=${encodeURIComponent(skin)}`;
+    const url = (rel) => `http://${host}/files/skin/${rel.split("/").map(encodeURIComponent).join("/")}${q}`;
+    return {
+      key: `tosu|${skin}`,
+      async text(rel) {
+        try {
+          const r = await fetch(url(rel), { cache: "no-store" });
+          return r.ok ? await r.text() : null;
+        } catch {
+          return null;
+        }
+      },
+      image: (rel) => load(url(rel)),
+    };
+  }
+  function localSource(skin) {
+    const bytes = (rel) => (window.desk && desk.lazerSkinFile ? desk.lazerSkinFile(skin, rel).catch(() => null) : Promise.resolve(null));
+    return {
+      key: `local|${skin}`,
+      async text(rel) {
+        const b = await bytes(rel);
+        return b ? new TextDecoder().decode(b) : null;
+      },
+      async image(rel) {
+        const b = await bytes(rel);
+        if (!b) return null;
+        return load(URL.createObjectURL(new Blob([b], { type: "image/png" })));
+      },
+    };
+  }
+
+  async function iniText(src) {
+    if (iniCache.key === src.key) return iniCache.text;
     let text = "";
     for (const name of ["skin.ini", "Skin.ini", "SKIN.INI"]) {
-      try {
-        const r = await fetch(`http://${host}/files/skin/${name}?s=${encodeURIComponent(skin)}`, { cache: "no-store" });
-        if (r.ok) {
-          text = await r.text();
-          break;
-        }
-      } catch {}
+      const t = await src.text(name);
+      if (t != null) {
+        text = t;
+        break;
+      }
     }
-    iniCache = { key: skin, text };
+    iniCache = { key: src.key, text };
     return text;
   }
 
@@ -216,21 +248,20 @@
   }
 
   // first of a name's files that exists: @2x before plain, as the game prefers
-  async function find(host, skin, names) {
+  async function find(src, names) {
     for (const name of names) {
       if (!name) continue;
       const clean = name.replace(/\\/g, "/").replace(/\.png$/i, "");
       for (const v of [`${clean}@2x.png`, `${clean}.png`]) {
-        const path = v.split("/").map(encodeURIComponent).join("/");
-        const got = await load(`http://${host}/files/skin/${path}?s=${encodeURIComponent(skin)}`);
+        const got = await src.image(v);
         if (got) return got;
       }
     }
     return null;
   }
 
-  async function columns(host, skin, keys) {
-    const ini = maniaSection(await iniText(host, skin), keys);
+  async function columns(src, keys) {
+    const ini = maniaSection(await iniText(src), keys);
     const style = (c) => {
       const v = ini[`NoteBodyStyle${c}`] ?? ini.NoteBodyStyle;
       const n = parseInt(v, 10);
@@ -242,9 +273,9 @@
       const s = suffix(keys, c);
       const ref = (k) => ini[`NoteImage${c}${k}`];
       const both = (k, base) => [ref(k) && `${ref(k)}-0`, ref(k), `${base}-0`, base];
-      const head = (await find(host, skin, both("H", `mania-note${s}H`))) || (await find(host, skin, both("", `mania-note${s}`)));
-      const body = await find(host, skin, both("L", `mania-note${s}L`));
-      let tail = await find(host, skin, both("T", `mania-note${s}T`));
+      const head = (await find(src, both("H", `mania-note${s}H`))) || (await find(src, both("", `mania-note${s}`)));
+      const body = await find(src, both("L", `mania-note${s}L`));
+      let tail = await find(src, both("T", `mania-note${s}T`));
       const tailIsHead = !tail;
       if (!tail) tail = head;
       out.push({ head, body, tail, tailIsHead, suffix: s, bodyStyle: style(c) });
@@ -255,16 +286,22 @@
   window.SkinArt = {
     // Load any skin image and convert TIFF data mislabeled as PNG for canvas use.
     loadImage(url) { return load(url); },
-    // resolves to per-column art, or null when tosu can't serve the skin (lazer, default skin)
-    get(host, skin, keys) {
-      const key = `${skin}|${keys}`;
+    // resolves to per-column art, or null when the skin's files can't be found (a lazer skin that
+    // isn't on this PC as a folder or .osk, or a built-in skin). lazer: tosu can't read its skins
+    get(host, skin, keys, lazer) {
+      const key = `${lazer ? "L" : "S"}|${skin}|${keys}`;
       if (!cache.has(key)) {
-        cache.set(
-          key,
-          columns(host, skin, keys).then((cols) => (cols.some((c) => c.head || c.body) ? cols : null)).catch(() => null)
-        );
+        const usable = (cols) => (cols && cols.some((c) => c.head || c.body) ? cols : null);
+        const viaTosu = () => columns(tosuSource(host, skin), keys).then(usable).catch(() => null);
+        const viaLocal = () => columns(localSource(skin), keys).then(usable).catch(() => null);
+        cache.set(key, lazer ? viaLocal() : viaTosu().then((c) => c || viaLocal()));
       }
       return cache.get(key);
+    },
+    // forget what was found, after a different skin is picked in Settings
+    reset() {
+      cache.clear();
+      iniCache = { key: null, text: null };
     },
     suffix,
   };

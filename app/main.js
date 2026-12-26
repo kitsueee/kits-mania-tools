@@ -90,6 +90,7 @@ const DEFAULTS = {
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
   osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
+  lazerSkinPath: "", // a skin folder or .osk to use for lazer's long note pictures
   lazerFolder: "", // osu!lazer's folder, when it isn't the usual %APPDATA%\osu
   replaySkin: "", // the skin the Replay renderer uses: one in osu!'s Skins folder, or "" for osu!'s current skin
   replayVault: true,
@@ -2721,6 +2722,28 @@ ipcMain.handle("skinFiles", async (_e, name) => {
   return out;
 });
 ipcMain.handle("skinFile", async (_e, name, rel) => new Uint8Array(await fs.promises.readFile(skinPath(name, rel).full)));
+// lazer's skin, which tosu can't read: a skin folder or .osk with the same name, or the one picked
+const lazerSkins = require("./skinsource").create({
+  skinsDir: () => skinsDir(),
+  lazerFolder: () => lazerimport.findFolder(settings.lazerFolder),
+  picked: () => settings.lazerSkinPath || null,
+});
+ipcMain.handle("lazerSkinInfo", (_e, name) => { try { return lazerSkins.info(String(name || "")); } catch { return null; } });
+ipcMain.handle("lazerSkinFile", (_e, name, rel) => { try { return lazerSkins.file(String(name || ""), rel); } catch { return null; } });
+ipcMain.handle("lazerSkinStatus", () => ({ picked: settings.lazerSkinPath || "" }));
+ipcMain.handle("lazerSkinPick", async (e, clear) => {
+  if (clear) settings.lazerSkinPath = "";
+  else {
+    const parent = BrowserWindow.fromWebContents(e.sender) || win;
+    const r = await dialog.showOpenDialog(parent, { title: "Choose your lazer skin: its folder, or an .osk file", defaultPath: skinsDir() || undefined, properties: ["openFile", "openDirectory"], filters: [{ name: "osu! skin", extensions: ["osk"] }] });
+    if (r.canceled || !r.filePaths[0]) return { picked: settings.lazerSkinPath || "" };
+    settings.lazerSkinPath = r.filePaths[0];
+  }
+  lazerSkins.reset();
+  saveSettings();
+  send("settings", settings);
+  return { picked: settings.lazerSkinPath || "" };
+});
 ipcMain.handle("readTosuSkinAsset", async (_e, name) => {
   const parts = String(name || "").replace(/\\/g, "/").split("/").filter(Boolean);
   if (!parts.length || parts.some(part => part === "." || part === "..")) throw new Error("Invalid skin asset path.");
