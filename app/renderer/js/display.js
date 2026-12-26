@@ -30,6 +30,7 @@
     showMods: true,
     lazerAcc: false,
     lazerSkinPath: "",
+    look: "full",
     starRating: "stable",
     showCleared: true,
     showMulti: true,
@@ -1053,6 +1054,18 @@
     const minW = 360 + keys * 120; // 4K 840px, 7K 1200px
     const iw = window.innerWidth, ih = window.innerHeight;
     if (!iw || !ih) return;
+    // the card look fills the window, as big as fits (Size on top)
+    const card = settings.look === "card" && el.querySelector(".kcard");
+    document.body.classList.toggle("look-card", settings.look === "card");
+    if (card) {
+      root.setProperty("--scale", "1");
+      root.setProperty("--card", "1");
+      const w = 330, h = card.getBoundingClientRect().height || 1;
+      const z = Math.max(0.4, Math.min(iw / w, ih / h) * Math.min(1, user));
+      fitZ = z;
+      root.setProperty("--card", z.toFixed(4));
+      return;
+    }
     const zw = Math.max(0.25, Math.min(user, iw / minW));
     const set = (z) => {
       fitZ = z;
@@ -1860,6 +1873,7 @@
     if (!st.relInfo) st.relInfo = st.matcher ? st.matcher.releaseInfo() : null;
     st.lastDrawn = { snap, keys, d: v2Data, rows, L, R };
     const cols = rows.map((r) => colHTML(r, snap[r.col], names)).join("");
+    if (settings.look === "card") return setHTML(cardHTML(v2Data, keys, rows, snap, L, R));
     const ri = st.relInfo;
     const relNote =
       settings.showReleases && ri && ri.holds && !ri.reported && st.matcher && st.matcher.hitCount > 40
@@ -1878,6 +1892,42 @@
       ["hands", `<div class="hands">${top}</div>`],
       ["cols", `<div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>`],
     ]) + relNote);
+  }
+
+  // ---- the card look: the map, its MSD and dan, each hand and each finger, small ----
+  function cardHTML(d, keys, rows, snap, L, R) {
+    const bm = (d && d.beatmap) || {};
+    const who = playerName(d);
+    const state = st.stateNum === 7 ? "Results" : st.stateNum === 2 ? "Playing" : st.stateNum === 5 ? "Song select" : "";
+    const client = st.lazer ? "osu!lazer" : "osu!";
+    const dn = settings.showDan && st.dan && st.dan.data && st.dan.data.dan ? st.dan.data : null;
+    const rate = dn && dn.rate !== 1 ? `${dn.rate}x` : st.danMods && st.danMods.rate && st.danMods.rate !== 1 ? `${+st.danMods.rate.toFixed(2)}x` : "";
+    const sub = [bm.artist, [/\b\d+k\b/i.test(bm.version || "") ? "" : `${keys}K`, bm.version].filter(Boolean).join(" "), rate].filter(Boolean).map(esc).join(" · ");
+    const k = Math.round((dn && dn.keys) || keys);
+    let right = "";
+    if (dn) {
+      const src = settings.danBadges !== false ? danImage(dn.dan, k) : null;
+      right = `<div class="kc-msd"><b>${dn.msd != null ? dn.msd.toFixed(2) : "–"}</b><small>${dn.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "PRISM" : "MSD"}</small></div>
+        <div class="kc-dan">${src ? `<img src="${src}" alt="">` : `<span class="kc-danname">${esc(danName(dn.dan))}</span>`}${dn.hybrid ? `<small>HYBRID</small>` : src ? `<small>${esc(danName(dn.dan)).toUpperCase()}</small>` : ""}</div>`;
+    }
+    const hand = (label, x, side) => `<div class="kc-hand ${side}"><small>${label}</small><b>${x && x.acc != null ? `${fmtAcc(x.acc)}%` : "–"}</b></div>`;
+    const cols = rows
+      .map((r) => {
+        const z = snap[r.col];
+        const fill = z.acc == null ? 0 : Math.max(0, Math.min(1, (z.acc - settings.fillFrom) / (100 - settings.fillFrom)));
+        const val = z.acc == null ? "–" : z.acc >= 99.95 ? "100" : z.acc.toFixed(1);
+        const name = settings.names === "columns" ? `c${r.col + 1}` : SHORT[r.finger] || "";
+        return `<div class="kc-col"><b>${val}</b><i style="--fill:${fill}"></i><small>${name}</small></div>`;
+      })
+      .join("");
+    return `<div class="kcard${keys >= 6 ? " dense" : ""}">
+      <div class="kc-top"><span class="kc-client">${client}</span>${state ? `<span class="kc-state">${state}${who ? ` as <b>${esc(who)}</b>` : ""}</span>` : ""}</div>
+      ${settings.title && bm.title ? `<div class="kc-title">${esc(bm.title)}</div>` : ""}
+      ${sub ? `<div class="kc-sub">${sub}</div>` : ""}
+      <div class="kc-mid"><div class="kc-skill">${dn ? skillHTML(dn.tiles) : ""}</div>${right}</div>
+      <div class="kc-hands">${hand("LEFT HAND", L, "left")}${hand("RIGHT HAND", R, "right")}</div>
+      <div class="kc-cols">${cols}</div>
+    </div>`;
   }
 
   // runs 20 times a second while playing, 4 times a second otherwise (no loop at the screen's refresh rate)

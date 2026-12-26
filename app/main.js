@@ -90,6 +90,7 @@ const DEFAULTS = {
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
   osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
+  look: "full", // the overlay: everything, or the small card
   lazerSkinPath: "", // a skin folder or .osk to use for lazer's long note pictures
   lazerFolder: "", // osu!lazer's folder, when it isn't the usual %APPDATA%\osu
   replaySkin: "", // the skin the Replay renderer uses: one in osu!'s Skins folder, or "" for osu!'s current skin

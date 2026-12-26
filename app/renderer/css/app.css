@@ -484,3 +484,35 @@ body.in-hub #settings .s-head { display: none; }
 #playbar .accline line.mid { stroke: rgba(255, 255, 255, 0.18); stroke-width: 1px; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; display: none; }
 #playbar.lined .accline line.mid { display: block; }
 #playbar.lined .done g { opacity: 0.6; }
+
+/* ---- the card look (Settings > Look > Style: Card) ---- */
+.kcard { zoom: var(--card, 1); width: 330px; padding: 12px 14px 10px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px; }
+.kc-top { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #a9a9bc; margin-bottom: 4px; }
+.kc-client { padding: 2px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.45); color: #f1f1f6; letter-spacing: 0.01em; }
+.kc-state b { color: #f1f1f6; font-weight: 700; }
+.kc-title { font-size: 19px; line-height: 1.15; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.kc-sub { font-size: 11.5px; color: #b9b9ca; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-mid { display: flex; align-items: center; gap: 10px; min-height: 40px; margin-top: 2px; }
+.kc-skill { flex: 1; font-size: 13px; }
+.kc-skill .skill { font-weight: 700; }
+.kc-msd { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.kc-msd b { font-size: 26px; color: #fff; letter-spacing: -0.01em; }
+.kc-msd small { font-size: 9.5px; color: #c7a7ff; letter-spacing: 0.12em; margin-top: 2px; }
+.kc-dan { display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.kc-dan img { height: 30px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6)); }
+.kc-dan small { font-size: 8.5px; color: #d8d8e6; letter-spacing: 0.14em; margin-top: 2px; }
+.kc-danname { font-size: 16px; color: #fff; }
+.kc-hands { display: flex; justify-content: space-between; margin-top: 2px; }
+.kc-hand { display: flex; flex-direction: column; line-height: 1.05; }
+.kc-hand.right { align-items: flex-end; }
+.kc-hand small { font-size: 9.5px; letter-spacing: 0.12em; color: #b9b9ca; }
+.kc-hand b { font-size: 25px; color: #fff; letter-spacing: -0.01em; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.kc-cols { display: flex; gap: 6px; margin-top: 6px; }
+.kc-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.kc-col b { font-size: 11px; color: #e8e8f2; }
+.kc-col i { display: block; width: 100%; height: 4px; border-radius: 3px; background: linear-gradient(90deg, var(--accent, #8f93e6) calc(var(--fill) * 100%), rgba(255, 255, 255, 0.16) 0); }
+.kc-col small { font-size: 9.5px; color: #9a9aae; }
+.kcard.dense .kc-cols { gap: 3px; }
+.kcard.dense .kc-col b { font-size: 10px; }
+body.look-card #playbar { display: none; }
+body.look-card #app { padding: 0; }
