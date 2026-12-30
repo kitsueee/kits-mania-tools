@@ -63,8 +63,15 @@
           rel ? `<span class="lt2">RELEASE</span>${relPart("All", rel.all)}${relPart("Left", rel.L)}${relPart("Right", rel.R)}` : `<span class="rp dimmed">osu! didn't report release timing</span>`
         }</div>`
       : "";
-    const dkey = d.density && d.sections && d.sectionScale ? `<div class="dkey"><em>ACCURACY THROUGH THE MAP</em><span class="scale"><span>90%</span><i style="background:${d.sectionScale}"></i><span>100%</span></span>${d.weakest ? `<span class="weak">weakest ${esc(d.weakest.at)} · <b>${d.weakest.acc.toFixed(2)}%</b></span>` : ""}</div>` : "";
-    const density = d.density ? `${dkey}<div class="density">${d.weakest ? `<b class="dmark" style="left:${(d.weakest.x * 100).toFixed(2)}%"></b>` : ""}${d.density.map((v, i) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%${d.sections && d.sections[i] ? `;background:${d.sections[i]};opacity:1` : ""}"></i>`).join("")}</div>` : "";
+    const al = d.accLine;
+    const dkey = d.density && al
+      ? `<div class="dkey"><em>ACCURACY THROUGH THE MAP</em><span class="scale">line: <span>${al.lo}%</span> at the bottom, <span>100%</span> at the top</span>${d.weakest ? `<span class="weak">weakest ${esc(d.weakest.at)} · <b>${d.weakest.acc.toFixed(2)}%</b></span>` : ""}</div>`
+      : d.density && d.sections && d.sectionScale ? `<div class="dkey"><em>ACCURACY THROUGH THE MAP</em><span class="scale"><span>90%</span><i style="background:${d.sectionScale}"></i><span>100%</span></span>${d.weakest ? `<span class="weak">weakest ${esc(d.weakest.at)} · <b>${d.weakest.acc.toFixed(2)}%</b></span>` : ""}</div>` : "";
+    const yOf = (a) => (6 + ((100 - Math.max(al.lo, Math.min(100, a))) / (100 - al.lo)) * 88).toFixed(1);
+    const accSvg = al
+      ? `<svg class="accline" viewBox="0 0 1000 100" preserveAspectRatio="none"><line class="mid" x1="0" x2="1000" y1="${yOf((100 + al.lo) / 2)}" y2="${yOf((100 + al.lo) / 2)}"></line><polyline points="${al.pts.map(([x, a]) => `${(x * 1000).toFixed(1)},${yOf(a)}`).join(" ")}"></polyline></svg>`
+      : "";
+    const density = d.density ? `${dkey}<div class="density${al ? " lined" : ""}">${accSvg}${d.weakest ? `<b class="dmark" style="left:${(d.weakest.x * 100).toFixed(2)}%"></b>` : ""}${d.density.map((v, i) => `<i style="height:${Math.max(6, v * 100).toFixed(0)}%${d.sections && d.sections[i] ? `;background:${d.sections[i]};opacity:1` : ""}"></i>`).join("")}</div>` : "";
     const patterns = d.patterns && d.patterns.length ? `<div class="patrow"><span class="lt">PATTERNS</span>${d.patterns.map((p) => `<span class="pp"><em>${esc(p.label)}</em><b>${p.acc.toFixed(2)}%</b></span>`).join("")}</div>` : "";
     root.innerHTML = `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
       <div class="inner${d.fingers.length >= 6 ? " many" : ""}">

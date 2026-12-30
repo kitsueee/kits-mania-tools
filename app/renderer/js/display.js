@@ -2517,7 +2517,17 @@
       lnRelease: releaseSummary(x),
       pauses: settings.showPauses !== false ? pauseInfo() : null,
       patterns: (() => { const b = settings.showPatterns !== false && playBreakdown(); return b && b.patterns.length ? b.patterns : null; })(),
-      sections: (() => { const b = settings.sectionColours !== false && playBreakdown(); return b && b.sections ? b.sections.map(sectionColour) : null; })(),
+      sections: (() => { const b = settings.sectionColours !== false && settings.pbAccStyle === "colours" && playBreakdown(); return b && b.sections ? b.sections.map(sectionColour) : null; })(),
+      // the accuracy line, as on the density bar: points across the map (0 to 1) and the bottom of the scale
+      accLine: (() => {
+        const b = settings.sectionColours !== false && settings.pbAccStyle !== "colours" && playBreakdown();
+        const parts = ((b && b.parts) || []).filter((pt) => pt.acc != null);
+        if (!b || parts.length < 2) return null;
+        const nb = (b.sections && b.sections.length) || 1;
+        const accs = parts.map((pt) => pt.acc).sort((p, q) => p - q);
+        const low = accs[Math.min(accs.length - 1, Math.floor(accs.length * 0.15))];
+        return { lo: Math.max(70, Math.min(90, Math.floor((low - 0.5) / 5) * 5)), pts: parts.map((pt) => [(pt.b0 + pt.b1) / 2 / nb, pt.acc]) };
+      })(),
       weakest: (() => { const b = settings.sectionColours !== false && playBreakdown(); const w = weakestSection(b); const t = w && barTimes(w.b0, w.b1); return w ? { at: `${mmss(t[0])}–${mmss(t[1])}`, acc: w.acc, x: w.x } : null; })(),
       sectionScale: SECTION_GRADIENT,
       multi: multiStandings(x.d),
