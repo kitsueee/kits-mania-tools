@@ -516,3 +516,5 @@ body.in-hub #settings .s-head { display: none; }
 .kcard.dense .kc-col b { font-size: 10px; }
 body.look-card #playbar { display: none; }
 body.look-card #app { padding: 0; }
+.danmeta .svr { color: #7cc4ff; font-weight: 700; }
+.kc-sv { font-size: 11.5px; font-weight: 700; color: #7cc4ff; margin-top: 2px; }

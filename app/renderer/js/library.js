@@ -70,11 +70,18 @@
     if (view.push) $("#sort").value = "msd";
     render();
   });
-  ["#q", "#msdMin", "#msdMax", "#starMin", "#starMax", "#focus", "#lenMin", "#lenMax", "#played", "#hideRates", "#sort"].forEach((id) => $(id).addEventListener("input", render));
+  ["#q", "#msdMin", "#msdMax", "#starMin", "#starMax", "#svMin", "#svMax", "#focus", "#lenMin", "#lenMax", "#played", "#hideRates", "#sort"].forEach((id) => $(id).addEventListener("input", render));
+  // the SV rating under the stars, only for maps with real SV
+  function svChip(m) {
+    if (!(m.sv >= 1) || !window.SVRate) return "";
+    const L = SVRate.level(m.sv);
+    return `<div class="top sv" title="SV ${m.sv.toFixed(2)}${m.svKind ? `, mostly ${m.svKind.toLowerCase()}` : ""}">${esc(L.name)}${m.svKind ? ` · ${esc(m.svKind)}` : ""}</div>`;
+  }
   function filtered() {
     const q = $("#q").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const lo = parseFloat($("#msdMin").value), hi = parseFloat($("#msdMax").value);
     const slo = parseFloat($("#starMin").value), shi = parseFloat($("#starMax").value);
+    const vlo = parseFloat($("#svMin").value), vhi = parseFloat($("#svMax").value);
     const lmin = parseFloat($("#lenMin").value) * 60000, lmax = parseFloat($("#lenMax").value) * 60000;
     const focus = $("#focus").value, played = $("#played").value, hide = $("#hideRates").checked;
     const pk = view.push ? pushKeys() : null;
@@ -86,6 +93,8 @@
       if (isFinite(hi) && !(m.msd <= hi)) return false;
       if (isFinite(slo) && !(starsOf(m) >= slo)) return false;
       if (isFinite(shi) && !(starsOf(m) <= shi)) return false;
+      if (isFinite(vlo) && !((m.sv || 0) >= vlo)) return false;
+      if (isFinite(vhi) && !((m.sv || 0) <= vhi)) return false;
       if (isFinite(lmin) && m.length < lmin) return false;
       if (isFinite(lmax) && m.length > lmax) return false;
       if (focus && share(m, focus) < 0.35) return false;
@@ -107,7 +116,7 @@
       // highest first; maps without skill ratings (not 4K) at the end
       rows.sort((a, b) => ((b.skills && b.skills[skill]) ?? -1) - ((a.skills && a.skills[skill]) ?? -1));
     } else {
-    const key = { msd: (m) => m.msd ?? -1, stars: (m) => starsOf(m) ?? -1, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => predicted(m) ?? -1, added: (m) => m.added || 0 }[sort];
+    const key = { msd: (m) => m.msd ?? -1, stars: (m) => starsOf(m) ?? -1, sv: (m) => m.sv || 0, title: (m) => `${m.title} ${m.version}`.toLowerCase(), length: (m) => m.length, pb: (m) => m.pb ?? -1, pred: (m) => predicted(m) ?? -1, added: (m) => m.added || 0 }[sort];
     rows.sort((a, b) => (sort === "title" ? (key(a) < key(b) ? -1 : 1) : key(b) - key(a)) * (sort === "msd" || sort === "stars" ? -1 : 1));
     }
     return { rows, skill };
@@ -132,7 +141,7 @@
           // under the MSD: the skill being sorted by, or else the map's strongest skill
           const sk = m.skills ? (skill || topSkill(m)) : null;
           const skTitle = m.skills ? ` title="Skill ratings (MinaCalc, 1x)&#10;${Object.entries(SKILLS).map(([k, n]) => `${n}: ${(m.skills[k] || 0).toFixed(2)}`).join("&#10;")}"` : "";
-          return `<tr data-i="${maps.indexOf(m)}"><td class="map" title="Show it in osu!'s song select">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="stars">${starsOf(m) != null ? `${starsOf(m).toFixed(2)}<small>★</small>` : "–"}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
+          return `<tr data-i="${maps.indexOf(m)}"><td class="map" title="Show it in osu!'s song select">${esc(m.title)} <span class="a">[${esc(m.version)}]</span><div class="a">${esc(m.artist)} · ${esc(m.creator)}</div></td><td>${m.keys}K</td><td${skTitle}>${m.msd != null ? m.msd.toFixed(2) : "–"}<div class="top">${esc(m.dan || "")}</div>${sk ? `<div class="top sk${skill ? " on" : ""}">${SKILLS[sk]} ${(m.skills[sk] || 0).toFixed(2)}</div>` : ""}</td><td class="stars">${starsOf(m) != null ? `${starsOf(m).toFixed(2)}<small>★</small>` : "–"}${svChip(m)}</td><td class="wide-only">${fmtLen(m.length)}</td><td><div class="mixbar">${mix}</div><div class="top">${PAT[top][0]} ${Math.round(share(m, top) * 100)}%${m.lns ? ` · ${Math.round((m.lns / m.notes) * 100)}% LN` : ""}</div></td><td class="pbv">${m.pb != null ? pct(m.pb) : ""}</td><td class="pred">${pr != null ? pct(pr) : ""}</td><td class="acts"><button data-a="preview">Preview</button><button data-a="rate">Rate to…</button><button data-a="pack">Pack</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="9" class="notyet">${maps.length ? (view.push ? "No maps in the 91–94% range for you right now." : "No maps match.") : "No maps yet. The library fills in after a scan of your Songs folder."}</td></tr>`;
   }
@@ -311,10 +320,10 @@
     const { rows } = shown();
     if (!rows.length) return toast("No maps to export. Change the filters or scan first.", true);
     const num = (v, d = 2) => (v == null || !isFinite(v) ? "" : +v.toFixed(d));
-    const head = ["Title", "Artist", "Mapper", "Difficulty", "Keys", "MSD", lazerStars() ? "Stars (lazer)" : "Stars (osu!stable)", "Dan", "Length", "Main pattern", "Main pattern %", "LN %", ...Object.values(SKILLS).map((n) => `${n} (4K)`), "PB", "Plays", "Predicted", "File"];
+    const head = ["Title", "Artist", "Mapper", "Difficulty", "Keys", "MSD", lazerStars() ? "Stars (lazer)" : "Stars (osu!stable)", "Dan", "SV", "SV level", "SV kind", "Length", "Main pattern", "Main pattern %", "LN %", ...Object.values(SKILLS).map((n) => `${n} (4K)`), "PB", "Plays", "Predicted", "File"];
     const data = rows.map((m) => {
       const top = topPattern(m);
-      return [m.title, m.artist, m.creator, m.version, m.keys, num(m.msd), num(starsOf(m)), m.dan || "", fmtLen(m.length), PAT[top][0], Math.round(share(m, top) * 100), m.notes ? Math.round(((m.lns || 0) / m.notes) * 100) : "", ...Object.keys(SKILLS).map((k) => (m.skills ? num(m.skills[k]) : "")), num(m.pb), m.plays || 0, num(predicted(m)), m.file];
+      return [m.title, m.artist, m.creator, m.version, m.keys, num(m.msd), num(starsOf(m)), m.dan || "", num(m.sv), m.sv != null && window.SVRate ? SVRate.level(m.sv).name : "", m.svKind || "", fmtLen(m.length), PAT[top][0], Math.round(share(m, top) * 100), m.notes ? Math.round(((m.lns || 0) / m.notes) * 100) : "", ...Object.keys(SKILLS).map((k) => (m.skills ? num(m.skills[k]) : "")), num(m.pb), m.plays || 0, num(predicted(m)), m.file];
     });
     const btn = $("#exportCsv");
     btn.disabled = true;

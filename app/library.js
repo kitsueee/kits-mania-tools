@@ -6,6 +6,7 @@ const path = require("path");
 const crypto = require("crypto");
 const engine = require("./renderer/js/engine.js");
 const maptools = require("./maptools");
+const svrate = require("./renderer/js/svrate.js");
 
 let file = null, cache = null, scanning = null;
 // bump when a record gains fields, so older library.json files are read again (3: skill ratings)
@@ -78,6 +79,10 @@ function describe(full, text, bytes) {
     const beat = maptools.mainBeat(doc);
     if (beat > 0) bpm = Math.round((60000 / beat) * 100) / 100;
   } catch {}
+  let sv = null;
+  try {
+    sv = svrate.rate(text);
+  } catch {}
   return {
     file: full,
     folder: path.basename(path.dirname(full)),
@@ -86,7 +91,7 @@ function describe(full, text, bytes) {
     title: i.title, artist: i.artist, creator: i.creator, version: i.version, tags: i.tags.slice(0, 300),
     keys: m.keys, od: i.od, hp: i.hp, audio: i.audio, bg: bgLine ? bgLine.split('"')[1] : "",
     notes: m.notes.length, lns: m.notes.filter((n) => n.end != null).length, length: Math.round(last - first), bpm,
-    patterns: pats, rate: /\bkmt_rate\b/.test(i.tags), msd: null, stars: null, starsLazer: null, dan: null, skills: null,
+    patterns: pats, sv: sv ? sv.sv : 0, svKind: sv ? sv.kind : "", rate: /\bkmt_rate\b/.test(i.tags), msd: null, stars: null, starsLazer: null, dan: null, skills: null,
   };
 }
 
@@ -137,14 +142,17 @@ async function scan(songs, dan, onProgress, opts = {}) {
       }
       const old = cache.maps[f];
       if (old && old.mtime === st.mtimeMs && old.size === st.size && old.msdDone) {
-        // from before maps had a BPM: add it without rating the map again
-        if (!old.skip && old.bpm === undefined) {
+        // from before maps had a BPM or an SV rating: add them without rating the map again
+        if (!old.skip && (old.bpm === undefined || old.sv === undefined)) {
           try {
             const bytes = await fs.promises.readFile(f);
             const rec = describe(f, bytes.toString("utf8"), bytes);
             old.bpm = rec ? rec.bpm : null;
+            old.sv = rec ? rec.sv : 0;
+            old.svKind = rec ? rec.svKind : "";
           } catch {
             old.bpm = null;
+            old.sv = 0;
           }
         }
         if (done % 200 === 0 && onProgress) onProgress(done, files.length, added);

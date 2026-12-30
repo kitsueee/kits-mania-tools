@@ -30,7 +30,7 @@
       .join("");
     let dan = "";
     if (d.dan) {
-      const meta = [d.skill ? `<span style="color:${d.skill.color}">${esc(d.skill.name)}</span>` : "", d.msd != null ? `${esc(d.msdName)} <b>${d.msd.toFixed(2)}</b>` : "", d.rate && d.rate !== 1 ? `${d.rate}x` : ""]
+      const meta = [d.skill ? `<span style="color:${d.skill.color}">${esc(d.skill.name)}</span>` : "", d.msd != null ? `${esc(d.msdName)} <b>${d.msd.toFixed(2)}</b>` : "", d.rate && d.rate !== 1 ? `${d.rate}x` : "", d.sv ? `<span style="color:#7cc4ff">${esc(d.sv)}</span>` : ""]
         .filter(Boolean)
         .join(" · ");
       dan = `<div class="danline">${d.dan.img ? `<img src="${d.dan.img}" alt="">` : ""}<span class="dan${d.dan.ln ? " ln" : ""}">${esc(d.dan.name)}</span>${

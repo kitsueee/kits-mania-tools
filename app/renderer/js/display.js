@@ -970,6 +970,10 @@
       st.ppSig = null;
       st.density = density(st.map.notes);
       st.bpm = mapBpm(text, st.density ? st.density.to : 0);
+      st.sv = null;
+      try {
+        st.sv = window.SVRate ? SVRate.rate(text) : null;
+      } catch {}
       st.breakdown = null;
       st.pbResult = null;
       buildPlaybar();
@@ -1622,7 +1626,7 @@
     const other = d.other ? `<span class="dan other${d.other.ln ? " ln" : ""}">${badge(d.other, "small")}${esc(danName(d.other))}</span>` : "";
     const k = Math.round(d.keys || keys);
     const msdName = `${d.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`;
-    const meta = [skillHTML(d.tiles), d.msd != null ? `<span>${msdName} <span class="v">${d.msd.toFixed(2)}</span></span>` : "", d.rate !== 1 ? `<span>${d.rate}x</span>` : ""].filter(Boolean);
+    const meta = [skillHTML(d.tiles), d.msd != null ? `<span>${msdName} <span class="v">${d.msd.toFixed(2)}</span></span>` : "", d.rate !== 1 ? `<span>${d.rate}x</span>` : "", svHTML()].filter(Boolean);
     return `<div class="danrow"><span class="dan${d.dan.ln ? " ln" : ""}">${badge(d.dan, "big")}${esc(danName(d.dan))}</span>${other}${d.hybrid ? `<small class="hy">Hybrid</small>` : ""}</div>
       <div class="danmeta">${meta.join(`<i>·</i>`)}</div>`;
   }
@@ -1894,6 +1898,17 @@
     ]) + relNote);
   }
 
+  // the map's SV rating, when it has real SV (svrate.js)
+  function svName() {
+    const r = st.sv;
+    if (!r || !(r.sv >= 1) || !window.SVRate) return "";
+    return `${SVRate.level(r.sv).name}${r.kind ? ` · ${r.kind}` : ""}`;
+  }
+  function svHTML() {
+    const n = svName();
+    return n ? `<span class="svr" title="Scroll speed changes: SV ${st.sv.sv.toFixed(2)}, ${st.sv.share}% of notes read under SV">${esc(n)}</span>` : "";
+  }
+
   // ---- the card look: the map, its MSD and dan, each hand and each finger, small ----
   function cardHTML(d, keys, rows, snap, L, R) {
     const bm = (d && d.beatmap) || {};
@@ -1924,7 +1939,7 @@
       <div class="kc-top"><span class="kc-client">${client}</span>${state ? `<span class="kc-state">${state}${who ? ` as <b>${esc(who)}</b>` : ""}</span>` : ""}</div>
       ${settings.title && bm.title ? `<div class="kc-title">${esc(bm.title)}</div>` : ""}
       ${sub ? `<div class="kc-sub">${sub}</div>` : ""}
-      <div class="kc-mid"><div class="kc-skill">${dn ? skillHTML(dn.tiles) : ""}</div>${right}</div>
+      <div class="kc-mid"><div class="kc-skill">${dn ? skillHTML(dn.tiles) : ""}${svName() ? `<div class="kc-sv">${esc(svName())}</div>` : ""}</div>${right}</div>
       <div class="kc-hands">${hand("LEFT HAND", L, "left")}${hand("RIGHT HAND", R, "right")}</div>
       <div class="kc-cols">${cols}</div>
     </div>`;
@@ -1982,7 +1997,8 @@
       ? {
           title: bm.title, artist: bm.artist, version: bm.version, mapper: bm.mapper, set: bm.set, id: bm.id,
           keys: st.map.keys, rate: (st.danMods && st.danMods.rate) || 1, mods: (st.danMods && st.danMods.list) || [],
-          msd: dd && dd.msd != null ? dd.msd : null, dan: dd && dd.dan ? danName(dd.dan) : null,
+          msd: dd && dd.msd != null ? dd.msd : null,
+      sv: svName() || null, dan: dd && dd.dan ? danName(dd.dan) : null,
           skills: st.map.keys === 4 && dd && dd.skills ? dd.skills : null,
           stars: st.pp && st.pp.stars != null ? st.pp.stars : null,
           pb: best ? { acc: best.acc, plays: best.plays, local: !!best.local } : null,

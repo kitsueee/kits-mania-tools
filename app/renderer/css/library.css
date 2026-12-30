@@ -54,3 +54,4 @@ button.act:hover, .row button:hover, .plan button:hover { background: rgba(255, 
 #plan [data-plan] { cursor: pointer; }
 button.act.push.on { background: var(--accent); border-color: var(--accent); color: #14141c; }
 .plan h3 { margin: 16px 0 4px; font-size: 14px; }
+#maps .top.sv { color: #7cc4ff; font-weight: 600; }
