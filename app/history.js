@@ -5,10 +5,29 @@ const path = require("path");
 
 let file = null;
 let plays = null; // oldest first
+const raw = new WeakMap(); // each loaded play's line as it was in the file (written back unchanged)
 const sessionStart = Date.now();
 
 function init(dir) {
   file = path.join(dir, "history.jsonl");
+}
+
+// A play the app only started following partway through (it was restarted or updated mid-song)
+// has every note before that counted as missed, so its accuracy per pattern is far below the
+// real one. Those numbers are dropped (the play's own accuracy, from osu!, stays) and the play
+// is marked partial, so the prediction, the practice planner and the charts leave it out.
+function checkPartial(rec) {
+  if (!rec || !Array.isArray(rec.patterns) || !rec.patterns.length) return rec;
+  let n = 0, sum = 0;
+  for (const p of rec.patterns) if (p && p.n > 0 && p.acc != null) (n += p.n), (sum += p.acc * p.n);
+  if (!n) return rec;
+  const mean = sum / n;
+  const real = [rec.acc, rec.stableAcc, rec.lazerAcc].filter((a) => a != null);
+  if (real.length && Math.min(...real.map((a) => Math.abs(a - mean))) > 1.5) {
+    rec.partial = true;
+    rec.patterns = null;
+  }
+  return rec;
 }
 
 function load() {
@@ -18,7 +37,9 @@ function load() {
     for (const line of fs.readFileSync(file, "utf8").split("\n")) {
       if (!line.trim()) continue;
       try {
-        plays.push(JSON.parse(line));
+        const rec = JSON.parse(line);
+        raw.set(rec, line);
+        plays.push(checkPartial(rec));
       } catch {}
     }
   } catch {}
@@ -43,6 +64,7 @@ function bestBefore(rec) {
 // add a play; tells you whether it's a personal best and how the session stands
 // localPrev: your best from osu!'s own local scores before this play (or null)
 function add(rec, localPrev) {
+  checkPartial(rec);
   load();
   // the same play from a second window, or sent twice
   if (plays.some((p) => sameChart(p, rec) && Math.abs(p.at - rec.at) < 20000 && p.stableAcc === rec.stableAcc)) return { dup: true, pb: pbInfo(rec), session: session() };
@@ -58,6 +80,55 @@ function add(rec, localPrev) {
     fs.appendFileSync(file, JSON.stringify(rec) + "\n");
   } catch {}
   return { pb: pbInfo(rec), session: session() };
+}
+
+// the whole file written again (oldest first), through a temporary file so a crash can't cut it short
+function writeAll() {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = file + ".tmp";
+  fs.writeFileSync(tmp, plays.map((p) => raw.get(p) || JSON.stringify(p)).join("\n") + (plays.length ? "\n" : ""));
+  fs.renameSync(tmp, file);
+}
+
+// many plays at once (old plays brought in from osu!), in one write. Each is marked a personal
+// best or not against the plays from before it, and the file stays in time order. Nothing reads
+// the file's order as anything but time (the pages sort by time themselves).
+function addMany(recs) {
+  load();
+  const add = (recs || []).filter((r) => r && isFinite(r.at)).map(checkPartial).sort((a, b) => a.at - b.at);
+  if (!add.length) return 0;
+  const lazerOf = (r) => r.lazerAcc != null;
+  for (const rec of add) {
+    let prev = null;
+    for (const p of plays) {
+      if (p.at >= rec.at || !sameChart(p, rec)) continue;
+      const a = pbAcc(p, lazerOf(rec));
+      if (a != null && (prev == null || a > prev)) prev = a;
+    }
+    for (const p of add) {
+      if (p === rec || p.at >= rec.at || !sameChart(p, rec)) continue;
+      const a = pbAcc(p, lazerOf(rec));
+      if (a != null && (prev == null || a > prev)) prev = a;
+    }
+    const now = pbAcc(rec, lazerOf(rec));
+    rec.pb = now != null && (prev == null || now > prev + 1e-9);
+    rec.prevBest = prev;
+  }
+  plays.push(...add);
+  plays.sort((a, b) => a.at - b.at);
+  writeAll();
+  return add.length;
+}
+
+// take plays out (the imported ones, when that's undone); returns how many went
+function removeWhere(test) {
+  load();
+  const keep = plays.filter((p) => !test(p));
+  const n = plays.length - keep.length;
+  if (!n) return 0;
+  plays = keep;
+  writeAll();
+  return n;
 }
 
 function pbInfo(rec) {
@@ -100,4 +171,4 @@ function all() {
   return load();
 }
 
-module.exports = { init, add, best, session, all, sessionStart };
+module.exports = { init, add, addMany, removeWhere, best, session, all, sessionStart };

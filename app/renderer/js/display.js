@@ -10,6 +10,9 @@
   };
 
   const settings = {
+    layout: null,
+    layouts: null,
+    layoutName: "Default",
     labels: "etterna",
     breakdown: "count",
     middle: "thumb",
@@ -26,14 +29,23 @@
     showPauses: true,
     showMods: true,
     lazerAcc: false,
+    lazerSkinPath: "",
+    look: "full",
+    starRating: "stable",
     showCleared: true,
     showMulti: true,
     showPatterns: true,
     showPB: true,
     showPrediction: true,
     ingame: false,
+    ingameMenus: false,
+    igMap: false,
+    igMsd: false,
+    igBpm: false,
+    igDensity: false,
     showSession: true,
     sectionColours: true,
+    pbAccStyle: "line",
     discordLink: true,
     lnBar: false,
     lnBarStyle: "colour",
@@ -243,6 +255,7 @@
     requestPP(stateNum === 7 && !wasResults);
     const set = d.settings || {};
     st.skinName = (set.skin && set.skin.name) || "";
+    st.lazer = /lazer/i.test(d.client || "");
     st.upscroll = !!(set.mania && set.mania.scrollDirection && /up/i.test(set.mania.scrollDirection.name || ""));
     requestSkinArt();
     st.dirty = true;
@@ -272,6 +285,32 @@
     const max = Math.max(...sm);
     if (max <= 0) return null;
     return { from, to, values: sm.map((v) => Math.pow(v / max, 0.72)) };
+  }
+
+  // the map's BPM from its red timing points: the one it spends longest at, and the lowest and highest
+  function mapBpm(text, end) {
+    const sec = /\[TimingPoints\]([\s\S]*?)(?:\n\s*\[|$)/.exec(String(text || ""));
+    if (!sec) return null;
+    const pts = [];
+    for (const line of sec[1].split(/\r?\n/)) {
+      const f = line.split(",");
+      if (f.length < 2) continue;
+      const t = +f[0], bl = +f[1];
+      if (!isFinite(t) || !(bl > 0) || (f.length > 6 && f[6].trim() === "0")) continue;
+      pts.push({ t, bpm: 60000 / bl });
+    }
+    if (!pts.length) return null;
+    pts.sort((a, b) => a.t - b.t);
+    const time = new Map();
+    pts.forEach((p, i) => {
+      const len = Math.max(0, (i + 1 < pts.length ? pts[i + 1].t : Math.max(end || 0, p.t + 1)) - p.t);
+      const k = Math.round(p.bpm * 100) / 100;
+      time.set(k, (time.get(k) || 0) + len);
+    });
+    let main = pts[0].bpm, best = -1;
+    for (const [k, v] of time) if (v > best) (best = v), (main = k);
+    const all = pts.map((p) => p.bpm).filter((b) => b >= 1 && b <= 10000);
+    return { main, min: all.length ? Math.min(...all) : main, max: all.length ? Math.max(...all) : main };
   }
 
   // ---- what kind of pattern each note is in, and how the play went per pattern and per section ----
@@ -395,15 +434,35 @@
     const b = on && (st.playing || st.stateNum === 7) && playBreakdown();
     const results = !!(on && st.stateNum === 7 && b && b.sections);
     el.classList.toggle("results", results);
+    // how each part went: a line that goes up and down with your accuracy (the default), or the
+    // bars themselves coloured red to green
+    const asLine = settings.pbAccStyle !== "colours";
     const rects = el.querySelectorAll("svg.done rect");
-    const key = (b && b.sections ? b.sections.map((a) => (a == null ? "-" : a.toFixed(1))).join(",") : "") + (results ? "|r" : "");
+    const key = (b && b.sections ? b.sections.map((a) => (a == null ? "-" : a.toFixed(1))).join(",") : "") + (results ? "|r" : "") + (asLine ? "|l" : "");
     if (el.dataset.cols === key) return;
     el.dataset.cols = key;
+    const secs = (b && b.sections) || [];
     rects.forEach((r, i) => {
-      const c = b && b.sections ? sectionColour(b.sections[i]) : null;
+      const c = !asLine && secs.length ? sectionColour(secs[i]) : null;
       if (c) r.setAttribute("fill", c);
       else r.removeAttribute("fill");
     });
+    // the line: one point per part (about 5 seconds), 100% at the top. The bottom is 90%, or
+    // lower when several parts went worse than that; a single very bad part just sits at the bottom
+    const parts = ((b && b.parts) || []).filter((pt) => pt.acc != null);
+    const accs = parts.map((pt) => pt.acc).sort((x, y) => x - y);
+    const low = accs.length ? accs[Math.min(accs.length - 1, Math.floor(accs.length * 0.15))] : 100;
+    const lo = Math.max(70, Math.min(90, Math.floor((low - 0.5) / 5) * 5));
+    const yOf = (a) => (6 + ((100 - Math.max(lo, Math.min(100, a))) / (100 - lo)) * 88).toFixed(1);
+    const line = el.querySelector(".accline");
+    if (line) {
+      const nb = secs.length || 1;
+      const pts = asLine ? parts.map((pt) => `${((((pt.b0 + pt.b1) / 2) / nb) * 1000).toFixed(1)},${yOf(pt.acc)}`) : [];
+      line.querySelector("polyline").setAttribute("points", pts.join(" "));
+      line.querySelector("line.mid").setAttribute("y1", yOf((100 + lo) / 2));
+      line.querySelector("line.mid").setAttribute("y2", yOf((100 + lo) / 2));
+      el.classList.toggle("lined", pts.length > 1);
+    }
     // on the results: what the colours mean, and the weakest part
     const keyEl = el.querySelector(".pbkey"), mark = el.querySelector(".pbmark");
     if (!keyEl || !mark) return;
@@ -414,7 +473,10 @@
     }
     const w = weakestSection(b);
     const t = w && barTimes(w.b0, w.b1);
-    keyEl.innerHTML = `<em>ACCURACY THROUGH THE MAP</em><span class="scale"><span>90%</span><i style="background:${SECTION_GRADIENT}"></i><span>100%</span></span>${w ? `<span class="weak">weakest ${mmss(t[0])}–${mmss(t[1])} · <b>${w.acc.toFixed(2)}%</b></span>` : `<span class="weak">no weak parts</span>`}`;
+    const scale = asLine
+      ? `<span class="scale">line: <span>${lo}%</span> at the bottom, <span>100%</span> at the top</span>`
+      : `<span class="scale"><span>90%</span><i style="background:${SECTION_GRADIENT}"></i><span>100%</span></span>`;
+    keyEl.innerHTML = `<em>ACCURACY THROUGH THE MAP</em>${scale}${w ? `<span class="weak">weakest ${mmss(t[0])}–${mmss(t[1])} · <b>${w.acc.toFixed(2)}%</b></span>` : `<span class="weak">no weak parts</span>`}`;
     mark.hidden = !w;
     if (w) mark.style.left = `${w.x * 100}%`;
   }
@@ -457,6 +519,12 @@
       const notes = st.map && st.map.notes;
       const span = notes && notes.length ? notes.reduce((a, n) => Math.max(a, n.end != null ? n.end : n.time), 0) - notes[0].time : 0;
       const bd = playBreakdown();
+      // joined partway through (the app was restarted or updated mid-song): the notes before
+      // it started all count as missed here, though osu! says otherwise
+      const js = noteString() || "";
+      const ourMisses = (js.match(/5/g) || []).length;
+      const osuMisses = (b.overall.counts && b.overall.counts[5]) || 0;
+      const partial = !!(notes && ourMisses - osuMisses > Math.max(20, notes.length * 0.02));
       const rec = {
         at: endedAt,
         checksum: st.checksum,
@@ -476,7 +544,8 @@
         hands: b.hands.map((h) => ({ label: h.label, acc: h.acc })),
         fingers: b.fingers.map((f) => ({ label: f.label, acc: f.acc })),
         release: b.lnRelease ? { abs: b.lnRelease.all.abs, mean: b.lnRelease.all.mean } : null,
-        patterns: bd && bd.patterns.length ? bd.patterns.map((p) => ({ k: p.k, acc: p.acc, n: p.n })) : null,
+        patterns: !partial && bd && bd.patterns.length ? bd.patterns.map((p) => ({ k: p.k, acc: p.acc, n: p.n })) : null,
+        partial: partial || undefined,
         dan: dd && dd.dan ? { name: danName(dd.dan), ln: !!dd.dan.ln, msd: dd.msd != null ? dd.msd : null } : null,
         isDan: isDanMap(x.d),
         cleared: !!b.cleared,
@@ -488,12 +557,12 @@
       };
       const pr = predictionNow();
       st.predAtPlay = { at: endedAt, value: pr };
-      if (pr) rec.predicted = { acc: pr.acc, lo: pr.lo, hi: pr.hi };
+      if (pr) rec.predicted = { acc: pr.acc, lo: pr.lo, hi: pr.hi, mapa: pr.mapa, misses: pr.misses, weak: pr.weak && pr.weak.length ? pr.weak.map((w) => ({ from: Math.round(w.from), to: Math.round(w.to), acc: w.acc, main: w.main })) : undefined };
       const r = await desk.historyAdd(rec);
       if (st.history) st.history.push(rec);
       st.predCache = null;
       st.pbResult = { at: endedAt, info: r.pb };
-      if (!r.dup) saveAnalysis(endedAt, rec, x.d);
+      if (!r.dup && !partial) saveAnalysis(endedAt, rec, x.d);
       st.session = r.session;
       st.bestFor = null;
       st.dirty = true;
@@ -565,6 +634,12 @@
     if (st.predCache && st.predCache.key === key) return st.predCache.value;
     const model = MFPredict.build(st.history, keys);
     const value = model.ready ? MFPredict.predict(model, dd.msd, patternCounts()) : null;
+    if (value && MFPredict.weakSections) {
+      // the parts of the map you'd likely do worst on, in play time (the map's times over the rate)
+      const rate = (st.danMods && st.danMods.rate) || 1;
+      const pats = st.map.patterns || [];
+      value.weak = MFPredict.weakSections(model, dd.msd, st.map.notes.map((n, i) => ({ t: n.time / rate, p: pats[i] || "stream" })));
+    }
     st.predCache = { key, value, model };
     return value;
   }
@@ -588,8 +663,11 @@
       const need = predNeeds();
       return need ? `<div class="predline wait"><em>PREDICTED</em> <span class="was">${need}</span></div>` : "";
     }
-    const range = `<span class="was">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · outside your usual difficulty" : ""}</span>`;
-    const x = (st.playing || st.stateNum === 7) && st.lastDrawn && st.lastDrawn.d && gameScore(st.lastDrawn.d);
+    const live = st.playing || st.stateNum === 7;
+    // before a play, the expected misses too (kept short; the hub's Home page has the rest)
+    const miss = !live && !p.outside && p.misses != null ? ` · ${p.misses < 0.5 ? "<1 miss" : `~${Math.round(p.misses)} miss${Math.round(p.misses) === 1 ? "" : "es"}`}` : "";
+    const range = `<span class="was">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · outside your usual difficulty" : ""}${miss}</span>`;
+    const x = live && st.lastDrawn && st.lastDrawn.d && gameScore(st.lastDrawn.d);
     const diff = x && x.acc != null ? x.acc - p.acc : null;
     const vs = diff != null ? ` <span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span>` : "";
     return `<div class="predline"><em>PREDICTED</em> <b>${p.acc.toFixed(2)}%</b> ${range}${vs}</div>`;
@@ -612,58 +690,11 @@
       holds: null,
       replay: false,
     };
-    // saved right away, so the analysis can open at once; the hold times are added when the replay is in
+    // saved right away, so the analysis can open at once. The app adds the hold times by itself
+    // when osu! writes the replay, which can be a few minutes later
     await desk.playSave(at, data);
-    // hold times from the replay osu! saved (how long each tap was held down, per key)
-    try {
-      for (const wait of [800, 2500, 5000]) {
-        await new Promise((res) => setTimeout(res, wait));
-        const bytes = await desk.latestPlayReplay(st.checksum, d && d.folders && d.folders.game);
-        if (!bytes || !window.MFReplayCore) continue;
-        const r = MFReplayCore.parseOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-        if (r.beatmapHash.toLowerCase() !== String(st.checksum).toLowerCase()) continue;
-        data.holds = holdTimes(map, r.frames, r.rate || rec.rate || 1);
-        data.replay = true;
-        await desk.playSave(at, data);
-        break;
-      }
-    } catch (e) {
-      console.warn("hold times", e);
-    }
   }
-  // each key's tap presses, in real milliseconds; presses that start a long note are left out
-  function holdTimes(map, frames, rate) {
-    const keys = map.keys, out = Array.from({ length: keys }, () => []);
-    const lnStarts = Array.from({ length: keys }, () => []);
-    for (const n of map.notes) if (n.end != null) lnStarts[n.col].push(n.time);
-    const down = new Array(keys).fill(null);
-    let prev = 0;
-    const nearLn = (c, t) => {
-      const a = lnStarts[c];
-      let lo = 0, hi = a.length;
-      while (lo < hi) {
-        const m = (lo + hi) >> 1;
-        if (a[m] < t) lo = m + 1;
-        else hi = m;
-      }
-      return (lo < a.length && Math.abs(a[lo] - t) <= 150) || (lo > 0 && Math.abs(a[lo - 1] - t) <= 150);
-    };
-    for (const f of frames) {
-      const k = f.keys >>> 0;
-      for (let c = 0; c < keys; c++) {
-        const was = (prev >> c) & 1, now = (k >> c) & 1;
-        if (was === now) continue;
-        if (now) down[c] = f.time;
-        else if (down[c] != null) {
-          const len = (f.time - down[c]) / rate;
-          if (len > 0 && len < 1000 && !nearLn(c, down[c])) out[c].push(Math.round(len));
-          down[c] = null;
-        }
-      }
-      prev = k;
-    }
-    return out;
-  }
+
 
   // each note's judgement as one character (0 MAX … 5 miss, - not judged), in map order
   function noteString() {
@@ -710,7 +741,7 @@
       return `<rect x="${(i * W) / n + gap / 2}" y="${H - h}" width="${bw}" height="${h}" rx="${Math.min(3, bw / 2)}"/>`;
     }).join("");
     const layer = (cls) => `<svg class="${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${cls === "done" ? `<defs><linearGradient id="pbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9cbff"/><stop offset="1" stop-color="#8f93e6"/></linearGradient></defs><g fill="url(#pbg)">` : "<g>"}${bars}</g></svg>`;
-    el.innerHTML = `${layer("all")}${layer("done")}<i class="head"></i><span class="left"></span><div class="pbkey"></div><i class="pbmark" hidden></i><div class="pbtip" hidden></div>`;
+    el.innerHTML = `${layer("all")}${layer("done")}<svg class="accline" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><line class="mid" x1="0" x2="${W}" y1="50" y2="50"/><polyline/></svg><i class="head"></i><span class="left"></span><div class="pbkey"></div><i class="pbmark" hidden></i><div class="pbtip" hidden></div>`;
     delete el.dataset.cols;
     el.classList.add("on");
     st.pbLast = null;
@@ -740,11 +771,11 @@
   // ---- the skin's long note art, for the release picture ----
   function requestSkinArt() {
     if (!window.SkinArt || !st.map || st.map.mode !== 3 || !st.skinName) return;
-    const key = `${st.skinName}|${st.map.keys}`;
+    const key = `${st.skinName}|${st.map.keys}|${st.lazer ? "lazer" : ""}|${settings.lazerSkinPath || ""}`;
     if (st.skinArtKey === key) return;
     st.skinArtKey = key;
     st.skinArt = null;
-    window.SkinArt.get(HOST, st.skinName, st.map.keys).then((cols) => {
+    window.SkinArt.get(HOST, st.skinName, st.map.keys, st.lazer).then((cols) => {
       if (st.skinArtKey !== key) return;
       st.skinArt = cols;
       st.dirty = true;
@@ -922,6 +953,7 @@
   async function loadMap(cs) {
     if (window.MFShell) window.MFShell.onMap(cs, HOST);
     st.mapText = null;
+    st.bpm = null;
     st.dan = null;
     st.map = null;
     st.mapError = null;
@@ -937,6 +969,7 @@
       st.pp = null;
       st.ppSig = null;
       st.density = density(st.map.notes);
+      st.bpm = mapBpm(text, st.density ? st.density.to : 0);
       st.breakdown = null;
       st.pbResult = null;
       buildPlaybar();
@@ -992,7 +1025,12 @@
   // ---- settings come from the app ----
   function applySettings(v) {
     if (!v || typeof v !== "object") return;
+    const oldSkin = settings.lazerSkinPath;
     for (const k of Object.keys(settings)) if (k in v) settings[k] = v[k];
+    if (settings.lazerSkinPath !== oldSkin && window.SkinArt) {
+      window.SkinArt.reset();
+      requestSkinArt();
+    }
     settings.fillFrom = Math.max(0, Math.min(99, +settings.fillFrom || 0));
     applyLook();
     st.dirty = true;
@@ -1016,6 +1054,18 @@
     const minW = 360 + keys * 120; // 4K 840px, 7K 1200px
     const iw = window.innerWidth, ih = window.innerHeight;
     if (!iw || !ih) return;
+    // the card look fills the window, as big as fits (Size on top)
+    const card = settings.look === "card" && el.querySelector(".kcard");
+    document.body.classList.toggle("look-card", settings.look === "card");
+    if (card) {
+      root.setProperty("--scale", "1");
+      root.setProperty("--card", "1");
+      const w = 330, h = card.getBoundingClientRect().height || 1;
+      const z = Math.max(0.4, Math.min(iw / w, ih / h) * Math.min(1, user));
+      fitZ = z;
+      root.setProperty("--card", z.toFixed(4));
+      return;
+    }
     const zw = Math.max(0.25, Math.min(user, iw / minW));
     const set = (z) => {
       fitZ = z;
@@ -1041,6 +1091,388 @@
     cancelAnimationFrame(fitRaf);
     fitRaf = requestAnimationFrame(() => fitApp(true));
   });
+
+  // ---- layout: which parts of the counter show, their order and their size ----
+  // settings.layout = { order: {main, top, mid}, hidden: [ids], size: {id: percent} }; empty = Default
+  const LAY_LABELS = {
+    hands: "Hands and middle", cols: "Fingers", left: "Left hand", mid: "Middle", right: "Right hand",
+    song: "Map name", overall: "Overall accuracy", pred: "Predicted accuracy", pb: "Personal best", pp: "pp",
+    patterns: "Accuracy per pattern", multi: "Multiplayer", pauses: "Pauses", dan: "Dan and MSD", session: "Session",
+  };
+  const LAY = {
+    editing: false,
+    dragging: null,
+    cur() {
+      const l = settings.layout;
+      return l && typeof l === "object" ? l : {};
+    },
+    size(id) {
+      const v = +((this.cur().size || {})[id] || 100);
+      return Math.max(50, Math.min(200, v || 100));
+    },
+    hidden(id) {
+      return (this.cur().hidden || []).includes(id);
+    },
+    // the parts of one area, in the layout's order, each marked so the editor can find it.
+    // `wrap` puts each part in its own box (the middle column); otherwise the part's own top
+    // element gets the mark, so flex layouts stay as they are
+    area(name, parts, wrap) {
+      const order = (this.cur().order || {})[name] || [];
+      const pos = (id) => {
+        const i = order.indexOf(id);
+        return i < 0 ? 1000 + parts.findIndex((p) => p[0] === id) : i;
+      };
+      return parts
+        .slice()
+        .sort((a, b) => pos(a[0]) - pos(b[0]))
+        .map(([id, html]) => {
+          const hid = this.hidden(id);
+          if (hid && !this.editing) return "";
+          if (!html && !this.editing) return "";
+          const z = this.size(id);
+          const tools = this.editing
+            ? `<span class="ltools" data-for="${id}"><b>${LAY_LABELS[id]}</b><button data-l="smaller" title="Smaller">−</button><i>${z}%</i><button data-l="bigger" title="Bigger">+</button><button data-l="hide">${hid ? "Show" : "Hide"}</button></span>`
+            : "";
+          const attrs = `data-b="${id}" data-area="${name}"${this.editing ? ` draggable="true"` : ""}${z !== 100 ? ` style="zoom:${z / 100}"` : ""}`;
+          const cls = hid ? " lhid" : "";
+          const body = html || `<div class="lempty">${LAY_LABELS[id]}<small>shows when there's something to show</small></div>`;
+          if (wrap || !/^\s*<div class="/.test(body)) return `<div class="blk${cls}" ${attrs}>${tools}${body}</div>`;
+          return body.replace(/^\s*<div class="/, `<div ${attrs} class="lpart${cls} `).replace(/>/, `>${tools}`);
+        })
+        .join("");
+    },
+    save(next, name) {
+      settings.layout = next;
+      const patch = { layout: next };
+      if (name !== undefined) patch.layoutName = settings.layoutName = name;
+      else if (settings.layoutName && !/ \(changed\)$/.test(settings.layoutName)) {
+        const saved = (settings.layouts || {})[settings.layoutName];
+        if (settings.layoutName === "Default" || JSON.stringify(saved) !== JSON.stringify(next)) patch.layoutName = settings.layoutName = `${settings.layoutName} (changed)`;
+      }
+      if (window.desk && desk.setSettings) desk.setSettings(patch);
+      st.dirty = true;
+      lastHTML = "";
+      this.panel();
+    },
+    copy() {
+      return JSON.parse(JSON.stringify(this.cur()));
+    },
+    // ---- the editor ----
+    open() {
+      if (this.editing) return;
+      this.editing = true;
+      document.body.classList.add("ledit");
+      const p = $("#ledit");
+      if (p) p.hidden = false;
+      this.panel();
+      lastHTML = "";
+      st.dirty = true;
+      draw();
+      fitApp(true);
+    },
+    close() {
+      if (!this.editing) return;
+      this.editing = false;
+      this.dragging = null;
+      document.body.classList.remove("ledit");
+      const p = $("#ledit");
+      if (p) p.hidden = true;
+      lastHTML = "";
+      st.dirty = true;
+      draw();
+      fitApp(true);
+      if (window.desk && desk.windowCmd) desk.windowCmd("layoutDone");
+    },
+    panel() {
+      const sel = $("#lePick");
+      if (!sel) return;
+      const names = Object.keys(settings.layouts || {}).sort();
+      const now = settings.layoutName || "Default";
+      const base = now.replace(/ \(changed\)$/, "");
+      sel.innerHTML = [`<option value="Default">Default</option>`, ...names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)].join("");
+      sel.value = names.includes(base) ? base : "Default";
+      $("#leState").textContent = / \(changed\)$/.test(now) ? "changed, not saved" : "";
+      $("#leDelete").disabled = !names.includes(base);
+      const nm = $("#leName");
+      if (nm && document.activeElement !== nm) nm.value = base === "Default" ? "" : base;
+    },
+    act(id, what) {
+      const l = this.copy();
+      if (what === "hide") {
+        const h = new Set(l.hidden || []);
+        h.has(id) ? h.delete(id) : h.add(id);
+        l.hidden = [...h];
+      } else {
+        const z = this.size(id) + (what === "bigger" ? 10 : -10);
+        l.size = { ...(l.size || {}), [id]: Math.max(50, Math.min(200, z)) };
+        if (l.size[id] === 100) delete l.size[id];
+      }
+      this.save(l);
+    },
+    move(dragId, targetId, after) {
+      const el = app.querySelector(`[data-b="${dragId}"]`);
+      const tg = app.querySelector(`[data-b="${targetId}"]`);
+      if (!el || !tg || el.dataset.area !== tg.dataset.area || dragId === targetId) return;
+      const area = el.dataset.area;
+      const ids = [...app.querySelectorAll(`[data-area="${area}"]`)].map((x) => x.dataset.b).filter((x) => x !== dragId);
+      ids.splice(ids.indexOf(targetId) + (after ? 1 : 0), 0, dragId);
+      const l = this.copy();
+      l.order = { ...(l.order || {}), [area]: ids };
+      this.save(l);
+    },
+  };
+  // ---- layout codes: "KMT1." + deflated JSON in base64url; imports are checked strictly ----
+  const LAY_AREAS = { main: ["hands", "cols"], top: ["left", "mid", "right"], mid: ["song", "overall", "pred", "pb", "pp", "patterns", "multi", "pauses", "dan", "session"] };
+  const layoutBad = (msg) => Object.assign(new Error(msg), { kmt: true });
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const isObj = (x) => !!x && typeof x === "object" && !Array.isArray(x) && Object.getPrototypeOf(x) === Object.prototype;
+  // { name, layout } from an imported object; throws a readable message when anything is off
+  function layoutCheck(obj) {
+    const bad = () => layoutBad("That layout has things in it this version doesn't know.");
+    if (!isObj(obj)) throw layoutBad("That isn't a layout.");
+    for (const k of Object.keys(obj)) if (!["kmtLayout", "name", "layout"].includes(k)) throw bad();
+    if (obj.kmtLayout !== 1) throw layoutBad("That isn't a layout from Kits Mania Tools.");
+    if (obj.name != null && typeof obj.name !== "string") throw bad();
+    const l = obj.layout;
+    if (!isObj(l)) throw bad();
+    const out = {};
+    for (const k of Object.keys(l)) {
+      const v = l[k];
+      if (k === "order") {
+        if (!isObj(v)) throw bad();
+        out.order = {};
+        for (const a of Object.keys(v)) {
+          const ok = own(LAY_AREAS, a) && LAY_AREAS[a], ids = v[a];
+          if (!ok || !Array.isArray(ids) || ids.length > ok.length) throw bad();
+          if (ids.some((id) => typeof id !== "string" || !ok.includes(id)) || new Set(ids).size !== ids.length) throw bad();
+          out.order[a] = ids.slice();
+        }
+      } else if (k === "hidden") {
+        if (!Array.isArray(v) || v.length > Object.keys(LAY_LABELS).length) throw bad();
+        if (v.some((id) => typeof id !== "string" || !own(LAY_LABELS, id)) || new Set(v).size !== v.length) throw bad();
+        out.hidden = v.slice();
+      } else if (k === "size") {
+        if (!isObj(v)) throw bad();
+        out.size = {};
+        for (const id of Object.keys(v)) {
+          const z = v[id];
+          if (!own(LAY_LABELS, id) || typeof z !== "number" || !Number.isFinite(z) || z < 50 || z > 200) throw layoutBad("Sizes in a layout go from 50% to 200%.");
+          if (Math.round(z) !== 100) out.size[id] = Math.round(z);
+        }
+      } else throw bad(); // anything else, on/off switches included, isn't part of a layout yet
+    }
+    const name = String(obj.name || "")
+      .replace(/[\u0000-\u001f\u007f<>]/g, "")
+      .replace(/ \(changed\)$/, "")
+      .trim()
+      .slice(0, 40);
+    return { name: name && name !== "__proto__" ? name : "Imported layout", layout: out };
+  }
+  const b64u = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  async function pipeBytes(bytes, stream) {
+    const out = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+    return new Uint8Array(await out.arrayBuffer());
+  }
+  async function layoutEncode(name, layout) {
+    const json = JSON.stringify({ kmtLayout: 1, name, layout });
+    return "KMT1." + b64u(await pipeBytes(new TextEncoder().encode(json), new CompressionStream("deflate-raw")));
+  }
+  async function layoutDecode(text) {
+    const t = String(text || "").replace(/\s+/g, "");
+    if (!t) throw layoutBad("Paste a layout code first.");
+    if (t.length > 8000) throw layoutBad("That code is too long to be a layout.");
+    if (t[0] === "{") return JSON.parse(t); // the inside of a layout file works too
+    const m = /^KMT1\.([A-Za-z0-9_-]+)$/.exec(t);
+    if (!m) throw layoutBad("That doesn't look like a layout code. They start with KMT1.");
+    const bin = atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((m[1].length + 3) % 4));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const raw = await pipeBytes(bytes, new DecompressionStream("deflate-raw"));
+    if (raw.length > 65536) throw layoutBad("That code is too long to be a layout.");
+    return JSON.parse(new TextDecoder().decode(raw));
+  }
+  function layoutEditorSetup() {
+    const p = $("#ledit");
+    if (!p) return;
+    app.addEventListener("click", (e) => {
+      if (!LAY.editing) return;
+      const b = e.target.closest("[data-l]");
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      LAY.act(b.closest(".ltools").dataset.for, b.dataset.l);
+    });
+    let over = null;
+    const mark = (el, side) => {
+      if (over && over !== el) over.removeAttribute("data-drop");
+      over = el;
+      if (el) el.setAttribute("data-drop", side);
+    };
+    const sideOf = (el, e) => {
+      const r = el.getBoundingClientRect();
+      return el.dataset.area === "top" ? (e.clientX > r.left + r.width / 2 ? "after" : "before") : e.clientY > r.top + r.height / 2 ? "after" : "before";
+    };
+    app.addEventListener("dragstart", (e) => {
+      if (!LAY.editing) return;
+      const el = e.target.closest && e.target.closest("[data-b]");
+      if (!el) return;
+      e.stopPropagation();
+      LAY.dragging = el.dataset.b;
+      el.classList.add("ldrag");
+      e.dataTransfer.effectAllowed = "move";
+      try { e.dataTransfer.setData("text/plain", el.dataset.b); } catch {}
+    });
+    app.addEventListener("dragover", (e) => {
+      if (!LAY.dragging) return;
+      const from = app.querySelector(`[data-b="${LAY.dragging}"]`);
+      let el = e.target.closest && e.target.closest("[data-b]");
+      // inside a part of another area (a block in the middle while moving a hand): use the part around it
+      while (el && from && el.dataset.area !== from.dataset.area) el = el.parentElement && el.parentElement.closest("[data-b]");
+      if (!el || el === from) return mark(null);
+      e.preventDefault();
+      mark(el, sideOf(el, e));
+    });
+    const end = () => {
+      const d = LAY.dragging;
+      const t = over && over.dataset.b, side = over && over.getAttribute("data-drop");
+      mark(null);
+      LAY.dragging = null;
+      app.querySelectorAll(".ldrag").forEach((x) => x.classList.remove("ldrag"));
+      if (d && t) LAY.move(d, t, side === "after");
+      else { lastHTML = ""; st.dirty = true; }
+    };
+    app.addEventListener("drop", (e) => {
+      if (!LAY.dragging) return;
+      e.preventDefault();
+      end();
+    });
+    app.addEventListener("dragend", () => LAY.dragging && end());
+    $("#leDone").addEventListener("click", () => LAY.close());
+    $("#leReset").addEventListener("click", () => LAY.save({}, "Default"));
+    $("#lePick").addEventListener("change", (e) => {
+      const n = e.target.value;
+      const l = n === "Default" ? {} : JSON.parse(JSON.stringify((settings.layouts || {})[n] || {}));
+      LAY.save(l, n);
+    });
+    const saveAs = () => {
+      const n = ($("#leName").value || "").trim().slice(0, 40);
+      if (!n || n === "Default") return toastMsg(n === "Default" ? "Default can't be changed. Pick another name." : "Type a name for this layout first.");
+      const layouts = { ...(settings.layouts || {}), [n]: LAY.copy() };
+      settings.layouts = layouts;
+      if (window.desk && desk.setSettings) desk.setSettings({ layouts });
+      LAY.save(LAY.copy(), n);
+      toastMsg(`Saved the layout "${n}"`);
+    };
+    $("#leSave").addEventListener("click", saveAs);
+    $("#leName").addEventListener("keydown", (e) => e.key === "Enter" && saveAs());
+    $("#leDelete").addEventListener("click", () => {
+      const n = $("#lePick").value;
+      if (n === "Default") return;
+      const layouts = { ...(settings.layouts || {}) };
+      delete layouts[n];
+      settings.layouts = layouts;
+      if (window.desk && desk.setSettings) desk.setSettings({ layouts });
+      LAY.save({}, "Default");
+      toastMsg(`Deleted the layout "${n}"`);
+    });
+    // ---- share layouts: a short code or a .json file ----
+    const share = $("#leShare"), code = $("#leCode");
+    const shareMode = (mode) => {
+      share.hidden = !mode;
+      share.dataset.mode = mode || "";
+      code.readOnly = mode === "export";
+      $("#leCopy").hidden = $("#leSaveFile").hidden = mode !== "export";
+      $("#leAdd").hidden = $("#leOpenFile").hidden = mode !== "import";
+      code.placeholder = mode === "import" ? "Paste a layout code here" : "";
+    };
+    const shareName = () => {
+      const n = (settings.layoutName || "Default").replace(/ \(changed\)$/, "");
+      return n === "Default" && Object.keys(LAY.copy()).length ? "My layout" : n;
+    };
+    const addLayout = (obj) => {
+      const { name, layout } = layoutCheck(obj);
+      const layouts = settings.layouts || {};
+      const base = name.replace(/ \(\d+\)$/, "").slice(0, 34) || "Imported layout";
+      let n = name, k = 2;
+      while (n === "Default" || own(layouts, n)) n = `${base} (${k++})`;
+      settings.layouts = { ...layouts, [n]: layout };
+      if (window.desk && desk.setSettings) desk.setSettings({ layouts: settings.layouts });
+      LAY.save(JSON.parse(JSON.stringify(layout)), n);
+      shareMode(null);
+      toastMsg(`Added the layout "${n}"`);
+    };
+    $("#leExport").addEventListener("click", async () => {
+      shareMode("export");
+      code.value = "…";
+      try {
+        code.value = await layoutEncode(shareName(), LAY.copy());
+        code.select();
+      } catch {
+        code.value = "";
+        toastMsg("Couldn't make a code for this layout.");
+      }
+    });
+    $("#leImport").addEventListener("click", () => {
+      shareMode("import");
+      code.value = "";
+      code.focus();
+    });
+    $("#leShareX").addEventListener("click", () => shareMode(null));
+    $("#leCopy").addEventListener("click", async () => {
+      if (!code.value || !window.desk || !desk.copyText) return;
+      await desk.copyText(code.value);
+      toastMsg("Copied the layout code");
+    });
+    $("#leSaveFile").addEventListener("click", async () => {
+      if (!window.desk || !desk.layoutSaveFile) return;
+      const name = shareName();
+      const text = JSON.stringify({ kmtLayout: 1, name, layout: LAY.copy() }, null, 2);
+      try {
+        const f = await desk.layoutSaveFile(name, text);
+        if (f) toastMsg("Saved the layout file");
+      } catch {
+        toastMsg("Couldn't save the file.");
+      }
+    });
+    const importCode = async () => {
+      try {
+        addLayout(await layoutDecode(code.value));
+      } catch (err) {
+        toastMsg(err && err.kmt ? err.message : "That code doesn't look like a layout code.");
+      }
+    };
+    $("#leAdd").addEventListener("click", importCode);
+    code.addEventListener("keydown", (e) => e.key === "Enter" && share.dataset.mode === "import" && importCode());
+    $("#leOpenFile").addEventListener("click", async () => {
+      if (!window.desk || !desk.layoutOpenFile) return;
+      try {
+        const r = await desk.layoutOpenFile();
+        if (!r) return;
+        if (r.error) return toastMsg(r.error);
+        let obj;
+        try {
+          obj = JSON.parse(r.text);
+        } catch {
+          return toastMsg("That file isn't a layout file.");
+        }
+        addLayout(obj);
+      } catch (err) {
+        toastMsg(err && err.kmt ? err.message : "That file isn't a layout file.");
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && share && !share.hidden && document.activeElement === code) return shareMode(null);
+      if (e.key === "Escape" && LAY.editing && document.activeElement !== $("#leName")) LAY.close();
+    });
+    if (window.desk && desk.on) desk.on("editLayout", () => LAY.open());
+  }
+  function toastMsg(text) {
+    const t = $("#toast");
+    if (!t) return;
+    t.textContent = text;
+    t.classList.add("on");
+    clearTimeout(toastMsg.t);
+    toastMsg.t = setTimeout(() => t.classList.remove("on"), 2600);
+  }
 
   // ---- fingers ----
   const NAMES = ["Pinky", "Ring", "Middle", "Index", "Thumb"];
@@ -1441,17 +1873,61 @@
     if (!st.relInfo) st.relInfo = st.matcher ? st.matcher.releaseInfo() : null;
     st.lastDrawn = { snap, keys, d: v2Data, rows, L, R };
     const cols = rows.map((r) => colHTML(r, snap[r.col], names)).join("");
+    if (settings.look === "card") return setHTML(cardHTML(v2Data, keys, rows, snap, L, R));
     const ri = st.relInfo;
     const relNote =
       settings.showReleases && ri && ri.holds && !ri.reported && st.matcher && st.matcher.hitCount > 40
         ? `<div class="relnote">osu! isn't reporting LN release timing here, so releases can't be shown.</div>`
         : "";
-    setHTML(`<div class="hands">
-        ${handHTML("left", "LEFT HAND", L, names)}
-        <div class="mid">${songLine(v2Data)}${overallHTML(v2Data, names)}${predHTML()}${pbHTML()}${ppHTML()}${patternsHTML()}${multiHTML(v2Data)}${pausesHTML()}${danHTML(keys)}${sessionHTML()}</div>
-        ${handHTML("right", "RIGHT HAND", R, names)}
-      </div>
-      <div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>${relNote}`);
+    const mid = LAY.area("mid", [
+      ["song", songLine(v2Data)], ["overall", overallHTML(v2Data, names)], ["pred", predHTML()], ["pb", pbHTML()], ["pp", ppHTML()],
+      ["patterns", patternsHTML()], ["multi", multiHTML(v2Data)], ["pauses", pausesHTML()], ["dan", danHTML(keys)], ["session", sessionHTML()],
+    ], true);
+    const top = LAY.area("top", [
+      ["left", handHTML("left", "LEFT HAND", L, names)],
+      ["mid", `<div class="mid">${mid}</div>`],
+      ["right", handHTML("right", "RIGHT HAND", R, names)],
+    ]);
+    setHTML(LAY.area("main", [
+      ["hands", `<div class="hands">${top}</div>`],
+      ["cols", `<div class="cols${keys >= 6 ? " dense" : ""}">${cols}</div>`],
+    ]) + relNote);
+  }
+
+  // ---- the card look: the map, its MSD and dan, each hand and each finger, small ----
+  function cardHTML(d, keys, rows, snap, L, R) {
+    const bm = (d && d.beatmap) || {};
+    const who = playerName(d);
+    const state = st.stateNum === 7 ? "Results" : st.stateNum === 2 ? "Playing" : st.stateNum === 5 ? "Song select" : "";
+    const client = st.lazer ? "osu!lazer" : "osu!";
+    const dn = settings.showDan && st.dan && st.dan.data && st.dan.data.dan ? st.dan.data : null;
+    const rate = dn && dn.rate !== 1 ? `${dn.rate}x` : st.danMods && st.danMods.rate && st.danMods.rate !== 1 ? `${+st.danMods.rate.toFixed(2)}x` : "";
+    const sub = [bm.artist, [/\b\d+k\b/i.test(bm.version || "") ? "" : `${keys}K`, bm.version].filter(Boolean).join(" "), rate].filter(Boolean).map(esc).join(" · ");
+    const k = Math.round((dn && dn.keys) || keys);
+    let right = "";
+    if (dn) {
+      const src = settings.danBadges !== false ? danImage(dn.dan, k) : null;
+      right = `<div class="kc-msd"><b>${dn.msd != null ? dn.msd.toFixed(2) : "–"}</b><small>${dn.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "PRISM" : "MSD"}</small></div>
+        <div class="kc-dan">${src ? `<img src="${src}" alt="">` : `<span class="kc-danname">${esc(danName(dn.dan))}</span>`}${dn.hybrid ? `<small>HYBRID</small>` : src ? `<small>${esc(danName(dn.dan)).toUpperCase()}</small>` : ""}</div>`;
+    }
+    const hand = (label, x, side) => `<div class="kc-hand ${side}"><small>${label}</small><b>${x && x.acc != null ? `${fmtAcc(x.acc)}%` : "–"}</b></div>`;
+    const cols = rows
+      .map((r) => {
+        const z = snap[r.col];
+        const fill = z.acc == null ? 0 : Math.max(0, Math.min(1, (z.acc - settings.fillFrom) / (100 - settings.fillFrom)));
+        const val = z.acc == null ? "–" : z.acc >= 99.95 ? "100" : z.acc.toFixed(1);
+        const name = settings.names === "columns" ? `c${r.col + 1}` : SHORT[r.finger] || "";
+        return `<div class="kc-col"><b>${val}</b><i style="--fill:${fill}"></i><small>${name}</small></div>`;
+      })
+      .join("");
+    return `<div class="kcard${keys >= 6 ? " dense" : ""}">
+      <div class="kc-top"><span class="kc-client">${client}</span>${state ? `<span class="kc-state">${state}${who ? ` as <b>${esc(who)}</b>` : ""}</span>` : ""}</div>
+      ${settings.title && bm.title ? `<div class="kc-title">${esc(bm.title)}</div>` : ""}
+      ${sub ? `<div class="kc-sub">${sub}</div>` : ""}
+      <div class="kc-mid"><div class="kc-skill">${dn ? skillHTML(dn.tiles) : ""}</div>${right}</div>
+      <div class="kc-hands">${hand("LEFT HAND", L, "left")}${hand("RIGHT HAND", R, "right")}</div>
+      <div class="kc-cols">${cols}</div>
+    </div>`;
   }
 
   // runs 20 times a second while playing, 4 times a second otherwise (no loop at the screen's refresh rate)
@@ -1468,8 +1944,15 @@
         st.dirty = true;
       }
     }
+    // pictures that load or grow later (long notes, skin art) can make the counter taller
+    // without the page changing: check once a second that it still fits
+    if (now - (frame.lastFit || 0) > 1000) {
+      frame.lastFit = now;
+      fitApp(false);
+    }
     sendLnBar(now);
     sendIngame(now);
+    sendHover(now);
     if (st.paused && now - (frame.lastDraw || 0) > 500) st.dirty = true;
     // counters redraw up to 5 times a second during a play
     if (!st.dirty || now - (frame.lastDraw || 0) < (st.playing ? 200 : 90)) return;
@@ -1485,6 +1968,39 @@
   }
 
   // ---- the LN release bar window: recent releases, sent about 10 times a second while playing ----
+  // the hub's Home page: the map you're hovering, with your PB, the prediction, MSD and pattern mix
+  function sendHover(now) {
+    if (!IS_MAIN_VIEW || !window.desk || !desk.hoverInfo) return;
+    if (now - (sendHover.last || 0) < 600) return;
+    sendHover.last = now;
+    const bm = (st.v2 && st.v2.beatmap) || null;
+    const dd = st.dan && st.dan.data;
+    const pr = predictionNow();
+    refreshBest();
+    const best = st.bestFor && st.bestFor.data;
+    const info = bm && st.map
+      ? {
+          title: bm.title, artist: bm.artist, version: bm.version, mapper: bm.mapper, set: bm.set, id: bm.id,
+          keys: st.map.keys, rate: (st.danMods && st.danMods.rate) || 1, mods: (st.danMods && st.danMods.list) || [],
+          msd: dd && dd.msd != null ? dd.msd : null, dan: dd && dd.dan ? danName(dd.dan) : null,
+          skills: st.map.keys === 4 && dd && dd.skills ? dd.skills : null,
+          stars: st.pp && st.pp.stars != null ? st.pp.stars : null,
+          pb: best ? { acc: best.acc, plays: best.plays, local: !!best.local } : null,
+          pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi, outside: !!pr.outside, mapa: pr.mapa, misses: pr.misses, weak: pr.weak || null } : null,
+          predNeeds: pr ? null : predNeeds(),
+          patterns: patternCounts(),
+          notes: st.map.notes.length,
+          lns: st.map.notes.filter((n) => n.end != null).length,
+          length: st.density ? Math.round((st.density.to - st.density.from) / ((st.danMods && st.danMods.rate) || 1)) : null,
+          state: st.stateNum, playing: !!st.playing,
+        }
+      : { none: true, state: st.stateNum };
+    const key = JSON.stringify(info);
+    if (key === sendHover.key) return;
+    sendHover.key = key;
+    desk.hoverInfo(info);
+  }
+
   // the in-game overlay's numbers (main shows the window only while osu! is in front)
   function sendIngame(now) {
     if (!settings.ingame || !window.desk || !desk.ingame || !IS_MAIN_VIEW) return;
@@ -1516,7 +2032,24 @@
       newPB: pb && pb.result && pb.result.isNew && !pb.result.first ? pb.result.delta : null,
       pred: pr ? { acc: pr.acc, lo: pr.lo, hi: pr.hi } : null,
       dan: dd && dd.dan ? danName(dd.dan) : null,
+      ...ingameExtras(dd),
     });
+  }
+  // the map's name, MSD, BPM and density (with where the song is now), when those are switched on
+  function ingameExtras(dd) {
+    const out = {};
+    const rate = (st.danMods && st.danMods.rate) || st.rate || 1;
+    const bm = (st.v2 && st.v2.beatmap) || null;
+    if (settings.igMap && (bm || st.map)) out.map = { title: (bm && bm.title) || "", artist: (bm && bm.artist) || "", version: (bm && bm.version) || "", rate };
+    if (settings.igMsd && dd && dd.msd != null) out.msd = { v: dd.msd, name: `${dd.msdLn ? "LN " : ""}${st.map && st.map.keys >= 6 && st.map.keys <= 8 ? "Prism" : "MSD"}` };
+    if (settings.igBpm && st.bpm) out.bpm = { main: st.bpm.main * rate, min: st.bpm.min * rate, max: st.bpm.max * rate };
+    if (settings.igDensity && st.density) {
+      const dn = st.density, span = dn.to - dn.from;
+      if (sendIngame.dens !== dn) (sendIngame.dens = dn), (sendIngame.densVals = dn.values.map((v) => Math.round(v * 100) / 100));
+      const t = st.stateNum === 7 ? dn.to : songNow();
+      out.density = { values: sendIngame.densVals, pos: span > 0 && t != null ? Math.max(0, Math.min(1, (t - dn.from) / span)) : 0 };
+    }
+    return out;
   }
 
   function sendLnBar(now) {
@@ -1630,15 +2163,19 @@
   }
 
   function setHTML(html) {
-    if (html !== lastHTML) {
+    if (LAY.dragging) return; // don't rebuild the page under a part being dragged
+    const changed = html !== lastHTML;
+    if (changed) {
       lastHTML = html;
       app.innerHTML = html;
-      fitApp(false);
     }
     for (const slot of app.querySelectorAll(".lnslot")) {
       const k = lnKeep.get(+slot.dataset.col);
       if (k && k.el.parentNode !== slot) slot.appendChild(k.el);
     }
+    // measure once the long note pictures are back in their places, or the counter looks
+    // shorter than it is and grows past the window again
+    if (changed) fitApp(false);
   }
 
   function draw() {
@@ -1980,7 +2517,17 @@
       lnRelease: releaseSummary(x),
       pauses: settings.showPauses !== false ? pauseInfo() : null,
       patterns: (() => { const b = settings.showPatterns !== false && playBreakdown(); return b && b.patterns.length ? b.patterns : null; })(),
-      sections: (() => { const b = settings.sectionColours !== false && playBreakdown(); return b && b.sections ? b.sections.map(sectionColour) : null; })(),
+      sections: (() => { const b = settings.sectionColours !== false && settings.pbAccStyle === "colours" && playBreakdown(); return b && b.sections ? b.sections.map(sectionColour) : null; })(),
+      // the accuracy line, as on the density bar: points across the map (0 to 1) and the bottom of the scale
+      accLine: (() => {
+        const b = settings.sectionColours !== false && settings.pbAccStyle !== "colours" && playBreakdown();
+        const parts = ((b && b.parts) || []).filter((pt) => pt.acc != null);
+        if (!b || parts.length < 2) return null;
+        const nb = (b.sections && b.sections.length) || 1;
+        const accs = parts.map((pt) => pt.acc).sort((p, q) => p - q);
+        const low = accs[Math.min(accs.length - 1, Math.floor(accs.length * 0.15))];
+        return { lo: Math.max(70, Math.min(90, Math.floor((low - 0.5) / 5) * 5)), pts: parts.map((pt) => [(pt.b0 + pt.b1) / 2 / nb, pt.acc]) };
+      })(),
       weakest: (() => { const b = settings.sectionColours !== false && playBreakdown(); const w = weakestSection(b); const t = w && barTimes(w.b0, w.b1); return w ? { at: `${mmss(t[0])}–${mmss(t[1])}`, acc: w.acc, x: w.x } : null; })(),
       sectionScale: SECTION_GRADIENT,
       multi: multiStandings(x.d),
@@ -2042,6 +2589,8 @@
       draw();
     },
     isDemo: demo,
+    editLayout: () => LAY.open(),
   };
+  layoutEditorSetup();
   frame();
 })();

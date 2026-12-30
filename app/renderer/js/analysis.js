@@ -66,7 +66,7 @@
     const ticks = niceTicks(y0, y1, 4);
     const L = Math.max(...ticks.map((t) => g.measureText(yFmt(t)).width)) + 12, R = 12, T = 8, B = 22;
     const X = (x) => L + ((x - x0) / (x1 - x0 || 1)) * (w - L - R), Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (h - T - B);
-    g.strokeStyle = "rgba(255,255,255,0.07)";
+    g.strokeStyle = css("--grid") || "rgba(255,255,255,0.07)";
     g.fillStyle = css("--dim");
     g.textAlign = "right";
     g.textBaseline = "middle";
@@ -97,13 +97,14 @@
         }
     }
     const base = g.getImageData(0, 0, c.width, c.height);
+    const frame = { L, R, x0, x1 };
     c.onmousemove = (e) => {
       const b = c.getBoundingClientRect(), mx = e.clientX - b.left;
       let best = null;
       for (const p of pts) if (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx)) best = p;
       if (!best) return;
       g.putImageData(base, 0, 0);
-      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.strokeStyle = css("--cross") || "rgba(255,255,255,0.35)";
       g.lineWidth = 1;
       g.beginPath();
       g.moveTo(Math.round(X(best.x)) + 0.5, T);
@@ -117,6 +118,98 @@
         })
         .join("");
       showTip(`<div style="color:var(--dim)">${tipHead ? tipHead(best) : xFmt ? xFmt(best.x) : best.x}</div>${rows}`, e.clientX, e.clientY);
+    };
+    c.onmouseleave = () => {
+      g.putImageData(base, 0, 0);
+      hideTip();
+    };
+    return frame;
+  }
+
+  // ---------- the skill timeline (4K): MinaCalc's rating of each part, on the accuracy chart's time axis ----------
+  const SKILL = { stream: ["Stream", "--s1"], jumpstream: ["Jumpstream", "--s2"], handstream: ["Handstream", "--s6"], jackspeed: ["Jack speed", "--s3"], chordjack: ["Chordjack", "--s4"] };
+  const SKILL_ALL = [["stream", "Stream"], ["jumpstream", "Jumpstream"], ["handstream", "Handstream"], ["stamina", "Stamina"], ["jackspeed", "Jack speed"], ["chordjack", "Chordjack"], ["technical", "Technical"]];
+  // frame: the accuracy chart's { L, R, x0, x1 }; notes: the play's judged notes (played ms); t0: the first one's time
+  function skillChart(el, tl, frame, notes, rate, t0) {
+    const parts = tl.parts.filter((p) => p.overall != null).map((p) => ({ ...p, x: p.t / rate - t0, a: p.from / rate - t0, b: p.to / rate - t0 }));
+    const leads = Object.keys(SKILL).filter((k) => parts.some((p) => p.lead === k));
+    legend(el, [{ name: "Difficulty (MSD)", color: css("--text") }].concat(leads.map((k) => ({ name: `Leans on ${SKILL[k][0].toLowerCase()}`, color: css(SKILL[k][1]) }))));
+    if (parts.length < 2) return noData(el, "The map is too short to split into parts");
+    const { c, g, w, h } = canvasIn(el);
+    const { L, R, x0, x1 } = frame;
+    const B = 22, BAND = 12, T = 8, plotB = h - B - BAND - 8;
+    const X = (x) => L + ((Math.max(x0, Math.min(x1, x)) - x0) / (x1 - x0 || 1)) * (w - L - R);
+    let y0 = Math.min(...parts.map((p) => p.overall)), y1 = Math.max(...parts.map((p) => p.overall));
+    const pad = Math.max(1, (y1 - y0) * 0.15);
+    y0 = Math.max(0, y0 - pad);
+    y1 += pad;
+    const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (plotB - T);
+    // grid and axes, as the accuracy chart
+    g.strokeStyle = "rgba(255,255,255,0.07)";
+    g.fillStyle = css("--dim");
+    g.textAlign = "right";
+    g.textBaseline = "middle";
+    for (const t of niceTicks(y0, y1, 3)) {
+      if (t < y0 || t > y1) continue;
+      g.beginPath();
+      g.moveTo(L, Math.round(Y(t)) + 0.5);
+      g.lineTo(w - R, Math.round(Y(t)) + 0.5);
+      g.stroke();
+      g.fillText(String(t), L - 6, Y(t));
+    }
+    g.textAlign = "center";
+    g.textBaseline = "top";
+    for (const t of niceTicks(x0, x1, Math.max(2, Math.floor((w - L - R) / 80)))) if (X(t) >= L + 10 && X(t) <= w - R - 10) g.fillText(mmss(t), X(t), h - B + 6);
+    // the band: each part from halfway after the one before to halfway before the next, in its leading skill's colour
+    const edges = parts.map((p, i) => [i ? (parts[i - 1].x + p.x) / 2 : p.a, i < parts.length - 1 ? (p.x + parts[i + 1].x) / 2 : p.b]);
+    const by = h - B - BAND - 2;
+    // runs of the same skill as one block, with a 2px gap where the skill changes
+    for (let i = 0; i < parts.length; ) {
+      let j = i;
+      while (j + 1 < parts.length && parts[j + 1].lead === parts[i].lead) j++;
+      const xa = Math.round(X(edges[i][0])), xb = Math.round(X(edges[j][1])) - (j < parts.length - 1 ? 2 : 0);
+      g.fillStyle = css((SKILL[parts[i].lead] || SKILL.stream)[1]);
+      g.beginPath();
+      g.roundRect(xa, by, Math.max(1, xb - xa), BAND, 3);
+      g.fill();
+      i = j + 1;
+    }
+    // the line: overall difficulty of each part
+    g.strokeStyle = css("--text");
+    g.lineWidth = 2;
+    g.lineJoin = g.lineCap = "round";
+    g.beginPath();
+    parts.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.overall)) : g.moveTo(X(p.x), Y(p.overall))));
+    g.stroke();
+    const base = g.getImageData(0, 0, c.width, c.height);
+    c.onmousemove = (e) => {
+      const b = c.getBoundingClientRect(), mx = e.clientX - b.left;
+      let best = null;
+      for (const p of parts) if (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx)) best = p;
+      g.putImageData(base, 0, 0);
+      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(Math.round(X(best.x)) + 0.5, T);
+      g.lineTo(Math.round(X(best.x)) + 0.5, h - B);
+      g.stroke();
+      g.fillStyle = css("--text");
+      g.beginPath();
+      g.arc(X(best.x), Y(best.overall), 4, 0, Math.PI * 2);
+      g.fill();
+      const inPart = notes.filter((n) => n.t - t0 >= best.a && n.t - t0 < best.b);
+      const acc = accOf(inPart.reduce((cc, n) => (cc[n.j]++, cc), [0, 0, 0, 0, 0, 0]));
+      const top = SKILL_ALL.slice().sort((p, q) => (best[q[0]] || 0) - (best[p[0]] || 0)).slice(0, 3);
+      const lead = SKILL[best.lead] || SKILL.stream;
+      showTip(
+        `<div style="color:var(--dim)">${mmss(Math.max(0, best.a))}–${mmss(best.b)}</div>` +
+          `<div>Difficulty <b>${best.overall.toFixed(2)}</b></div>` +
+          `<div><span class="sw" style="background:${css(lead[1])}"></span>Leans on <b>${lead[0].toLowerCase()}</b></div>` +
+          `<div style="color:var(--dim)">${top.map(([k, n]) => `${n} ${(best[k] || 0).toFixed(1)}`).join(" · ")}</div>` +
+          (acc != null ? `<div>Your accuracy here <b>${pct(acc)}</b></div>` : ""),
+        e.clientX,
+        e.clientY,
+      );
     };
     c.onmouseleave = () => {
       g.putImageData(base, 0, 0);
@@ -161,11 +254,97 @@
   }
 
   // ---------- the play ----------
-  let rec = null, data = null, all = [];
+  let rec = null, data = null, all = [], cmp = null, cmpRec = null, detailed = new Set();
   function accOf(c) {
     const n = c.reduce((a, b) => a + b, 0);
     return n ? (c.reduce((a, v, j) => a + v * PTS[j], 0) / (300 * n)) * 100 : null;
   }
+  function notesOf(d) {
+    const rate = d.rate || 1;
+    return d.notes.map((n, i) => ({ t: n[0] / rate, col: n[1], ln: !!n[2], j: d.judgements[i] === "-" ? null : +d.judgements[i], p: d.patterns[i] })).filter((n) => n.j != null).sort((a, b) => a.t - b.t);
+  }
+  function runCurve(notes) {
+    const t0 = notes[0].t, step = Math.max(1, Math.floor(notes.length / 400)), run = [];
+    let sum = 0;
+    notes.forEach((n, i) => {
+      sum += PTS[n.j];
+      if (i % step === 0 || i === notes.length - 1) run.push({ x: n.t - t0, y: (sum / (300 * (i + 1))) * 100 });
+    });
+    return run;
+  }
+  // the other plays of this map (same rate) that have their detail saved
+  function setupCompare() {
+    const others = all.filter((p) => p.checksum === rec.checksum && p.at !== rec.at && Math.abs((p.rate || 1) - (rec.rate || 1)) < 0.001 && detailed.has(p.at)).sort((a, b) => b.at - a.at);
+    $("#cmpCard").hidden = !others.length || !(data && data.judgements);
+    if ($("#cmpCard").hidden) return;
+    const best = others.reduce((b, p) => (!b || p.acc > b.acc ? p : b), null);
+    $("#cmpSel").innerHTML = `<option value="">nothing</option>` + others.map((p) => `<option value="${p.at}">${new Date(p.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · ${pct(p.acc)}${p === best ? " · your best" : ""}</option>`).join("");
+    if (cmpRec) $("#cmpSel").value = String(cmpRec.at);
+  }
+  async function pickCompare(at) {
+    cmpRec = at ? all.find((p) => p.at === +at) : null;
+    cmp = cmpRec ? await window.desk.playLoad(cmpRec.at) : null;
+    render();
+  }
+  function compareTable(notes) {
+    if (!cmp || !cmp.judgements) return "";
+    const other = notesOf(cmp);
+    const per = (ns) => {
+      const o = {};
+      for (const n of ns) (o[n.p] ||= [0, 0, 0, 0, 0, 0])[n.j]++;
+      return o;
+    };
+    const a = per(notes), b = per(other);
+    const cnt = (ns) => ns.reduce((c, n) => (c[n.j]++, c), [0, 0, 0, 0, 0, 0]);
+    const ca = cnt(notes), cb = cnt(other);
+    const d = (x, y, inv) => {
+      if (x == null || y == null) return "";
+      const v = x - y;
+      return `<span class="${(inv ? -v : v) >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${v.toFixed(2)}${inv ? "" : "%"}</span>`;
+    };
+    const rows = [[`Accuracy`, rec.acc, cmpRec.acc]].concat(Object.keys(PAT).filter((k) => (a[k] && a[k].reduce((x, y) => x + y, 0) >= 10) || (b[k] && b[k].reduce((x, y) => x + y, 0) >= 10)).map((k) => [PAT[k][0], a[k] ? accOf(a[k]) : null, b[k] ? accOf(b[k]) : null]));
+    return `<table><thead><tr><th></th><th>This play</th><th>${esc(new Date(cmpRec.at).toLocaleDateString())}</th><th>Change</th></tr></thead><tbody>${rows.map(([l, x, y]) => `<tr><td>${esc(l)}</td><td>${pct(x)}</td><td>${pct(y)}</td><td>${d(x, y)}</td></tr>`).join("")}<tr><td>Misses</td><td>${ca[5]}</td><td>${cb[5]}</td><td>${(() => { const v = ca[5] - cb[5]; return `<span class="${v <= 0 ? "up" : "down"}">${v > 0 ? "+" : ""}${v}</span>`; })()}</td></tr></tbody></table>`;
+  }
+
+  // ---------- the verdict, and the rest of the prediction ----------
+  const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln" };
+  // your plays from before this one, as the prediction saw them
+  function modelBefore() {
+    if (!window.MFPredict || !rec) return null;
+    return MFPredict.build(all.filter((p) => p.at < rec.at), rec.keys, rec.at);
+  }
+  // MAX:300, misses and hardest parts: as saved with the play, or worked out now for older plays
+  function predExtra() {
+    const pr = rec.predicted;
+    if (!pr || !window.MFPredict) return {};
+    if (pr.mapa != null || pr.weak) return { mapa: pr.mapa, misses: pr.misses, weak: pr.weak || [] };
+    const model = modelBefore(), msd = rec.dan && rec.dan.msd;
+    if (!model || !model.ready || msd == null) return {};
+    const notes = data && data.notes && data.patterns ? data.notes.map((n, i) => ({ t: n[0] / (data.rate || 1), p: CODE[data.patterns[i]] || "stream" })) : null;
+    const counts = {};
+    if (notes) for (const n of notes) counts[n.p] = (counts[n.p] || 0) + 1;
+    const p = MFPredict.predict(model, msd, notes ? counts : null);
+    if (!p || p.outside) return {};
+    return { mapa: p.mapa, misses: notes ? p.misses : null, weak: notes ? MFPredict.weakSections(model, msd, notes) : [] };
+  }
+  function renderVerdict(more) {
+    const box = $("#verdictBox");
+    if (!window.MFPredict) return (box.innerHTML = "");
+    const v = MFPredict.verdict(rec, modelBefore());
+    let weak = "";
+    if (more.weak && more.weak.length) {
+      const judged = data && data.judgements ? notesOf(data) : [];
+      const t0 = judged.length ? judged[0].t : 0;
+      weak = `<div class="predmore" title="10-second parts of the map rated before the play by their patterns and how dense they are, with your per-pattern accuracy. Times are from the first note, like the chart below.">Predicted hardest parts: ${more.weak
+        .map((w) => {
+          const got = judged.length ? accOf(judged.filter((n) => n.t >= w.from && n.t < w.to).reduce((c, n) => (c[n.j]++, c), [0, 0, 0, 0, 0, 0])) : null;
+          return `<b>${esc(MFPredict.weakLabel(w, t0))}</b> (${pct(w.acc, 1)} predicted${got != null ? `, you got <span class="${got >= w.acc ? "up" : "down"}">${pct(got, 1)}</span>` : ""})`;
+        })
+        .join(", ")}</div>`;
+    }
+    box.innerHTML = MFPredict.verdictHTML(v) + weak;
+  }
+
   function render() {
     hideTip();
     if (!rec) {
@@ -174,6 +353,7 @@
       return;
     }
     document.title = `${rec.title} [${rec.version}] · analysis`;
+    $("#watchReplay").hidden = !(data && data.vaultFile);
     $("#title").textContent = `${rec.artist ? rec.artist + " - " : ""}${rec.title}`;
     const pr = rec.predicted;
     const diff = pr ? rec.acc - pr.acc : null;
@@ -188,9 +368,13 @@
       .filter(Boolean)
       .join(" · ");
     const c = rec.counts || [0, 0, 0, 0, 0, 0];
+    const more = predExtra();
+    const moreBits = [];
+    if (more.mapa != null) moreBits.push(`MAX:300 ${MFPredict.ratio(more.mapa)}, you ${c[1] ? MFPredict.ratio(c[0] / c[1]) : "all MAX"}`);
+    if (more.misses != null) moreBits.push(`misses ${more.misses < 0.5 ? "0" : `~${Math.round(more.misses)}`}, you ${c[5]}`);
     $("#tiles").innerHTML = [
       ["Accuracy", pct(rec.acc), rec.grade || ""],
-      ["Predicted", pr ? pct(pr.acc) : "–", pr ? `<span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span> · ${pr.lo.toFixed(1)}–${pr.hi.toFixed(1)}%` : "needs 6 plays with MSD"],
+      ["Predicted", pr ? pct(pr.acc) : "–", pr ? `<span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span> · ${pr.lo.toFixed(1)}–${pr.hi.toFixed(1)}%${moreBits.length ? `<br>${moreBits.join(" · ")}` : ""}` : "needs 6 plays with MSD"],
       ["Judgements", `${c[0]} / ${c[1]}`, `200 ${c[2]} · 100 ${c[3]} · 50 ${c[4]} · miss ${c[5]}`],
       ["MSD", rec.dan && rec.dan.msd != null ? rec.dan.msd.toFixed(2) : "–", rec.stars != null ? `${rec.stars.toFixed(2)}★` : ""],
       ["pp", rec.pp != null ? Math.round(rec.pp) : "–", rec.pauses ? `${rec.pauses} pause${rec.pauses === 1 ? "" : "s"}` : "no pauses"],
@@ -199,15 +383,20 @@
       .map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`)
       .join("");
 
+    renderVerdict(more);
     renderHistory();
+    setupCompare();
     const detail = !!(data && data.judgements);
     for (const id of ["#cCurve", "#cLoss", "#cPat", "#cJudge", "#cHold"]) $(id).closest(".card").hidden = !detail;
+    if (!detail) $("#skillCard").hidden = true;
     $("#nodetail").hidden = detail;
     if (!detail) {
       const fresh = Date.now() - rec.at < 90000;
-      $("#nodetail").innerHTML = fresh
+      $("#nodetail").innerHTML = fresh && !(rec && rec.partial)
         ? `<b>Saving this play's detail…</b><span>It shows up here in a moment.</span>`
-        : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with version 2.0 or newer. This one only has its summary.</span>`;
+        : rec && rec.partial
+          ? `<b>No detail for this play</b><span>The app started partway through this play (it was restarted or updated mid-song), so it couldn't follow every note. Its accuracy and judgements are osu!'s own and are kept; it's left out of the prediction and the pattern charts.</span>`
+          : `<b>No detail for this play</b><span>The accuracy curve, patterns, judgements per key and hold times are saved for plays finished with version 2.0 or newer. This one only has its summary.</span>`;
       return;
     }
     const rate = data.rate || 1;
@@ -228,10 +417,17 @@
     const bins = Array.from({ length: parts }, () => [0, 0, 0, 0, 0, 0]);
     for (const n of notes) bins[Math.min(parts - 1, Math.floor(((n.t - t0) / (t1 - t0 || 1)) * parts))][n.j]++;
     const sec = bins.map((b, i) => ({ x: ((i + 0.5) / parts) * (t1 - t0), y: accOf(b), note: `${b.reduce((a, v) => a + v, 0)} notes` })).filter((p) => p.y != null);
-    lineChart($("#cCurve"), [
+    const series = [
       { name: "Running total", color: css("--s1"), points: run },
       { name: "Each part", color: css("--s2"), points: sec },
-    ], { xFmt: mmss, yMax: 100.2 });
+    ];
+    if (cmp && cmp.judgements) {
+      const other = notesOf(cmp);
+      if (other.length) series.push({ name: `Running total, ${new Date(cmpRec.at).toLocaleDateString()}`, color: css("--s3"), points: runCurve(other) });
+    }
+    const frame = lineChart($("#cCurve"), series, { xFmt: mmss, yMax: 100.2 });
+    renderSkills(frame, notes, rate, t0);
+    $("#cmpBody").innerHTML = compareTable(notes);
 
     // accuracy lost per pattern, and accuracy on each
     const per = {};
@@ -256,6 +452,25 @@
 
     renderHolds(names);
     $("#note").textContent = data.replay ? "" : "Hold times come from the replay osu! saves for the play. None was found for this one.";
+  }
+
+  // asked for once per play; the chart is drawn again with the page
+  let skillTl = null, skillAsked = false;
+  function renderSkills(frame, notes, rate, t0) {
+    const card = $("#skillCard");
+    if (data.keys !== 4 || !frame) return (card.hidden = true);
+    if (!skillAsked) {
+      skillAsked = true;
+      window.desk.skillTimeline({ notes: data.notes, keys: data.keys, rate, key: `play:${at}` }).then((r) => {
+        skillTl = r && !r.error && Array.isArray(r.parts) ? r : { error: (r && r.error) || "No answer" };
+        render();
+      });
+    }
+    card.hidden = !!(skillTl && skillTl.error);
+    if (!skillTl) return noData($("#cSkill"), "Rating each part…");
+    if (skillTl.error) return;
+    $("#skillSub").textContent = `MinaCalc's rating of each ${Math.round(skillTl.window / 1000)} seconds, coloured by the skill it leans on${skillTl.ln >= 0.3 ? " (long notes count as taps here)" : ""}`;
+    skillChart($("#cSkill"), skillTl, frame, notes, rate, t0);
   }
 
   function renderHolds(names) {
@@ -315,6 +530,9 @@
     });
   }
 
+  $("#watchReplay").addEventListener("click", () => {
+    if (data && data.vaultFile) window.desk.openHub("replay", `vault:${data.vaultFile}`);
+  });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-export]");
     if (!b) return;
@@ -338,8 +556,13 @@
     rz = setTimeout(render, 120);
   });
   (async () => {
-    [rec, data, all] = await Promise.all([window.desk.historyGet(at), window.desk.playLoad(at), window.desk.historyAll()]);
+    let ids;
+    [rec, data, all, ids] = await Promise.all([window.desk.historyGet(at), window.desk.playLoad(at), window.desk.historyAll(), window.desk.playsWithAnalysis()]);
     all = all || [];
+    detailed = new Set(ids || []);
+    $("#cmpSel").addEventListener("change", (e) => pickCompare(e.target.value));
     render();
   })();
+  const allBtn = document.getElementById("allPlays");
+  if (allBtn) allBtn.addEventListener("click", () => window.top.postMessage({ kmt: "go", page: "analysis", arg: "overview" }, "*"));
 })();

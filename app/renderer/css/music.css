@@ -1,0 +1,28 @@
+/* the music page (on top of progress.css) */
+.card { background: var(--card); border-radius: 12px; padding: 16px 18px; margin-bottom: 12px; }
+.player { display: flex; gap: 18px; align-items: stretch; }
+.art { width: 168px; height: 168px; flex: none; border-radius: 12px; background: #12121a center / cover no-repeat; }
+.now { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.now .k { font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: var(--dim); }
+.now .ttl { font-size: 22px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now .sub { color: var(--dim); font-size: 13px; font-weight: 600; }
+.ctl { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ctl button { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); color: var(--text); font: 700 14px "Outfit", "Segoe UI", sans-serif; padding: 7px 12px; border-radius: 9px; cursor: pointer; min-width: 40px; }
+.ctl button:hover { background: rgba(255, 255, 255, 0.12); }
+.ctl button.big { background: var(--accent); border-color: var(--accent); color: #14141c; min-width: 52px; }
+.ctl button.on { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.seek { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.seek input { flex: 1; accent-color: var(--accent); }
+.opts { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; }
+.opts label { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.opts input[type="range"] { accent-color: var(--accent); width: 150px; }
+.opts output { width: 48px; color: var(--text); }
+.count { margin: 2px 2px 8px; }
+.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; }
+.song { display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border-radius: 9px; background: var(--card); border: 1px solid rgba(255, 255, 255, 0.05); cursor: pointer; }
+.song:hover { background: #22222d; }
+.song.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--card)); }
+.song b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.song span { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in-hub header h1 { display: none; }
+@media (max-width: 760px) { .art { display: none; } }

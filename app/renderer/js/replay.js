@@ -47,8 +47,10 @@
     const file=files.find(x=>{const p=filePath(x).toLowerCase();return candidates.includes(p.split("/").pop())||candidates.some(n=>p.endsWith(`/${target}${n.slice(target.length)}`));});
     if(!file)return null;
     const hd=/@2x\./i.test(file.name);let im=null;
-    if(window.SkinArt?.loadImage){const url=URL.createObjectURL(file);const converted=await window.SkinArt.loadImage(url);URL.revokeObjectURL(url);if(converted?.url&&converted.url!==url)im=await imageFromUrl(converted.url);}
-    if(!im)im=await imageFromFile(file);
+    // a skin from the Skins folder hands over its bytes, not a File: make a real one from them
+    const blob=file instanceof Blob?file:new File([await file.arrayBuffer()],file.name,{type:/\.jpe?g$/i.test(file.name)?"image/jpeg":"image/png"});
+    if(window.SkinArt?.loadImage){const url=URL.createObjectURL(blob);const converted=await window.SkinArt.loadImage(url);URL.revokeObjectURL(url);if(converted?.url&&converted.url!==url)im=await imageFromUrl(converted.url);}
+    if(!im)im=await imageFromFile(blob);
     if(im)im.hd=hd;return im;
   }
   async function skinImage(base, files) {
@@ -146,7 +148,7 @@
       }catch(e){st.music=null;$("#audioStatus").textContent=`Audio unavailable · ${e.message}`;setLog("Beatmap loaded, but its audio could not be decoded.",true);}
     }else $("#audioStatus").textContent=map.audio?`Audio file not found · ${map.audio}`:"This beatmap has no audio file.";
     $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
-    if(st.localSkinFiles) await loadSkinTextures(st.localSkinFiles); else await useActiveSkin(); updateReady(); render();
+    await useDefaultSkin(); updateReady(); render();
   }
 
   async function matchSongs(files) {
@@ -306,9 +308,48 @@
     }
     ctx.restore();
   }
+  const popcount=(n)=>{let c=0;while(n){n&=n-1;c++;}return c;};
+  // how many times each key was pressed up to time t (counted once per replay, then looked up)
+  function pressCounts(t){
+    if(!st.replay)return[];
+    if(!st.pressIndex||st.pressIndex.replay!==st.replay){
+      const keys=st.map?st.map.keys:18,times=Array.from({length:keys},()=>[]);let prev=0;
+      for(const f of st.replay.frames){const k=f.keys>>>0;for(let c=0;c<keys;c++)if((k&(1<<c))&&!(prev&(1<<c)))times[c].push(f.time);prev=k;}
+      st.pressIndex={replay:st.replay,times};
+    }
+    return st.pressIndex.times.map((a)=>{let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(a[m]<=t)lo=m+1;else hi=m;}return lo;});
+  }
+  // a perfect play of a map, for previewing it: each note pressed on time, long notes held to the end
+  function autoplayReplay(map,rate){
+    const ev=[];for(const n of map.notes){ev.push([n.start,n.lane,1]);ev.push([n.hold?n.end:n.start+Math.min(70,60),n.lane,0]);}
+    ev.sort((a,b)=>a[0]-b[0]||a[2]-b[2]);let k=0;const frames=[{time:-2000,keys:0}];
+    for(const [t,c,dn] of ev){k=dn?(k|(1<<c)):(k&~(1<<c));if(frames.length&&frames[frames.length-1].time===t)frames[frames.length-1].keys=k;else frames.push({time:t,keys:k});}
+    const n=map.notes.length;
+    return{frames,rate:rate||1,player:"Preview",mods:0,score:1000000,maxCombo:n,perfect:true,counts:{geki:n,n300:0,katu:0,n100:0,n50:0,miss:0},beatmapHash:map.hash,preview:true};
+  }
+  async function previewFile(file){
+    if(!file)return setLog("Hover a map in osu!'s song select first (tosu needs to be running).",true);
+    try{
+      setLog("Loading the map for a preview…");
+      const bytes=await window.desk.readOsuFile(file);
+      const map=core.parseMap(bytes);
+      st.replay=autoplayReplay(map,1);
+      st.autoBeatmapPath=file;
+      $("#replayStatus").textContent=`Preview · ${file.split(/[\\/]/).pop()}`;$("#replayStatus").classList.add("ready");
+      const pseudoFile={name:file.split(/[\\/]/).pop(),webkitRelativePath:file,arrayBuffer:async()=>bytes.buffer};
+      await loadMapFile(pseudoFile,[],bytes);
+      setTime(Math.max(-1500,(map.notes[0]?map.notes[0].start:0)-1500));
+      setLog("Preview ready: a perfect play of the map with your skin. Press play.");
+    }catch(e){setLog(e.message,true);}
+  }
+
   function render() {
-    const W=canvas.width,H=canvas.height; ctx.clearRect(0,0,W,H); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,H);
+    const W=canvas.width,FH=canvas.height; ctx.clearRect(0,0,W,FH); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,FH);
     if(!st.map||!st.replay)return;
+    // a tall (portrait) video: the HUD in a band above the stage, the keys in a band below it, and
+    // the stage in between, as tall as it can be (so it comes out bigger than in a wide video)
+    const portrait=FH>W,u=W/720,topBand=portrait?Math.round(FH*.13):0,botBand=portrait?Math.round(FH*.12):0,H=FH-topBand-botBand;
+    ctx.save();if(topBand)ctx.translate(0,topBand);
     // Layout the way osu! places mania skins: the stage is 768 units tall, skin.ini positions are in
     // 480-unit space (x1.6), and pictures keep their own shape (column width sets the scale).
     const map=st.map, keys=map.keys, ini=st.skin.ini||{}, skin=st.skin, stage=skin.stage||{};
@@ -392,14 +433,40 @@
       }
     }
     for(let i=hitLo;i<st.hitEvents.length&&st.hitEvents[i].time<=st.t;i++){const ev=st.hitEvents[i],age=st.t-ev.time;
-      if(skin.comboBurst&&ev.hit&&ev.combo>=50&&ev.combo%50===0&&age<450){const burstW=Math.min(fieldW*.55,620),burstH=burstW*skin.comboBurst.naturalHeight/skin.comboBurst.naturalWidth,y=H/2-burstH/2,style=Number(ini.ComboBurstStyle??1);if(style===0||style===2)drawTexture(skin.comboBurst,stageX-burstW-12,y,burstW,burstH);if(style===1||style===2)drawTexture(skin.comboBurst,left+fieldW+rightWidth+12,y,burstW,burstH);}
+      if(skin.comboBurst&&ev.hit&&ev.combo>=50&&ev.combo%50===0&&age<450){const burstW=Math.min(fieldW*.55,620,portrait?Math.max(0,stageX-24):Infinity);if(burstW<60)continue;constburstH=burstW*skin.comboBurst.naturalHeight/skin.comboBurst.naturalWidth,y=H/2-burstH/2,style=Number(ini.ComboBurstStyle??1);if(style===0||style===2)drawTexture(skin.comboBurst,stageX-burstW-12,y,burstW,burstH);if(style===1||style===2)drawTexture(skin.comboBurst,left+fieldW+rightWidth+12,y,burstW,burstH);}
     }
-    ctx.save();
     ctx.restore();
+    // key overlay: each key lit while it's held, presses per key, and keys per second
+    if($("#showKeys")?.checked!==false){
+      const fr=st.replay.frames;let lo2=0,hi2=fr.length;while(lo2<hi2){const m=(lo2+hi2)>>1;if(fr[m].time<st.t-1000*(st.replay.rate||1))lo2=m+1;else hi2=m;}
+      let kps=0,prevK=lo2>0?fr[lo2-1].keys>>>0:0;for(let i=lo2;i<fr.length&&fr[i].time<=st.t;i++){const k=fr[i].keys>>>0;kps+=popcount(k&~prevK);prevK=k;}
+      const counts=pressCounts(st.t);
+      // portrait: centred in the band under the stage, with the KPS beside the keys
+      const kpsW=portrait?Math.round(110*u):0;
+      const bw=portrait?Math.min(64*u,Math.max(28*u,(W-48*u-kpsW)/keys-8*u),botBand*.62):Math.min(64,Math.max(34,(W*.16)/keys)),gap=portrait?Math.round(8*u):8,total=keys*bw+(keys-1)*gap;
+      const bx=portrait?Math.round((W-total+kpsW)/2):Math.min(W-total-48,left+fieldW+rightWidth+48),by=portrait?Math.round(topBand+H+(botBand-bw)/2):H-bw-70;
+      ctx.save();ctx.font=`700 ${Math.round(bw*.3)}px Segoe UI, sans-serif`;ctx.textAlign="center";ctx.textBaseline="middle";
+      for(let c=0;c<keys;c++){const x=bx+c*(bw+gap);roundRect(x,by,bw,bw,10*(portrait?u:1),press[c]?"rgba(182,243,255,.92)":"rgba(255,255,255,.1)");ctx.fillStyle=press[c]?"#0b0d14":"#e8ecf6";ctx.fillText(String(counts[c]),x+bw/2,by+bw/2);}
+      if(portrait){ctx.font=`800 ${Math.round(22*u)}px Segoe UI, sans-serif`;ctx.textAlign="right";ctx.fillStyle="#e8ecf6";ctx.fillText(`${kps} KPS`,bx-gap*2,by+bw/2);}
+      else{ctx.font="800 22px Segoe UI, sans-serif";ctx.textAlign="left";ctx.fillStyle="#e8ecf6";ctx.fillText(`${kps} KPS`,bx,by-22);}
+      ctx.restore();
+    }
     // replay HUD
-    if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
+    if($("#showHud").checked&&portrait){
+      // portrait: a card across the top band: the map, the player, then the score and judgements
+      const x0=Math.round(24*u),y0=Math.round(20*u),bwid=W-2*x0,bh=topBand-Math.round(36*u),pad=Math.round(20*u),maxW=bwid-2*pad;
+      roundRect(x0,y0,bwid,bh,12*u,"rgba(5,7,12,.72)");
+      ctx.save();ctx.textBaseline="alphabetic";ctx.textAlign="left";
+      const line=(i)=>y0+pad+bh*[0.08,0.3,0.55,0.76][i];
+      ctx.fillStyle="#fff";ctx.font=`700 ${Math.round(24*u)}px Segoe UI, sans-serif`;ctx.fillText(`${map.artist} — ${map.title}`,x0+pad,line(0),maxW);
+      ctx.font=`500 ${Math.round(16*u)}px Segoe UI, sans-serif`;ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,x0+pad,line(1),maxW);
+      ctx.font=`700 ${Math.round(22*u)}px Segoe UI, sans-serif`;ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,x0+pad,line(2),maxW);
+      ctx.font=`600 ${Math.round(14*u)}px Segoe UI, sans-serif`;ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,x0+pad,line(3),maxW);
+      ctx.restore();
+    }
+    else if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
     // timeline strip
-    ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,H-7,W*clamp(st.t/st.end,0,1),7);
+    ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,FH-7,W*clamp(st.t/st.end,0,1),7);
   }
 
   function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;$("#rebuildMapIndex").disabled=!st.replay;}
@@ -418,7 +485,8 @@
       st.end=st.map?Math.max(st.map.length,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;
       setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);
       updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();
-      if(st.settings.replayFolder) await findBeatmapForReplay();
+      if(st.map)$("#mapStatus").textContent=`${st.map.artist} — ${st.map.title} [${st.map.version}] · ${st.map.keys}K`;
+      else if(st.settings.replayFolder) await findBeatmapForReplay();
       return true;
     }catch(err){setLog(err.message,true);return false;}
   }
@@ -507,7 +575,9 @@
     if(!window.VideoEncoder||!window.VideoFrame)return setLog("This system can't encode video.",true);
     st.exporting=true;st.cancelExport=false;pause();updateReady();
     $("#cancelExport").hidden=false;setExportProgress(0,"Preparing…");
-    const height=Number($("#resolution").value),width=Math.round(height*16/9/2)*2,fps=Number($("#fps").value);
+    // "1080" is 1920×1080; "p1080" is the tall (portrait) 1080×1920
+    const res=String($("#resolution").value),tall=res.startsWith("p"),side=Number(res.replace(/^p/,"")),wide=Math.round(side*16/9/2)*2;
+    const width=tall?side:wide,height=tall?wide:side,fps=Number($("#fps").value);
     const savedT=st.t,step=1000/fps*Number($("#speed").value)*(st.replay.rate||1),startT=-1500,endT=st.end;
     const frames=Math.max(1,Math.ceil((endT-startT)/step)+1),duration=frames/fps;
     let videoEncoder=null,audioEncoder=null,failure=null;
@@ -595,6 +665,8 @@
     }
   }
 
+  $("#previewHovered").addEventListener("click",async()=>{const i=await window.desk.toolsInfo();previewFile(i&&i.map&&i.map.file);});
+  $("#showKeys").addEventListener("change",render);
   $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file)await loadReplayBuffer(await file.arrayBuffer(),file.name);});
   $("#pickReplayFolder").addEventListener("click",async()=>{setLog("Choose your osu! replay folder…");try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;$("#replayFolderPath").textContent="Scanning replay folder…";await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
   $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
@@ -604,7 +676,38 @@
   $("#mapFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(!file)return;st.autoBeatmapPath="";try{await loadMapFile(file,[file]);}catch(err){setLog(err.message,true);}});
   $("#songsFolder").addEventListener("change",async e=>{if(!e.target.files.length)return;st.autoBeatmapPath="";try{await matchSongs(e.target.files);}catch(err){setLog(err.message,true);}});
   $("#skinFolder").addEventListener("change",async e=>{if(!e.target.files.length||!st.map)return;try{st.localSkinFiles=[...e.target.files];await useLocalSkin(st.localSkinFiles);}catch(err){setLog(err.message,true);}});
-  $("#activeSkin").addEventListener("click",()=>useActiveSkin());
+  $("#activeSkin").addEventListener("click",()=>{$("#skinPick").value="";pickSkin("");});
+  // ---- the skin list: osu!'s Skins folder; the skin you pick is remembered and used every time ----
+  async function fillSkinList(){
+    try{
+      const r=await window.desk.skinList();const sel=$("#skinPick");
+      sel.innerHTML=`<option value="">osu!'s current skin</option>`+(r.skins||[]).map(n=>`<option value="${n.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}">${n.replace(/&/g,"&amp;").replace(/</g,"&lt;")}</option>`).join("");
+      st.skinNames=r.skins||[];
+      const want=(st.settings&&st.settings.replaySkin)||"";
+      sel.value=st.skinNames.includes(want)?want:"";
+      sel.title=r.dir?`The skins in ${r.dir}. The one you pick is used every time`:"osu!'s Skins folder wasn't found";
+    }catch{}
+  }
+  // a skin from the Skins folder, as files the skin loader understands (each read when it's needed)
+  async function namedSkinFiles(name){
+    const rels=await window.desk.skinFiles(name);
+    return rels.map(rel=>{let cache=null;const get=async()=>cache||(cache=await window.desk.skinFile(name,rel));return{name:rel.split("/").pop(),webkitRelativePath:`${name}/${rel}`,arrayBuffer:async()=>{const b=await get();return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);},text:async()=>new TextDecoder().decode(await get())};});
+  }
+  async function useDefaultSkin(){
+    if(!st.map) return;
+    // the list may still be filling in: the saved choice counts then
+    const want=$("#skinPick").value||(!st.skinNames&&st.settings&&st.settings.replaySkin)||"";
+    if(st.localSkinFiles) return useLocalSkin(st.localSkinFiles);
+    if(want){try{st.localSkinFiles=await namedSkinFiles(want);return useLocalSkin(st.localSkinFiles);}catch(e){setLog(`Couldn't load ${want}: ${e.message}`,true);}}
+    return useActiveSkin();
+  }
+  async function pickSkin(name){
+    st.localSkinFiles=null;st.settings=st.settings||{};st.settings.replaySkin=name;
+    try{window.desk.setSettings({replaySkin:name});}catch{}
+    st.hitsounds=null;
+    if(st.map){await useDefaultSkin();prepareHitsounds().catch(()=>{});render();}
+  }
+  $("#skinPick").addEventListener("change",e=>pickSkin(e.target.value));
   $("#play").addEventListener("click",togglePlay);$("#back").addEventListener("click",()=>{setTime(st.t-5000);if(st.playing)startMusic();});$("#forward").addEventListener("click",()=>{setTime(st.t+5000);if(st.playing)startMusic();});
   $("#seek").addEventListener("input",e=>{setTime(Number(e.target.value));if(st.playing)startMusic();});
   $("#speed").addEventListener("input",e=>{$("#speedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;st.playRate=Number(e.target.value);if(st.playing)startMusic();});
@@ -615,8 +718,46 @@
   $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
+  // ?embed=1: just the picture and the controls, for the Library's preview panel
+  const EMBED=new URLSearchParams(location.search).has("embed");
+  if(EMBED){
+    document.body.classList.add("embed");
+    const mini=document.createElement("span");mini.className="embedMini";
+    mini.innerHTML=`<label title="Scroll speed">Scroll <input id="eScroll" type="range" min="1" max="40" step="1" value="${$("#scrollSpeed").value}"></label><label title="Speed">Speed <input id="eSpeed" type="range" min="0.5" max="2" step="0.05" value="1"><output id="eSpeedOut">1.00×</output></label>`;
+    $("#controls").appendChild(mini);
+    $("#eScroll").addEventListener("input",e=>{$("#scrollSpeed").value=e.target.value;$("#scrollSpeed").dispatchEvent(new Event("input"));});
+    $("#eSpeed").addEventListener("input",e=>{$("#eSpeedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;$("#speed").value=e.target.value;$("#speed").dispatchEvent(new Event("input"));});
+    // the Library sends the next map to preview without reloading the page
+    window.addEventListener("message",e=>{const m=e.data;if(!m||m.kmt!=="preview")return;if(m.file)embedPreview(m.file);else if(m.stop&&st.playing)togglePlay();});
+  }
+  async function embedPreview(file){
+    if(st.playing)togglePlay();
+    await previewFile(file);
+    // start at once, a moment before the first note
+    if(EMBED&&st.map&&!st.playing&&!$("#play").disabled)togglePlay();
+  }
+  {const pv=new URLSearchParams(location.search).get("preview");if(pv)setTimeout(()=>EMBED?embedPreview(pv):previewFile(pv),300);}
+  // ?replay=<file>: a replay from the replay vault (the analysis page's Watch replay)
+  async function vaultReplay(file){
+    try{
+      setLog("Loading the replay from the vault…");
+      const r=await window.desk.readVaultReplay(file);
+      if(r.map){
+        // its map first, so the replay doesn't go looking for it
+        const bytes=await window.desk.readOsuFile(r.map);
+        st.autoBeatmapPath=r.map;
+        const pseudoFile={name:r.map.split(/[\\/]/).pop(),webkitRelativePath:r.map,arrayBuffer:async()=>bytes.buffer};
+        const replay=core.parseOsr(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength));
+        st.replay=replay;await loadMapFile(pseudoFile,[],bytes);
+      }
+      const ok=await loadReplayBuffer(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength),r.name);
+      if(ok&&st.map){setTime(Math.max(-1500,(st.map.notes[0]?st.map.notes[0].start:0)-1500));setLog("Replay ready from the vault. Press play.");}
+      else if(ok&&!r.map&&!st.settings.replayFolder)setLog("Replay loaded. Choose its map below (or your osu! replay folder, so maps are found by themselves).",true);
+    }catch(e){setLog(e.message,true);}
+  }
+  {const rp=new URLSearchParams(location.search).get("replay");if(rp)setTimeout(()=>vaultReplay(rp),300);}
 })();

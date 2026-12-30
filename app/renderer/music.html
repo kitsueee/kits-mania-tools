@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:" />
+    <title>Kits Mania Tools music</title>
+    <link rel="stylesheet" href="css/progress.css" />
+    <link rel="stylesheet" href="css/music.css" />
+  </head>
+  <body>
+    <header><h1>Music</h1><div class="filters"><input id="q" type="search" placeholder="Search songs" /></div></header>
+    <main>
+      <section class="card player">
+        <div class="art" id="art"></div>
+        <div class="now">
+          <div class="k">Now playing</div>
+          <div class="ttl" id="ttl">Nothing yet</div>
+          <div class="sub" id="sub">Pick a song below, or play the map you're hovering in osu!.</div>
+          <div class="ctl">
+            <button id="prev" title="Previous">⏮</button><button id="play" class="big" title="Play / pause">▶</button><button id="next" title="Next">⏭</button>
+            <button id="shuffle" title="Shuffle">⇄</button><button id="hovered">Play the hovered map</button>
+          </div>
+          <div class="seek"><span id="cur">0:00</span><input id="pos" type="range" min="0" max="1000" value="0" /><span id="dur">0:00</span></div>
+          <div class="opts">
+            <label>Speed <input id="rate" type="range" min="0.25" max="3" step="0.05" value="1" /><output id="rateOut">1.00×</output></label>
+            <label class="check"><input type="checkbox" id="pitch" /> Change pitch with speed</label>
+            <label>Volume <input id="vol" type="range" min="0" max="100" value="70" /></label>
+          </div>
+        </div>
+      </section>
+      <div class="count hint" id="count"></div>
+      <div class="list" id="list"></div>
+    </main>
+    <audio id="audio"></audio>
+    <script src="js/theme.js"></script>
+    <script src="js/music.js"></script>
+  </body>
+</html>

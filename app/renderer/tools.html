@@ -12,9 +12,12 @@
       <h1>Map tools</h1>
       <nav id="tabs">
         <button data-tab="rate" class="on">Rate copies</button>
+        <button data-tab="pack">Practice pack</button>
         <button data-tab="split">Split</button>
         <button data-tab="marathon">Marathon</button>
+        <button data-tab="mods">LN and backgrounds</button>
         <button data-tab="meta">Metadata</button>
+        <button data-tab="convert">Convert</button>
       </nav>
       <div class="filters ff"><span id="ffState" hidden></span></div>
     </header>
@@ -26,11 +29,102 @@
 
       <section id="rate" class="tab on">
         <div class="card">
-          <div class="row"><label>Rates <input id="rates" type="text" value="1.1, 1.2" placeholder="1.1, 1.2, 1.3" /></label><span class="hint">or a range:</span><label>from <input id="rFrom" type="number" step="0.05" min="0.5" max="2" placeholder="1.05" /></label><label>to <input id="rTo" type="number" step="0.05" min="0.5" max="2" placeholder="1.5" /></label><label>step <input id="rStep" type="number" step="0.01" min="0.01" max="0.5" placeholder="0.05" /></label></div>
+          <div class="row presets">
+            <label>Preset <select id="ratePreset"></select></label>
+            <button class="act small" id="presetDel" hidden>Delete preset</button>
+            <span class="sep"></span>
+            <span class="pgroup"><input id="presetName" type="text" placeholder="Name, like Practice 0.8–1.0" maxlength="40" /><button class="act small" id="presetSave">Save these rates</button></span>
+          </div>
+          <div class="row"><div class="rmode" id="rateMode"><button data-m="list" class="on">Type the rates</button><button data-m="range">A range</button></div></div>
+          <div class="row" id="rateListRow"><label>Rates <input id="rates" type="text" value="1.1, 1.2" placeholder="1.1, 1.2, 1.3" /></label><span class="hint">separated by commas or spaces</span></div>
+          <div class="row" id="rateRangeRow" hidden><label>from <input id="rFrom" type="number" step="0.05" min="0.25" max="4" placeholder="0.8" /></label><label>to <input id="rTo" type="number" step="0.05" min="0.25" max="4" placeholder="1.5" /></label><label>every <input id="rStep" type="number" step="0.01" min="0.01" max="1" placeholder="0.05" /></label><span class="hint">either way round; every 0.05 if left empty</span></div>
           <div class="chips" id="rateChips"></div>
           <label class="check"><input type="checkbox" id="pitch" /> Change the pitch too</label>
+          <div class="row">
+            <label>Difficulty name <input id="rateName" type="text" value="{version} {rate}x" spellcheck="false" /></label>
+            <span class="hint" id="rateNameHint"></span>
+          </div>
+          <div class="row">
+            <label>OD <input id="rateOD" class="odhp" type="text" placeholder="keep" /></label>
+            <label>HP <input id="rateHP" class="odhp" type="text" placeholder="keep" /></label>
+            <span class="hint">"keep" or empty keeps each map's own; a number from 0 to 10 sets it on every copy</span>
+          </div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="rateWhat" value="one" checked /> This difficulty</label>
+            <label class="radio"><input type="radio" name="rateWhat" value="song" /> Every difficulty in this song</label>
+            <label class="radio"><input type="radio" name="rateWhat" value="folder" /> Every difficulty in a folder (a pack)</label>
+            <span id="rateFolder" class="hint"></span>
+          </div>
           <div class="btns"><button class="go" id="doRate">Make rate copies</button></div>
-          <p class="hint">New difficulties "[Version] 1.1x" go in the same song folder. Press F5 in song select to see them.</p>
+          <p class="hint">New difficulties go in the same song folder, and osu!'s song list refreshes by itself. In the name, {version} is the old difficulty name, {rate} the rate, {bpm} the new BPM and {msd} the MSD at that rate.</p>
+        </div>
+      </section>
+
+      <section id="pack" class="tab">
+        <div class="card">
+          <div class="row"><label>Pack <input id="packName" type="text" placeholder="Practice" list="packList" /></label><datalist id="packList"></datalist></div>
+          <label class="check"><input type="checkbox" id="packLabel" checked /> Add the main pattern to the difficulty name, like "[Hard] (Chordjack 62%)"</label>
+          <div class="btns"><button class="go" id="doPack">Add the hovered map to the pack</button><button class="act" id="packQueueAdd">Add to the queue</button></div>
+          <p class="hint">Copies the difficulty, its audio and background into one song folder, "KMT Practice - name", so your practice maps sit together in song select. Make rate copies of it there too.</p>
+          <div id="packs" class="hint"></div>
+        </div>
+        <div class="card">
+          <div class="k">Queue</div>
+          <ol id="packQueue" class="marlist"></ol>
+          <div class="btns"><button class="go" id="doPackQueue">Make the pack</button><button class="act" id="packQueueClear">Clear the queue</button></div>
+          <p class="hint">Hover maps in osu! and add each one to the queue, then copy them all into the pack at once.</p>
+        </div>
+        <div class="card">
+          <div class="k">Export as .osz</div>
+          <div class="btns"><button class="go" id="doOszPack">Export this pack</button><button class="act" id="doOszSong">Export the hovered map's song</button><button class="act" id="doOszPick">Export a folder…</button></div>
+          <p class="hint">Zips a song or pack folder into one .osz file you can send to a friend. Opening it adds it to osu!.</p>
+        </div>
+      </section>
+
+      <section id="mods" class="tab">
+        <div class="card">
+          <div class="k">Full LN / No LN</div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="lnKind" value="full" checked /> Full LN: every note becomes a long note</label>
+            <label class="radio"><input type="radio" name="lnKind" value="none" /> No LN: every long note becomes a normal note</label>
+          </div>
+          <div class="row" id="lnGapRow">
+            <label>Each long note ends <select id="lnGap"><option value="0.125">1/8</option><option value="0.25" selected>1/4</option><option value="0.5">1/2</option><option value="1">1</option></select> of a beat before the next note in its lane</label>
+            <label>but at least <input id="lnMin" type="number" min="0" max="500" step="5" value="30" /> ms</label>
+          </div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="lnWhat" value="one" checked /> The hovered map</label>
+            <label class="radio"><input type="radio" name="lnWhat" value="folder" /> Every map in a folder</label>
+            <span id="lnFolder" class="hint"></span>
+          </div>
+          <div class="btns"><button class="go" id="doLN">Make the copies</button></div>
+          <p class="hint">Makes new difficulties, "[Version] (Full LN)" or "(No LN)", next to the originals. They use the same audio file, and the originals stay as they are.</p>
+        </div>
+        <div class="card">
+          <div class="k">Background</div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="bgHow" value="color" checked /> A plain colour <input id="bgColor" type="color" value="#000000" /></label>
+            <label class="radio"><input type="radio" name="bgHow" value="blur" /> The current one, blurred or darker</label>
+            <label class="radio"><input type="radio" name="bgHow" value="picture" /> A picture you choose</label>
+          </div>
+          <div class="row" id="bgBlurRow" hidden>
+            <label>Blur <input id="bgBlur" type="range" min="0" max="40" step="1" value="12" /> <span id="bgBlurV"></span></label>
+            <label>Darker <input id="bgDim" type="range" min="0" max="90" step="5" value="40" /> <span id="bgDimV"></span></label>
+          </div>
+          <div class="row" id="bgPicRow" hidden><button class="act" id="bgPickPic">Choose a picture…</button><span id="bgPic" class="hint"></span></div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="bgApply" value="lines" checked /> Add a new picture and point every difficulty at it</label>
+            <label class="radio"><input type="radio" name="bgApply" value="file" /> Replace the picture file itself</label>
+          </div>
+          <div class="row">
+            <label class="radio"><input type="radio" name="bgWhat" value="one" checked /> The hovered map's song</label>
+            <label class="radio"><input type="radio" name="bgWhat" value="folder" /> Every song in a folder</label>
+            <span id="bgFolder" class="hint"></span>
+          </div>
+          <div class="btns"><button class="go" id="doBg">Change the background</button></div>
+          <p class="hint">Changed files are backed up first, and you can put them back below.</p>
+          <div class="k" style="margin-top:12px">Backups</div>
+          <div id="bgBackups" class="backups"></div>
         </div>
       </section>
 
@@ -50,7 +144,15 @@
         <div class="card">
           <div class="k">Songs, in order</div>
           <ol id="marList" class="marlist"></ol>
-          <div class="btns"><button class="act" id="marAddCur">Add the hovered map</button><button class="act" id="marAdd">Add maps…</button></div>
+          <div id="marTotal" class="hint"></div>
+          <div class="btns"><button class="act" id="marAddCur">Add the hovered map</button><button class="act" id="marAdd">Add maps…</button><button class="act" id="marClear">Clear the list</button></div>
+          <div class="row marfolder">
+            <button class="act" id="marFolder">Fill from a pack or folder…</button>
+            <label>Order <select id="marOrder"><option value="easy">Easiest first</option><option value="hard">Hardest first</option><option value="short">Shortest first</option><option value="long">Longest first</option><option value="random">Random</option></select></label>
+            <label class="check"><input type="checkbox" id="marHardest" checked /> Only the hardest difficulty of each song</label>
+            <label class="check"><input type="checkbox" id="marNoRates" checked /> Leave out rate copies</label>
+          </div>
+          <p class="hint">Each song can have its own rate, and a part of it (from and to as minutes:seconds of the song as it is, before the rate). Leave them empty for the whole song.</p>
           <div class="row">
             <label>Title <input id="mTitle" type="text" placeholder="Marathon" /></label>
             <label>Artist <input id="mArtist" type="text" placeholder="Various Artists" /></label>
@@ -58,7 +160,8 @@
             <label>Difficulty name <input id="mVersion" type="text" placeholder="5 songs" /></label>
           </div>
           <div class="row">
-            <label>Gap between songs <input id="mGap" type="number" min="0" max="30" step="0.5" value="3" /> s</label>
+            <label>Gap between songs <input id="mGap" type="number" min="0" max="64" step="0.5" value="3" /> <select id="mGapUnit"><option value="s">seconds</option><option value="beats">beats (of the next song)</option></select></label>
+            <label class="check"><input type="checkbox" id="mPitch" /> Change the pitch with the rate</label>
             <label>OD <input id="mOD" type="number" min="0" max="10" step="0.1" placeholder="first map's" /></label>
             <label>HP <input id="mHP" type="number" min="0" max="10" step="0.1" placeholder="first map's" /></label>
           </div>
@@ -92,12 +195,21 @@
         </div>
       </section>
 
+      <section id="convert" class="tab">
+        <div class="card">
+          <div class="row"><label>OD for converted maps <input id="convOD" type="number" min="0" max="10" step="0.5" value="8" /></label></div>
+          <div class="btns"><button class="go" id="doConvert">Choose Quaver or StepMania charts…</button></div>
+          <p class="hint">Quaver (.qua) and StepMania (.sm, .ssc) charts become osu!mania maps in a new song folder, "KMT Converted - artist - title", with the audio and background. Every StepMania chart with 4 to 10 keys becomes a difficulty (dance-single 4K, solo 6K, double 8K, pump 5K and 10K).</p>
+        </div>
+      </section>
+
       <div class="card log" id="logCard" hidden>
         <div class="k">Result</div>
         <div class="prog" id="prog" hidden><div id="progFill"></div></div>
         <div id="log"></div>
       </div>
     </main>
+    <script src="js/theme.js"></script>
     <script src="js/tools.js"></script>
   </body>
 </html>

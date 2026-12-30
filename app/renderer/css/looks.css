@@ -1,0 +1,147 @@
+/* Base themes (Settings → Look → Theme): Dark is the normal look (no rules here), Midnight is
+   pitch black with a soft accent glow round the cards, Light is light with dark text.
+   theme.js sets <html data-base="midnight|light"> and loads this file on every page.
+   The overlay (index.html, html.kmt-ov) keeps its own look: only its settings panel follows. */
+
+/* ================= Midnight ================= */
+html[data-base="midnight"]:not(.kmt-ov) {
+  --bg: #000;
+  --card: #07070b;
+  --panel: #07070b;
+  --line: #1c1c26;
+  --border: rgba(255, 255, 255, 0.07);
+  --glow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent), 0 0 24px -2px color-mix(in srgb, var(--accent) 30%, transparent);
+  --grid: rgba(255, 255, 255, 0.07);
+}
+html[data-base="midnight"]:not(.kmt-ov) header { background: rgba(0, 0, 0, 0.94); }
+html[data-base="midnight"]:not(.kmt-ov) .side { background: #000; border-right-color: color-mix(in srgb, var(--accent) 18%, transparent); }
+html[data-base="midnight"]:not(.kmt-ov) .page iframe { background: #000; }
+html[data-base="midnight"]:not(.kmt-ov) .tile,
+html[data-base="midnight"]:not(.kmt-ov) .card,
+html[data-base="midnight"]:not(.kmt-ov) table:not(.mini),
+html[data-base="midnight"]:not(.kmt-ov) .pal,
+html[data-base="midnight"]:not(.kmt-ov) .pv-card,
+html[data-base="midnight"]:not(.kmt-ov) .panel,
+html[data-base="midnight"]:not(.kmt-ov) #previewPanel { box-shadow: var(--glow); border-color: transparent; }
+html[data-base="midnight"]:not(.kmt-ov) .cmp table, html[data-base="midnight"]:not(.kmt-ov) .card table { box-shadow: none; }
+html[data-base="midnight"]:not(.kmt-ov) .mix i + i { box-shadow: -2px 0 0 #07070b; }
+html[data-base="midnight"]:not(.kmt-ov) #appShell { background: radial-gradient(ellipse at 68% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 42%), #000; }
+html[data-base="midnight"]:not(.kmt-ov) #topbar { background: rgba(0, 0, 0, 0.6); }
+html[data-base="midnight"]:not(.kmt-ov) #tip, html[data-base="midnight"]:not(.kmt-ov) #toast { background: #000; box-shadow: var(--glow); }
+html[data-base="midnight"]:not(.kmt-ov) .song:hover, html[data-base="midnight"]:not(.kmt-ov) #maps td.acts button:hover { background: #14141c; }
+html[data-base="midnight"]:not(.kmt-ov) .fbar input[type="number"], html[data-base="midnight"]:not(.kmt-ov) .fbar select,
+html[data-base="midnight"]:not(.kmt-ov) .rateto input, html[data-base="midnight"]:not(.kmt-ov) .cmphead select,
+html[data-base="midnight"]:not(.kmt-ov) .f input, html[data-base="midnight"]:not(.kmt-ov) .f textarea,
+html[data-base="midnight"]:not(.kmt-ov) input[type="text"], html[data-base="midnight"]:not(.kmt-ov) input[type="number"],
+html[data-base="midnight"]:not(.kmt-ov) pre#details { background: #000; }
+html[data-base="midnight"]:not(.kmt-ov) body:not(.embed) select { background-color: #000; }
+/* settings panel */
+html.kmt-ov[data-base="midnight"] #settings { background: rgba(0, 0, 0, 0.96); }
+html.kmt-ov[data-base="midnight"] body.settings-only #frame, html.kmt-ov[data-base="midnight"] body.settings-only #settings { background: #000; }
+html.kmt-ov[data-base="midnight"] #settings .gcard { background: #07070b; border-color: transparent; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent), 0 0 24px -2px color-mix(in srgb, var(--accent) 30%, transparent); }
+html.kmt-ov[data-base="midnight"] #settings .s-nav { border-color: color-mix(in srgb, var(--accent) 18%, transparent); }
+html.kmt-ov[data-base="midnight"] #settings select option { background: #07070b; }
+
+/* ================= Light ================= */
+html[data-base="light"]:not(.kmt-ov) {
+  color-scheme: light;
+  --bg: #f3f4f8;
+  --card: #ffffff;
+  --panel: #ffffff;
+  --line: #dcdee8;
+  --border: rgba(20, 22, 40, 0.1);
+  --text: #1b1c26;
+  --dim: #5c5f74;
+  --gold: #9a6400;
+  --good: #1b8a3c;
+  --grid: rgba(20, 22, 40, 0.09);
+  --cross: rgba(20, 22, 40, 0.35);
+  --soft: rgba(20, 22, 40, 0.05);
+  --soft2: rgba(20, 22, 40, 0.1);
+}
+html[data-base="light"]:not(.kmt-ov) header { background: rgba(243, 244, 248, 0.96); }
+html[data-base="light"]:not(.kmt-ov) nav, html[data-base="light"]:not(.kmt-ov) .seg { background: var(--soft); border-color: var(--soft2); }
+html[data-base="light"]:not(.kmt-ov) .tile, html[data-base="light"]:not(.kmt-ov) .card, html[data-base="light"]:not(.kmt-ov) table { border-color: var(--line); box-shadow: 0 1px 3px rgba(20, 22, 40, 0.05); }
+html[data-base="light"]:not(.kmt-ov) .cmp table, html[data-base="light"]:not(.kmt-ov) table.mini { box-shadow: none; }
+html[data-base="light"]:not(.kmt-ov) #tip, html[data-base="light"]:not(.kmt-ov) #toast { background: #fff; border-color: var(--line); color: var(--text); box-shadow: 0 6px 20px rgba(20, 22, 40, 0.18); }
+html[data-base="light"]:not(.kmt-ov) #toast.err { color: #c62828; }
+/* buttons and boxes that were light-on-dark */
+html[data-base="light"]:not(.kmt-ov) button.open, html[data-base="light"]:not(.kmt-ov) button.act, html[data-base="light"]:not(.kmt-ov) .row button, html[data-base="light"]:not(.kmt-ov) .plan button:not(.main),
+html[data-base="light"]:not(.kmt-ov) #maps td.acts button, html[data-base="light"]:not(.kmt-ov) .pv-head button:not(.pv-x), html[data-base="light"]:not(.kmt-ov) .ctl button:not(.big):not(.on),
+html[data-base="light"]:not(.kmt-ov) .btns button:not(.go), html[data-base="light"]:not(.kmt-ov) button.link, html[data-base="light"]:not(.kmt-ov) .quick button, html[data-base="light"]:not(.kmt-ov) .card .acts button:not(.main),
+html[data-base="light"]:not(.kmt-ov) .marlist li button, html[data-base="light"]:not(.kmt-ov) #backups button { background: var(--soft); border-color: var(--line); color: var(--text); }
+html[data-base="light"]:not(.kmt-ov) button.open:hover, html[data-base="light"]:not(.kmt-ov) button.act:hover, html[data-base="light"]:not(.kmt-ov) .row button:hover, html[data-base="light"]:not(.kmt-ov) .plan button:not(.main):hover,
+html[data-base="light"]:not(.kmt-ov) #maps td.acts button:hover, html[data-base="light"]:not(.kmt-ov) .pv-head button:not(.pv-x):hover, html[data-base="light"]:not(.kmt-ov) .ctl button:not(.big):not(.on):hover,
+html[data-base="light"]:not(.kmt-ov) .btns button:not(.go):hover, html[data-base="light"]:not(.kmt-ov) .quick button:hover, html[data-base="light"]:not(.kmt-ov) .card .acts button:not(.main):hover,
+html[data-base="light"]:not(.kmt-ov) .marlist li button:hover, html[data-base="light"]:not(.kmt-ov) #backups button:hover { background: var(--soft2); }
+html[data-base="light"]:not(.kmt-ov) .fbar input[type="number"], html[data-base="light"]:not(.kmt-ov) .fbar select, html[data-base="light"]:not(.kmt-ov) .rateto input, html[data-base="light"]:not(.kmt-ov) .cmphead select,
+html[data-base="light"]:not(.kmt-ov) .f input, html[data-base="light"]:not(.kmt-ov) .f textarea, html[data-base="light"]:not(.kmt-ov) input[type="text"], html[data-base="light"]:not(.kmt-ov) input[type="number"],
+html[data-base="light"]:not(.kmt-ov) input[type="search"] { background: #fff; border-color: var(--line); color: var(--text); }
+html[data-base="light"]:not(.kmt-ov) pre#details { background: #f7f7fa; color: #2c2e3a; }
+/* hub */
+html[data-base="light"]:not(.kmt-ov) .side { background: #e9eaf1; border-right-color: var(--line); }
+html[data-base="light"]:not(.kmt-ov) .pages button:hover { background: var(--soft); }
+html[data-base="light"]:not(.kmt-ov) .status { border-top-color: var(--line); }
+html[data-base="light"]:not(.kmt-ov) .status a { color: #3a3fc4; }
+html[data-base="light"]:not(.kmt-ov) .page iframe { background: #f3f4f8; }
+html[data-base="light"]:not(.kmt-ov) .stat.pred .n, html[data-base="light"]:not(.kmt-ov) #maps .pred { color: #4a4fc9; }
+html[data-base="light"]:not(.kmt-ov) .down, html[data-base="light"]:not(.kmt-ov) .cmp .down, html[data-base="light"]:not(.kmt-ov) .plan .weak .worst b { color: #c25a00; }
+html[data-base="light"]:not(.kmt-ov) .mix, html[data-base="light"]:not(.kmt-ov) .sk i, html[data-base="light"]:not(.kmt-ov) .cost .bar, html[data-base="light"]:not(.kmt-ov) #maps .mixbar, html[data-base="light"]:not(.kmt-ov) .scanbar { background: var(--soft2); }
+html[data-base="light"]:not(.kmt-ov) .mix i + i { box-shadow: -2px 0 0 #fff; }
+html[data-base="light"]:not(.kmt-ov) .sk.all u { background: rgba(20, 22, 40, 0.35); }
+html[data-base="light"]:not(.kmt-ov) #palette { background: rgba(20, 22, 40, 0.3); }
+html[data-base="light"]:not(.kmt-ov) .pal { background: #fff; border-color: var(--line); box-shadow: 0 20px 60px rgba(20, 22, 40, 0.25); }
+html[data-base="light"]:not(.kmt-ov) .pal input, html[data-base="light"]:not(.kmt-ov) .pal .foot { border-color: var(--line); }
+/* pages */
+html[data-base="light"]:not(.kmt-ov) #pvBox { background: rgba(20, 22, 40, 0.45); }
+html[data-base="light"]:not(.kmt-ov) .pv-card { background: #fff; border-color: var(--line); }
+html[data-base="light"]:not(.kmt-ov) .art { background-color: #e2e3ea; }
+html[data-base="light"]:not(.kmt-ov) .song { border-color: var(--line); }
+html[data-base="light"]:not(.kmt-ov) .song:hover { background: #ececf3; }
+html[data-base="light"]:not(.kmt-ov) .chips span { background: #e4e5ee; }
+html[data-base="light"]:not(.kmt-ov) .log a { color: #1f5fbf; }
+html[data-base="light"]:not(.kmt-ov) .log .err, html[data-base="light"]:not(.kmt-ov) #ffState, html[data-base="light"]:not(.kmt-ov) #msg.bad { color: #c62828; }
+html[data-base="light"]:not(.kmt-ov) .prog { background: var(--soft2); }
+html[data-base="light"]:not(.kmt-ov) .rmode { background: var(--soft2); }
+/* replay page (its picture stays dark: it's what the video looks like) */
+html[data-base="light"]:not(.kmt-ov) #appShell { background: radial-gradient(ellipse at 68% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%), var(--bg); }
+html[data-base="light"]:not(.kmt-ov) #topbar { background: rgba(255, 255, 255, 0.7); }
+html[data-base="light"]:not(.kmt-ov) #appShell button:not(.primary):not(#play), html[data-base="light"]:not(.kmt-ov) #appShell .button:not(.primary) { background: var(--soft2); color: var(--text); }
+html[data-base="light"]:not(.kmt-ov) #appShell button:not(.primary):not(#play):hover, html[data-base="light"]:not(.kmt-ov) #appShell .button:not(.primary):hover { background: rgba(20, 22, 40, 0.16); }
+html[data-base="light"]:not(.kmt-ov) #appShell select { background: #fff; }
+html[data-base="light"]:not(.kmt-ov) #previewPanel { background: rgba(255, 255, 255, 0.85); }
+html[data-base="light"]:not(.kmt-ov) #privacyNote { color: var(--dim); }
+html[data-base="light"]:not(.kmt-ov) #log { color: var(--good); }
+html[data-base="light"]:not(.kmt-ov) .badge.online { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+html[data-base="light"]:not(.kmt-ov) .exportBar { background: var(--soft2); }
+html[data-base="light"]:not(.kmt-ov) .panel { box-shadow: 0 1px 3px rgba(20, 22, 40, 0.06); }
+html[data-base="light"]:not(.kmt-ov) body.embed #appShell { background: transparent; }
+
+/* settings panel (the overlay window's, also in the hub) */
+html.kmt-ov[data-base="light"] #settings {
+  color-scheme: light;
+  --text: #1b1c26;
+  --dim: #5c5f74;
+  background: rgba(243, 244, 248, 0.97);
+  color: var(--text);
+}
+html.kmt-ov[data-base="light"] body.settings-only #frame, html.kmt-ov[data-base="light"] body.settings-only #settings { background: #f3f4f8; }
+html.kmt-ov[data-base="light"] #settings .s-head, html.kmt-ov[data-base="light"] #settings .s-nav { border-color: #dcdee8; }
+html.kmt-ov[data-base="light"] #settings .s-nav button:hover { background: rgba(20, 22, 40, 0.05); }
+html.kmt-ov[data-base="light"] #settings .gcard { background: #fff; border-color: #dcdee8; box-shadow: 0 1px 3px rgba(20, 22, 40, 0.05); }
+html.kmt-ov[data-base="light"] #settings .srow { border-top-color: #e6e7ef; }
+html.kmt-ov[data-base="light"] #settings label.srow:hover { background: rgba(20, 22, 40, 0.03); }
+html.kmt-ov[data-base="light"] #settings .sw i { background: rgba(20, 22, 40, 0.2); }
+html.kmt-ov[data-base="light"] #settings select, html.kmt-ov[data-base="light"] #settings input[type="text"],
+html.kmt-ov[data-base="light"] #settings input[type="password"], html.kmt-ov[data-base="light"] #settings input.num,
+html.kmt-ov[data-base="light"] #settings input[type="number"], html.kmt-ov[data-base="light"] #settings textarea { background: #fff; border-color: #d2d4df; color: var(--text); }
+html.kmt-ov[data-base="light"] #settings select option { background: #fff; }
+html.kmt-ov[data-base="light"] #settings .seg { background: rgba(20, 22, 40, 0.07); }
+html.kmt-ov[data-base="light"] #settings .seg button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(20, 22, 40, 0.15); }
+html.kmt-ov[data-base="light"] #settings .sc > button, html.kmt-ov[data-base="light"] #settings .btns button { background: rgba(20, 22, 40, 0.07); color: var(--text); }
+html.kmt-ov[data-base="light"] #settings .sc > button:hover, html.kmt-ov[data-base="light"] #settings .btns button:hover { background: rgba(20, 22, 40, 0.12); }
+html.kmt-ov[data-base="light"] #settings .path { background: rgba(20, 22, 40, 0.06); }
+html.kmt-ov[data-base="light"] #settings .chip span { border-color: rgba(20, 22, 40, 0.2); }
+html.kmt-ov[data-base="light"] #settings .tags button { color: #3a3fc4; }
+html.kmt-ov[data-base="light"] #settings #verLatest.ver-new { color: #7a4c00; }
+html.kmt-ov[data-base="light"] #settings .s-body { scrollbar-color: rgba(20, 22, 40, 0.3) transparent; }

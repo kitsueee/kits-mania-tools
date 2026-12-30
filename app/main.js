@@ -12,6 +12,9 @@ const history = require("./history");
 const fgwatch = require("./fgwatch");
 const maptools = require("./maptools");
 const localscores = require("./localscores");
+const library = require("./library");
+const importer = require("./importer");
+const convert = require("./convert");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
 const selfInstall = updater.selfInstallArgs(process.argv);
@@ -86,6 +89,14 @@ const DEFAULTS = {
   tosuPath: "",
   tosuHost: "127.0.0.1:24050",
   replayFolder: "",
+  osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
+  look: "full", // the overlay: everything, or the small card
+  lazerSkinPath: "", // a skin folder or .osk to use for lazer's long note pictures
+  lazerFolder: "", // osu!lazer's folder, when it isn't the usual %APPDATA%\osu
+  replaySkin: "", // the skin the Replay renderer uses: one in osu!'s Skins folder, or "" for osu!'s current skin
+  replayVault: true,
+  replayVaultDir: "",
+  replayVaultOld: [],
   replayVolume: 80,
   replayHitsoundVolume: 60,
   replayHitsoundSource: "map",
@@ -116,6 +127,7 @@ const DEFAULTS = {
   showPauses: true,
   showMods: true,
   lazerAcc: false,
+  starRating: "stable", // the library's star numbers: "stable" | "lazer"
   showCleared: true,
   showMulti: true,
   showPatterns: true,
@@ -125,15 +137,30 @@ const DEFAULTS = {
   showSession: true,
   sessionDiscord: false,
   sectionColours: true,
+  pbAccStyle: "line", // how each part went on the density bar: "line" or "colours"
   discordLink: true,
   lnBar: false,
   lnBarStyle: "colour",
   lnBarBounds: null,
   ffmpegPath: "",
+  hubOnStart: true,
+  theme: "lavender",
+  baseTheme: "dark",
+  // the overlay layout: the one in use, saved ones by name, and its name
+  layout: {},
+  layouts: {},
+  layoutName: "Default",
+  toolsRefresh: true,
+  // map tools: saved rate presets [{ name, mode: "list"|"range", list, from, to, step }], copy names
+  ratePresets: [],
+  rateNameTemplate: "{version} {rate}x",
+  hubBounds: null,
   ingame: false,
   ingamePlace: null,
   ingameMenus: false,
   ingameOpacity: 80,
+  igPlace: "free", // "free" (where you dragged it) | "tl" | "tr" | "bl" | "br" (corners of osu!) | "left" | "right" (beside osu!)
+  igMargin: 16,
   igAcc: true,
   igPP: true,
   igCombo: true,
@@ -143,6 +170,10 @@ const DEFAULTS = {
   igPB: true,
   igPred: false,
   igDan: false,
+  igMap: false,
+  igMsd: false,
+  igBpm: false,
+  igDensity: false,
   openHashi: false,
   hashiPath: "",
   discordWebhook: "",
@@ -204,7 +235,7 @@ function boundsFor(mode) {
   return visible ? saved : { width: saved.width, height: saved.height };
 }
 
-function createWindow() {
+function createWindow(opts = {}) {
   const overlay = settings.mode === "overlay";
   const b = boundsFor(settings.mode);
   win = new BrowserWindow({
@@ -234,7 +265,8 @@ function createWindow() {
     applyClickThrough();
   }
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
-  win.once("ready-to-show", () => win.show());
+  // at start-up the hub opens first and keeps the focus; the overlay shows up behind it
+  win.once("ready-to-show", () => (opts.behind ? win.showInactive() : win.show()));
 
   const remember = () => {
     if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized()) return;
@@ -246,8 +278,10 @@ function createWindow() {
   win.on("close", (e) => {
     remember();
     if (!quitting && tray) {
-      // the overlay lives on in the tray; the normal window quits the app
-      if (overlay) {
+      // closing the overlay never closes the hub: it hides (to the tray) while the hub is open,
+      // and in overlay mode always; the normal window quits the app when it's the last one
+      const hubOpen = hubWin && !hubWin.isDestroyed() && hubWin.isVisible();
+      if (overlay || hubOpen) {
         e.preventDefault();
         win.hide();
       } else {
@@ -260,6 +294,9 @@ function createWindow() {
 }
 
 function openReplayWindow() {
+  return openHub("replay");
+}
+function openReplayWindowStandalone() {
   if (replayWin && !replayWin.isDestroyed()) {
     replayWin.show();
     replayWin.focus();
@@ -283,8 +320,30 @@ function openReplayWindow() {
   replayWin.on("closed", () => (replayWin = null));
 }
 
+// the layout editor runs in the overlay itself, so it takes clicks while it's open, even when
+// the overlay is click-through; Done (or Esc) puts click-through back
+let layoutEditing = false;
+function editLayout() {
+  const go = () => {
+    if (!win || win.isDestroyed()) return;
+    layoutEditing = true;
+    win.show();
+    win.focus();
+    if (settings.mode === "overlay") win.setIgnoreMouseEvents(false);
+    win.webContents.send("editLayout");
+  };
+  if (win && !win.isDestroyed()) {
+    if (win.webContents.isLoading()) win.webContents.once("did-finish-load", go);
+    else go();
+    return;
+  }
+  createWindow();
+  if (win) win.webContents.once("did-finish-load", () => setTimeout(go, 300));
+}
+
 function applyClickThrough() {
   if (!win || settings.mode !== "overlay") return;
+  if (layoutEditing) return win.setIgnoreMouseEvents(false);
   win.setIgnoreMouseEvents(!!settings.clickThrough, { forward: true });
   send("clickThrough", !!settings.clickThrough);
 }
@@ -373,7 +432,23 @@ function osuArea() {
 function ingameBounds() {
   const a = osuArea(), p = settings.ingamePlace || { fx: 0.015, fy: 0.12, w: 250, h: 210 };
   const w = Math.max(160, Math.round(p.w || 250)), h = Math.max(90, Math.round(p.h || 210));
-  return { width: w, height: h, x: Math.round(a.x + p.fx * a.width), y: Math.round(a.y + p.fy * a.height) };
+  const place = settings.igPlace || "free", m = Math.max(0, Math.min(400, Math.round(+settings.igMargin || 0)));
+  if (place === "free") return { width: w, height: h, x: Math.round(a.x + p.fx * a.width), y: Math.round(a.y + p.fy * a.height) };
+  let x, y;
+  if (place === "left" || place === "right") {
+    // beside the osu! window, level with its top, kept on the screen osu! is on
+    x = place === "left" ? a.x - w - m : a.x + a.width + m;
+    y = a.y;
+    try {
+      const d = screen.getDisplayMatching({ x: Math.round(a.x), y: Math.round(a.y), width: Math.max(1, Math.round(a.width)), height: Math.max(1, Math.round(a.height)) }).bounds;
+      x = Math.max(d.x, Math.min(d.x + d.width - w, x));
+      y = Math.max(d.y, Math.min(d.y + d.height - h, y));
+    } catch {}
+  } else {
+    x = place === "tl" || place === "bl" ? a.x + m : a.x + a.width - w - m;
+    y = place === "tl" || place === "tr" ? a.y + m : a.y + a.height - h - m;
+  }
+  return { width: w, height: h, x: Math.round(x), y: Math.round(y) };
 }
 function openIngame() {
   if (ingameWin && !ingameWin.isDestroyed()) return;
@@ -441,7 +516,7 @@ ipcMain.on("ingame", (_e, data) => {
     ingameActive = active;
     updateIngame();
   }
-  if (ingameWin && !ingameWin.isDestroyed() && ingameWin.isVisible()) ingameWin.webContents.send("ingame", { ...data, opacity: settings.ingameOpacity, show: { acc: settings.igAcc !== false, pp: settings.igPP !== false, combo: settings.igCombo !== false, ur: settings.igUR !== false, judgements: settings.igJudgements !== false, hands: !!settings.igHands, pb: settings.igPB !== false, pred: settings.igPred !== false, dan: !!settings.igDan } });
+  if (ingameWin && !ingameWin.isDestroyed() && ingameWin.isVisible()) ingameWin.webContents.send("ingame", { ...data, opacity: settings.ingameOpacity, show: { acc: settings.igAcc !== false, pp: settings.igPP !== false, combo: settings.igCombo !== false, ur: settings.igUR !== false, judgements: settings.igJudgements !== false, hands: !!settings.igHands, pb: settings.igPB !== false, pred: settings.igPred !== false, dan: !!settings.igDan, map: !!settings.igMap, msd: !!settings.igMsd, bpm: !!settings.igBpm, density: !!settings.igDensity } });
 });
 ipcMain.on("ingameSetMoving", (_e, on) => setIngameMoving(on));
 ipcMain.on("ingameMove", (_e, phase, dx, dy, mode) => {
@@ -452,10 +527,17 @@ ipcMain.on("ingameMove", (_e, phase, dx, dy, mode) => {
     if (mode === "resize") ingameWin.setBounds({ x: b.x, y: b.y, width: Math.max(160, Math.round(b.width + dx)), height: Math.max(90, Math.round(b.height + dy)) });
     else ingameWin.setBounds({ x: Math.round(b.x + dx), y: Math.round(b.y + dy), width: b.width, height: b.height });
   } else if (phase === "end") {
+    const from = ingameFrom;
     ingameFrom = null;
     const b = ingameWin.getBounds(), a = osuArea();
     settings.ingamePlace = { fx: (b.x - a.x) / a.width, fy: (b.y - a.y) / a.height, w: b.width, h: b.height };
+    // dragging it somewhere else means it goes where you put it from now on (resizing keeps the corner)
+    if (from && (b.x !== from.x || b.y !== from.y) && b.width === from.width && b.height === from.height && (settings.igPlace || "free") !== "free") {
+      settings.igPlace = "free";
+      send("settings", settings);
+    }
     saveSettings();
+    if ((settings.igPlace || "free") !== "free") ingameWin.setBounds(ingameBounds());
   }
 });
 
@@ -484,8 +566,75 @@ function setClickThrough(on) {
   buildTray();
 }
 
+// ---------- the hub: one window for Home, Progress, Analysis, Map tools, the replay renderer and
+// Settings. The pages load inside it as frames (the preload runs in each), so main's events go to
+// every frame in it ----------
+let hubWin = null, hoverInfo = null;
+const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "tools", "replay", "settings", "report"];
+function hubSend(channel, ...args) {
+  if (!hubWin || hubWin.isDestroyed()) return;
+  try {
+    for (const f of hubWin.webContents.mainFrame.framesInSubtree) {
+      try {
+        f.send(channel, ...args);
+      } catch {}
+    }
+  } catch {}
+}
+function openHub(page, arg) {
+  page = HUB_PAGES.includes(page) ? page : "home";
+  if (hubWin && !hubWin.isDestroyed()) {
+    hubWin.webContents.send("hubGo", { page, arg });
+    if (hubWin.isMinimized()) hubWin.restore();
+    hubWin.show();
+    hubWin.focus();
+    return;
+  }
+  const b = settings.hubBounds && settings.hubBounds.width ? settings.hubBounds : { width: 1280, height: 860 };
+  hubWin = new BrowserWindow({
+    ...b,
+    minWidth: 760,
+    minHeight: 520,
+    title: "Kits Mania Tools",
+    icon: ICON,
+    autoHideMenuBar: true,
+    backgroundColor: "#121218",
+    show: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: false },
+  });
+  hubWin.setMenuBarVisibility(false);
+  hubWin.loadFile(path.join(__dirname, "renderer", "hub.html"), { query: { page, arg: arg == null ? "" : String(arg) } });
+  hubWin.once("ready-to-show", () => (hubWin.show(), hubWin.focus()));
+  const keep = () => {
+    if (hubWin && !hubWin.isDestroyed() && !hubWin.isMaximized() && !hubWin.isMinimized()) {
+      settings.hubBounds = hubWin.getBounds();
+      saveSettings();
+    }
+  };
+  hubWin.on("resized", keep);
+  hubWin.on("moved", keep);
+  hubWin.on("closed", () => {
+    hubWin = null;
+    // the hub was the last window open (the normal window was closed earlier): quit, as closing
+    // the normal window does. With the overlay, the app stays in the tray
+    if (!quitting && settings.mode !== "overlay" && win && !win.isDestroyed() && !win.isVisible()) {
+      quitting = true;
+      app.quit();
+    }
+  });
+}
+const fromHub = (e) => !!(hubWin && !hubWin.isDestroyed() && e && e.sender === hubWin.webContents);
+ipcMain.on("hoverInfo", (_e, info) => {
+  hoverInfo = info;
+  hubSend("hoverInfo", info);
+});
+ipcMain.handle("getHoverInfo", () => hoverInfo);
+ipcMain.on("openHub", (_e, page, arg) => openHub(page, arg));
+
 function send(channel, data) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, data);
+  // the hub's pages (Settings, Home) keep up with settings and tosu
+  if (["settings", "tosuState", "tosuDownload", "clickThrough"].includes(channel)) hubSend(channel, data);
   // the settings window keeps up with settings and tosu too
   if (settingsWin && !settingsWin.isDestroyed() && ["settings", "tosuState", "tosuDownload", "clickThrough"].includes(channel)) settingsWin.webContents.send(channel, data);
 }
@@ -494,6 +643,9 @@ function send(channel, data) {
 // the overlay is in. It stays on top so it shows over osu!.
 let settingsWin = null;
 function openSettingsWindow() {
+  return openHub("settings");
+}
+function openSettingsWindowStandalone() {
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.show();
     settingsWin.focus();
@@ -524,6 +676,9 @@ function openSettingsWindow() {
 // Progress: charts of your plays over time, personal bests and the dan tracker (Ctrl+Alt+P)
 let progressWin = null;
 function openProgressWindow() {
+  return openHub("progress");
+}
+function openProgressWindowStandalone() {
   if (progressWin && !progressWin.isDestroyed()) {
     progressWin.show();
     progressWin.focus();
@@ -564,31 +719,309 @@ ipcMain.handle("historyAdd", (_e, rec) => {
   const lb = rec && rec.checksum ? localBest(rec.checksum, rec.rate || 1, (rec.at || Date.now()) - 60000) : null;
   const r = history.add(rec, lb ? lb.acc : null);
   if (!r.dup && progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  if (!r.dup) hubSend("historyChanged");
   return r;
 });
 ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer, lazer ? null : localBest(checksum, rate)));
 ipcMain.handle("historySession", () => history.session());
 ipcMain.handle("historyAll", () => history.all());
+// the analysis overview: everything your saved plays say together, for a key mode and time range
+ipcMain.handle("overviewData", (_e, o) => {
+  const keys = o && o.keys ? +o.keys : null, days = o && o.days ? +o.days : 0;
+  const from = days ? Date.now() - days * 86400000 : 0;
+  const plays = history.all().filter((p) => (!keys || p.keys === keys) && p.at >= from && !p.partial);
+  return require("./overview").compute(plays, playsDir());
+});
+// the rate each saved play's map really is, for rate copies, from the library: a difficulty with the
+// same notes in the same song folder using the song's own audio is the 1.0x, and the rate is how much
+// shorter this one is; otherwise the rate in its name; otherwise its BPM against the 1.0x's
+ipcMain.handle("historyRates", () => {
+  let maps = [];
+  try { maps = library.list(); } catch {}
+  const byMd5 = new Map(), byDir = new Map();
+  for (const m of maps) {
+    if (!m.md5) continue;
+    byMd5.set(m.md5, m);
+    const d = path.dirname(m.file);
+    if (!byDir.has(d)) byDir.set(d, []);
+    byDir.get(d).push(m);
+  }
+  const snap = (r) => {
+    let x = Math.round(r * 100) / 100;
+    const f = Math.round(r * 20) / 20; // a step of 0.05 when it's that close
+    if (Math.abs(f - r) < 0.006) x = f;
+    return x >= 0.5 && x <= 3 && Math.abs(x - 1) > 0.009 ? x : null;
+  };
+  const nameRate = (v) => {
+    v = String(v || "").trim();
+    let m = v.match(/(?:^|[\s\[(_-])(?:x\s?(\d(?:\.\d{1,3})?)|(\d(?:\.\d{1,3})?)\s?x)(?=$|[\s\])_,-])/i);
+    let r = m ? parseFloat(m[1] || m[2]) : NaN;
+    if (!isFinite(r) && (m = v.match(/^\(?(\d\.\d{1,3})\)?$/))) r = parseFloat(m[1]);
+    return isFinite(r) ? snap(r) : null;
+  };
+  const out = {};
+  for (const cs of new Set(history.all().map((p) => p.checksum).filter(Boolean))) {
+    const m = byMd5.get(cs);
+    if (!m) continue;
+    const sibs = byDir.get(path.dirname(m.file)) || [];
+    // the song's own audio: the file most difficulties use
+    const count = new Map();
+    for (const s of sibs) if (s.audio) count.set(s.audio.toLowerCase(), (count.get(s.audio.toLowerCase()) || 0) + 1);
+    const own = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0];
+    const ownAudio = own ? own[0] : null;
+    if (ownAudio && String(m.audio || "").toLowerCase() === ownAudio && count.size > 1) continue; // it's an original
+    let r = null;
+    const base = sibs.find((s) => s !== m && s.keys === m.keys && s.notes === m.notes && String(s.audio || "").toLowerCase() === ownAudio && s.length > 0);
+    if (base && m.length > 0) r = snap(base.length / m.length);
+    if (r == null) r = nameRate(m.version);
+    if (r == null && m.bpm && ownAudio) {
+      const b2 = sibs.find((s) => s !== m && String(s.audio || "").toLowerCase() === ownAudio && s.bpm);
+      if (b2) r = snap(m.bpm / b2.bpm);
+    }
+    if (r != null) out[cs] = r;
+  }
+  return out;
+});
 
 // ---------- play analysis: a file per finished play (notes, judgements, patterns, hold times) ----------
 const playsDir = () => path.join(app.getPath("userData"), "plays");
 const playFile = (at) => path.join(playsDir(), `${Math.round(+at)}.json`);
-ipcMain.handle("playSave", async (_e, at, data) => {
-  if (!isFinite(+at)) return false;
+async function savePlay(at, data) {
   await fs.promises.mkdir(playsDir(), { recursive: true });
   await fs.promises.writeFile(playFile(at), JSON.stringify(data));
   // an open analysis of this play (or the Plays list) picks it up
   for (const w of [analysisWins.get(Math.round(+at)), progressWin]) if (w && !w.isDestroyed()) w.webContents.send("playSaved", Math.round(+at));
-  return true;
-});
-ipcMain.handle("playLoad", async (_e, at) => {
+  hubSend("playSaved", Math.round(+at));
+}
+async function loadPlay(at) {
   try {
     return JSON.parse(await fs.promises.readFile(playFile(at), "utf8"));
   } catch {
     return null;
   }
+}
+// hold times come from the replay osu! saves in Data\r, which can turn up minutes after the play
+const replayDataDirs = () => {
+  const roots = [osuGame && osuGame.folder, settings.replayFolder && path.dirname(settings.replayFolder), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!")].filter(Boolean);
+  return [...new Set(roots.map((r) => path.join(path.resolve(String(r)), "Data", "r")))];
+};
+// the replay vault: a copy of each play's replay (see holds.js), in a folder you can change
+const vaultDefault = () => path.join(app.getPath("userData"), "Replay vault");
+const vaultRoot = () => path.resolve(String(settings.replayVaultDir || vaultDefault()));
+const vaultDir = () => (settings.replayVault === false ? null : vaultRoot());
+const holdsMod = require("./holds");
+const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir });
+const wantsReplay = (data) => !data.holds || (settings.replayVault !== false && !data.vaultFile);
+// the .osu file of a map from its checksum: the library's list, or the map open in osu! now
+async function mapFileFor(checksum) {
+  const cs = String(checksum || "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(cs)) return null;
+  try {
+    const m = library.list().find((x) => x.md5 === cs && fs.existsSync(x.file));
+    if (m) return m.file;
+  } catch {}
+  if (currentMap && currentMap.file) {
+    try {
+      if (crypto.createHash("md5").update(await fs.promises.readFile(currentMap.file)).digest("hex") === cs) return currentMap.file;
+    } catch {}
+  }
+  return null;
+}
+ipcMain.handle("vaultInfo", () => ({ on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir }));
+ipcMain.handle("vaultOpen", async () => {
+  const dir = vaultRoot();
+  await fs.promises.mkdir(dir, { recursive: true }).catch(() => {});
+  const err = await shell.openPath(dir);
+  return !err;
+});
+ipcMain.handle("vaultPick", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Choose the replay vault folder", defaultPath: vaultRoot(), properties: ["openDirectory", "createDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return { on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir };
+  const old = vaultRoot();
+  // replays already in the old folder can still be watched
+  settings.replayVaultOld = [old, ...(settings.replayVaultOld || []).filter((d) => d !== old)].slice(0, 10);
+  settings.replayVaultDir = r.filePaths[0];
+  saveSettings();
+  send("settings", settings);
+  return { on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir };
+});
+// reads a replay from the vault (the folder now, or one it was in before), and finds its map
+ipcMain.handle("readVaultReplay", async (_e, file) => {
+  const full = path.resolve(String(file || ""));
+  const roots = [vaultRoot(), vaultDefault(), ...(settings.replayVaultOld || [])].map((d) => path.resolve(String(d)));
+  if (path.extname(full).toLowerCase() !== ".osr" || !roots.some((d) => full.startsWith(d + path.sep))) throw new Error("That replay isn't in the replay vault.");
+  const bytes = await fs.promises.readFile(full);
+  let hash = null;
+  try {
+    hash = holdsMod.parseOsr(bytes).beatmapHash;
+  } catch {}
+  return { bytes: new Uint8Array(bytes), name: path.basename(full), map: await mapFileFor(hash) };
+});
+ipcMain.handle("playSave", async (_e, at, data) => {
+  if (!isFinite(+at) || !data || typeof data !== "object") return false;
+  await savePlay(at, data);
+  if (wantsReplay(data)) holdsJob.watch(at);
+  return true;
+});
+ipcMain.handle("playLoad", async (_e, at) => {
+  // a play the app joined partway through: its note-by-note detail is wrong, so there's none
+  const rec = history.all().find((p) => p.at === +at);
+  if (rec && rec.partial) return null;
+  const data = await loadPlay(at);
+  // a play that missed its replay: look again now (an open analysis updates when it's found)
+  if (data && wantsReplay(data) && Array.isArray(data.notes)) holdsJob.fill(at).catch(() => {});
+  return data;
 });
 ipcMain.handle("historyGet", (_e, at) => history.all().find((p) => p.at === +at) || null);
+// ---------- old plays from osu!'s local scores (scores.db), see importer.js ----------
+function importFolder() {
+  const has = (f) => f && fs.existsSync(path.join(f, "scores.db"));
+  const local = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!");
+  const songs = currentMap && currentMap.songs ? path.dirname(currentMap.songs) : null;
+  return [osuGame && osuGame.folder, settings.osuFolder, songs, local].find(has) || null;
+}
+let importJob = null;
+const importSend = (state) => {
+  hubSend("importProgress", state);
+  if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("importProgress", state);
+};
+// scores an import couldn't add (their map isn't in Songs, or it's a convert), so they don't show up
+// as new on every start; a later import tries them again (the map may be there by then)
+const skippedFile = () => path.join(app.getPath("userData"), "import-skipped.json");
+function readSkipped() {
+  try {
+    return new Set(JSON.parse(fs.readFileSync(skippedFile(), "utf8")));
+  } catch {
+    return new Set();
+  }
+}
+// each import tries every score not saved yet, so what it skipped is the whole list now
+function keepSkipped(keys) {
+  try {
+    fs.writeFileSync(skippedFile(), JSON.stringify([...new Set(keys || [])]));
+  } catch {}
+}
+const importInfo = () => ({ ...importer.info(importFolder(), history, osuGame && osuGame.player, readSkipped()), running: !!importJob });
+ipcMain.handle("importInfo", () => importInfo());
+ipcMain.handle("importPick", async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(parent, { title: "Choose your osu! folder (the one with osu!.exe and scores.db)", properties: ["openDirectory"], defaultPath: importFolder() || undefined });
+  if (r.canceled || !r.filePaths[0]) return importInfo();
+  const f = r.filePaths[0];
+  if (!fs.existsSync(path.join(f, "scores.db"))) return { ok: false, reason: "noscores", folder: f };
+  settings.osuFolder = f;
+  saveSettings();
+  return importInfo();
+});
+ipcMain.handle("importRun", async (_e, opts) => {
+  if (importJob) return { error: "An import is already running." };
+  const folder = importFolder();
+  if (!folder) return { error: "Couldn't find your osu! folder. Choose it first." };
+  const songs = [songsFolder(), library.info().songs, path.join(folder, "Songs")].find((f) => f && fs.existsSync(f)) || "";
+  importJob = { stop: false };
+  try {
+    const r = await importer.run({
+      folder,
+      player: (opts && opts.player) || null,
+      songs,
+      libraryMaps: library.list(),
+      history,
+      helper: helperCall,
+      settings: { middle: settings.middle, names: settings.names },
+      savePlay: async (at, data) => {
+        await fs.promises.mkdir(playsDir(), { recursive: true });
+        await fs.promises.writeFile(playFile(at), JSON.stringify(data));
+      },
+      progress: importSend,
+      stop: () => importJob && importJob.stop,
+    });
+    keepSkipped(r.skippedKeys);
+    delete r.skippedKeys;
+    return r;
+  } catch (err) {
+    return { error: `Couldn't import: ${(err && err.message) || err}` };
+  } finally {
+    importJob = null;
+    importSend({ step: "done" });
+    hubSend("historyChanged");
+    if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  }
+});
+// osu!lazer: the replays in lazer's file store, read as plays (see lazerimport.js)
+const lazerimport = require("./lazerimport");
+ipcMain.handle("lazerPick", async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(parent, { title: "Choose osu!lazer's folder (the one with the \"files\" folder in it)", properties: ["openDirectory"], defaultPath: lazerimport.findFolder(settings.lazerFolder) || undefined });
+  if (r.canceled || !r.filePaths[0]) return { ok: !!lazerimport.findFolder(settings.lazerFolder), folder: lazerimport.findFolder(settings.lazerFolder) };
+  if (!lazerimport.isLazer(r.filePaths[0])) return { ok: false, reason: "nolazer", folder: r.filePaths[0] };
+  settings.lazerFolder = r.filePaths[0];
+  saveSettings();
+  return { ok: true, folder: r.filePaths[0] };
+});
+ipcMain.handle("lazerInfo", () => {
+  const f = lazerimport.findFolder(settings.lazerFolder);
+  return { ok: !!f, folder: f };
+});
+ipcMain.handle("lazerRun", async (_e, opts) => {
+  if (importJob) return { error: "An import is already running." };
+  const folder = lazerimport.findFolder(settings.lazerFolder);
+  if (!folder) return { error: "Couldn't find osu!lazer's folder. Choose it first.", reason: "nolazer" };
+  importJob = { stop: false };
+  const stop = () => importJob && importJob.stop;
+  try {
+    // what each file in lazer's store is (remembered, so only new files are looked at next time)
+    const store = await lazerimport.scanStore(folder, path.join(app.getPath("userData"), "lazer-files.json"), (done, total) => importSend({ step: "lazerfiles", done, total }), stop);
+    const list = await lazerimport.scores(store, (done, total) => importSend({ step: "lazerreplays", done, total }), stop);
+    if (!list.length) return { added: 0, scores: 0, lazer: true, none: true };
+    // whose plays: yours as tosu knows you, else the name on most of the replays
+    const names = new Map();
+    for (const s of list) names.set(s.player, (names.get(s.player) || 0) + 1);
+    const known = osuGame && osuGame.player && [...names.keys()].find((n) => n.toLowerCase() === String(osuGame.player).toLowerCase());
+    const player = (opts && opts.player) || known || [...names].sort((a, b) => b[1] - a[1])[0][0];
+    const songs = [songsFolder(), library.info().songs].find((f) => f && fs.existsSync(f)) || "";
+    const r = await importer.run({
+      folder,
+      scores: list,
+      mapFiles: store.maps,
+      player,
+      songs,
+      libraryMaps: library.list(),
+      history,
+      helper: helperCall,
+      settings: { middle: settings.middle, names: settings.names },
+      savePlay: async (at, data) => {
+        await fs.promises.mkdir(playsDir(), { recursive: true });
+        await fs.promises.writeFile(playFile(at), JSON.stringify(data));
+      },
+      progress: importSend,
+      stop,
+    });
+    delete r.skippedKeys;
+    return { ...r, lazer: true, player, players: [...names].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n) };
+  } catch (err) {
+    return { error: `Couldn't import from lazer: ${(err && err.message) || err}` };
+  } finally {
+    importJob = null;
+    importSend({ step: "done" });
+    hubSend("historyChanged");
+    if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  }
+});
+ipcMain.handle("importStop", () => {
+  if (importJob) importJob.stop = true;
+  return true;
+});
+ipcMain.handle("importUndo", async () => {
+  if (importJob) return { error: "Wait for the import to finish." };
+  // only the analyses the import made go with them
+  const n = await importer.undo(history, async (at) => {
+    const data = await loadPlay(at);
+    if (data && data.imported) await fs.promises.unlink(playFile(at));
+  });
+  hubSend("historyChanged");
+  if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+  return { removed: n };
+});
 ipcMain.handle("playsWithAnalysis", async () => {
   try {
     return (await fs.promises.readdir(playsDir())).filter((n) => /^\d+\.json$/.test(n)).map((n) => +n.slice(0, -5));
@@ -601,7 +1034,9 @@ const analysisWins = new Map();
 function openAnalysis(at) {
   const all = history.all();
   if (at == null) at = all.length ? all[all.length - 1].at : null;
-  if (at == null) return dialog.showMessageBox({ type: "info", message: "No finished plays saved yet.", detail: "Finish a map and its analysis shows up here (Ctrl+Alt+A)." });
+  return openHub("analysis", at == null ? "" : at);
+}
+function openAnalysisStandalone(at) {
   const old = analysisWins.get(+at);
   if (old && !old.isDestroyed()) return old.show(), old.focus();
   const w = new BrowserWindow({
@@ -630,7 +1065,17 @@ ipcMain.handle("analysisExport", async (e, at, kind) => {
   const base = `${(rec ? `${rec.artist || ""} - ${rec.title || ""} [${rec.version || ""}] ${(rec.acc || 0).toFixed(2)}%` : "play").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 120).trim()}`;
   const r = await dialog.showSaveDialog(w, { defaultPath: path.join(app.getPath("pictures"), `${base}.${kind === "png" ? "png" : "json"}`), filters: kind === "png" ? [{ name: "PNG image", extensions: ["png"] }] : [{ name: "JSON", extensions: ["json"] }] });
   if (r.canceled || !r.filePath) return null;
-  if (kind === "png") {
+  if (kind === "png" && fromHub(e)) {
+    const tmp = new BrowserWindow({ width: 1180, height: 900, show: false, paintWhenInitiallyHidden: true, backgroundColor: "#121218", webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, offscreen: false } });
+    await tmp.loadFile(path.join(__dirname, "renderer", "analysis.html"), { query: { at: String(at) } });
+    await new Promise((res) => setTimeout(res, 1500));
+    const h = await tmp.webContents.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)");
+    tmp.setContentSize(1180, Math.min(6000, h));
+    await new Promise((res) => setTimeout(res, 500));
+    const img = await tmp.webContents.capturePage();
+    tmp.destroy();
+    await fs.promises.writeFile(r.filePath, img.toPNG());
+  } else if (kind === "png") {
     const h = await e.sender.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)");
     const [cw, ch] = w.getContentSize();
     // grow the window to the whole page for the picture, then put it back
@@ -686,6 +1131,9 @@ async function findFfmpeg() {
 }
 let toolsWin = null;
 function openTools() {
+  return openHub("tools");
+}
+function openToolsStandalone() {
   if (toolsWin && !toolsWin.isDestroyed()) return toolsWin.show(), toolsWin.focus();
   toolsWin = new BrowserWindow({
     width: 980,
@@ -706,9 +1154,58 @@ function openTools() {
 }
 const toolsProgress = (e, msg) => {
   try {
-    if (!e.sender.isDestroyed()) e.sender.send("toolsProgress", msg);
+    if (e.senderFrame) e.senderFrame.send("toolsProgress", msg);
+    else if (!e.sender.isDestroyed()) e.sender.send("toolsProgress", msg);
   } catch {}
 };
+// after making maps: switch to osu! and press F5 in song select, which makes osu!stable read the
+// Songs folder again (new difficulties and new song folders show up). Only in song select, and only
+// when osu!'s window could be brought to the front.
+function refreshOsu() {
+  if (settings.toolsRefresh === false) return Promise.resolve("off");
+  return osuKeys("{F5}");
+}
+// switches to osu! and presses keys there (SendKeys syntax), in song select only
+function osuKeys(keys) {
+  return new Promise((resolve) => {
+    if (process.platform !== "win32") return resolve("unsupported");
+    const state = hoverInfo && hoverInfo.state;
+    if (state !== 5 && state !== 4) return resolve("not-song-select");
+    const lit = String(keys).replace(/'/g, "''");
+    const script = `$ErrorActionPreference='SilentlyContinue'
+$p = Get-Process -Name 'osu!' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $p) { 'no-osu'; exit }
+$ws = New-Object -ComObject WScript.Shell
+if ($ws.AppActivate($p.Id)) { Start-Sleep -Milliseconds 350; $ws.SendKeys('${lit}'); 'ok' } else { 'no-focus' }`;
+    let out = "";
+    try {
+      const ps = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true });
+      ps.stdout.on("data", (d) => (out += d));
+      ps.on("error", () => resolve("failed"));
+      ps.on("close", () => resolve(out.trim() || "failed"));
+      setTimeout(() => {
+        try { ps.kill(); } catch {}
+        resolve("failed");
+      }, 8000);
+    } catch {
+      resolve("failed");
+    }
+  });
+}
+// shows a map in osu!'s song select: clears the search there and types the map's title and
+// difficulty, which selects it
+ipcMain.handle("openInOsu", async (_e, m) => {
+  const words = `${(m && m.title) || ""} ${(m && m.version) || ""}`
+    .replace(/[=<>!]/g, " ") // osu!'s search filters (ar=9, stars>5)
+    .replace(/[^\x20-\x7e]/g, " ") // typed keys: plain characters only
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 80);
+  if (!words) return "no-name";
+  const typed = words.replace(/[+^%~(){}\[\]]/g, (c) => `{${c}}`);
+  return osuKeys(`{BACKSPACE 100}${typed}`);
+});
 const songsDirFor = (file) => (currentMap && currentMap.songs && fs.existsSync(currentMap.songs) ? currentMap.songs : path.dirname(path.dirname(file)));
 async function uniqueDir(base) {
   let dir = base, n = 2;
@@ -721,8 +1218,8 @@ async function readOsu(file) {
   return fs.promises.readFile(file, "utf8");
 }
 function mapSummary(file, text) {
-  const i = maptools.info(maptools.parseOsuFile(text));
-  return { file, ...i, length: maptools.lastNoteTime(text), audioExists: !!i.audio && fs.existsSync(path.join(path.dirname(file), i.audio)) };
+  const doc = maptools.parseOsuFile(text), i = maptools.info(doc);
+  return { file, ...i, bpm: maptools.mainBpm(doc), length: maptools.lastNoteTime(text), audioExists: !!i.audio && fs.existsSync(path.join(path.dirname(file), i.audio)) };
 }
 ipcMain.handle("toolsInfo", async () => {
   let map = null;
@@ -746,29 +1243,407 @@ ipcMain.handle("toolsPickOsu", async (e, multi) => {
 });
 ipcMain.handle("toolsMapInfo", async (_e, file) => mapSummary(file, await readOsu(file)));
 // rate-changed copies next to the original: new .osu files and their audio
-ipcMain.handle("toolsRate", async (e, { file, rates, pitch }) => {
+// rate-changed copies: of one difficulty, or of every osu!mania difficulty in a folder (a song, or a
+// pack). Each audio file is re-encoded once per rate and shared by the difficulties that use it.
+async function osuFilesIn(dir) {
+  const out = [];
+  for (const n of await fs.promises.readdir(dir)) {
+    if (!/\.osu$/i.test(n)) continue;
+    const f = path.join(dir, n);
+    try {
+      const t = await fs.promises.readFile(f, "utf8");
+      const i = maptools.info(maptools.parseOsuFile(t));
+      // leave out rate copies already made
+      if (i.mode === 3 && !/\bkmt_rate\b/.test(i.tags)) out.push(f);
+    } catch {}
+  }
+  return out;
+}
+ipcMain.handle("toolsPickFolder", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a song or pack folder", defaultPath: currentMap ? path.dirname(currentMap.file) : undefined, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { folder: r.filePaths[0], maps: (await osuFilesIn(r.filePaths[0])).length };
+});
+ipcMain.handle("toolsRate", async (e, { file, folder, rates, pitch, name, od, hp }) => {
+  const tpl = name == null || name === "" ? maptools.RATE_NAME : String(name);
+  const bad = maptools.checkRateName(tpl);
+  if (bad) throw new Error(`Difficulty name: ${bad}`);
+  for (const [k, v] of [["OD", od], ["HP", hp]]) if (v != null && String(v).trim() !== "" && String(v).trim().toLowerCase() !== "keep" && maptools.odhp(v) == null) throw new Error(`${k} needs to be "keep" or a number from 0 to 10.`);
+  const wantMsd = /\{msd\}/i.test(tpl);
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
-  const text = await readOsu(file);
-  const dir = path.dirname(file), src = maptools.info(maptools.parseOsuFile(text));
-  const audioSrc = path.join(dir, src.audio);
-  if (!src.audio || !fs.existsSync(audioSrc)) throw new Error(`The map's audio (${src.audio || "none"}) isn't in its folder.`);
+  const files = folder ? await osuFilesIn(folder) : [file];
+  if (!files.length) throw new Error("No osu!mania difficulties in that folder.");
   const list = [...new Set((rates || []).map((r) => Math.round(+r * 1000) / 1000))].filter((r) => r >= 0.25 && r <= 4 && r !== 1).slice(0, 128);
   const out = [];
-  for (let i = 0; i < list.length; i++) {
-    const r = list[i];
-    const audioName = `${path.parse(src.audio).name} ${maptools.rateTag(r)}${pitch ? " pitch" : ""}.mp3`;
-    const res = maptools.rateMap(text, r, audioName, pitch);
-    const target = path.join(dir, maptools.osuName(res.info));
-    if (fs.existsSync(target)) {
-      out.push({ rate: r, file: target, skipped: "already there" });
+  const jobs = files.length * list.length;
+  let done = 0;
+  for (const f of files) {
+    const text = await readOsu(f);
+    const dir = path.dirname(f), src = maptools.info(maptools.parseOsuFile(text));
+    const audioSrc = path.join(dir, src.audio);
+    if (!src.audio || !fs.existsSync(audioSrc)) {
+      if (!folder) throw new Error(`The map's audio (${src.audio || "none"}) isn't in its folder.`);
+      out.push({ file: f, skipped: "audio missing" });
       continue;
     }
-    const audioDst = path.join(dir, audioName);
-    if (!fs.existsSync(audioDst)) await maptools.rateAudio(ff, audioSrc, audioDst, r, pitch, (f) => toolsProgress(e, { phase: "rate", i, n: list.length, f }));
+    for (const r of list) {
+      const audioName = `${path.parse(src.audio).name} ${maptools.rateTag(r)}${pitch ? " pitch" : ""}.mp3`;
+      let msd = null;
+      if (wantMsd) {
+        const x = await helperCall({ cmd: "dan", text, rate: r, od: null }, 20000);
+        if (x && !x.error && x.msd != null) msd = x.msd;
+      }
+      const res = maptools.rateMap(text, r, audioName, pitch, { name: tpl, msd, od, hp });
+      const target = path.join(dir, maptools.osuName(res.info));
+      if (fs.existsSync(target)) {
+        out.push({ rate: r, file: target, skipped: "already there" });
+        done++;
+        continue;
+      }
+      const audioDst = path.join(dir, audioName);
+      if (!fs.existsSync(audioDst)) await maptools.rateAudio(ff, audioSrc, audioDst, r, pitch, (fr) => toolsProgress(e, { phase: "rate", i: done, n: jobs, f: fr }));
+      await fs.promises.writeFile(target, res.text);
+      out.push({ rate: r, file: target });
+      done++;
+      toolsProgress(e, { phase: "rate", i: done, n: jobs, f: 0 });
+    }
+  }
+  return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+// a practice pack: difficulties copied (with their audio and background) into one song folder of
+// their own, "KMT Practice - name", which osu! lists as one set
+// The difficulty name can get its main pattern added, "[Hard] (Chordjack 62%)" (label, on by default).
+const PATTERN_NAMES = { stream: "Stream", jumpstream: "Jumpstream", handstream: "Handstream", jack: "Jacks", chordjack: "Chordjack", ln: "LN" };
+function mainPattern(file, text) {
+  let pats = null;
+  try {
+    const d = library.describe(file, text);
+    pats = d && d.patterns;
+  } catch {}
+  if (!pats) return null;
+  const total = Object.values(pats).reduce((a, b) => a + b, 0);
+  const top = Object.entries(pats).sort((a, b) => b[1] - a[1])[0];
+  if (!total || !top) return null;
+  return `${PATTERN_NAMES[top[0]] || top[0]} ${Math.round((top[1] / total) * 100)}%`;
+}
+async function packOne(file, name, label) {
+  const text = await readOsu(file);
+  const doc = maptools.parseOsuFile(text), src = maptools.info(doc), dir = path.dirname(file);
+  const folder = path.join(songsDirFor(file), maptools.safeName(`KMT Practice - ${name}`));
+  await fs.promises.mkdir(folder, { recursive: true });
+  const tag = require("crypto").createHash("md5").update(dir).digest("hex").slice(0, 8);
+  if (src.audio && fs.existsSync(path.join(dir, src.audio))) {
+    const a = `${tag} ${path.basename(src.audio)}`;
+    if (!fs.existsSync(path.join(folder, a))) await fs.promises.copyFile(path.join(dir, src.audio), path.join(folder, a));
+    maptools.setKV(doc, "General", "AudioFilename", a);
+  }
+  const ev = doc.sections.find((x) => x.name === "Events");
+  if (ev) {
+    ev.lines = await Promise.all(
+      ev.lines.map(async (l) => {
+        const m = l.trim().match(/^0,0,"([^"]+)"(.*)$/);
+        if (!m || !fs.existsSync(path.join(dir, m[1]))) return l;
+        const b = `${tag} ${path.basename(m[1])}`;
+        if (!fs.existsSync(path.join(folder, b))) await fs.promises.copyFile(path.join(dir, m[1]), path.join(folder, b)).catch(() => {});
+        return `0,0,"${b}"${m[2]}`;
+      })
+    );
+  }
+  maptools.setKV(doc, "Metadata", "BeatmapID", "0");
+  maptools.setKV(doc, "Metadata", "BeatmapSetID", "-1");
+  const tags = maptools.getKV(doc, "Metadata", "Tags") || "";
+  if (!/\bkmt_practice\b/.test(tags)) maptools.setKV(doc, "Metadata", "Tags", `${tags} kmt_practice`.trim());
+  const pat = label !== false && !/ \([A-Za-z]+ \d+%\)$/.test(src.version) ? mainPattern(file, text) : null;
+  if (pat) maptools.setKV(doc, "Metadata", "Version", (src.version = `${src.version} (${pat})`));
+  const target = path.join(folder, maptools.osuName(src));
+  if (fs.existsSync(target)) return { file: target, skipped: "already in the pack", folder };
+  await fs.promises.writeFile(target, maptools.writeOsuFile(doc));
+  return { file: target, folder, pattern: pat };
+}
+// one map (file) or a queue of them (files), copied together; osu! is refreshed once at the end
+ipcMain.handle("toolsPack", async (e, { file, files, pack, label }) => {
+  const name = maptools.safeName(pack || "Practice") || "Practice";
+  const list = (files && files.length ? files : [file]).filter(Boolean);
+  if (!list.length) throw new Error("No maps to add.");
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    try {
+      items.push(await packOne(list[i], name, label));
+    } catch (err) {
+      if (list.length === 1) throw err;
+      items.push({ file: list[i], skipped: String(err.message || err) });
+    }
+    toolsProgress(e, { phase: "split", i: i + 1, n: list.length });
+  }
+  const folder = (items.find((x) => x.folder) || {}).folder;
+  return { items, refreshed: items.some((x) => !x.skipped) ? await refreshOsu() : null, folder };
+});
+// a song or pack folder zipped into an .osz (osu! imports it when you open it)
+ipcMain.handle("toolsPickSongFolder", async (e, title) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: title || "Choose a song or pack folder", defaultPath: currentMap ? path.dirname(currentMap.file) : songsFolder() || undefined, properties: ["openDirectory"] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+ipcMain.handle("toolsExportOsz", async (e, { folder }) => {
+  if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new Error("Choose a folder first.");
+  if (!fs.readdirSync(folder).some((n) => /\.osu$/i.test(n))) throw new Error("That folder has no .osu files, so it isn't a song folder.");
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender), { title: "Save the .osz", defaultPath: path.join(app.getPath("desktop"), `${maptools.safeName(path.basename(folder))}.osz`), filters: [{ name: "osu! beatmap", extensions: ["osz"] }] });
+  if (r.canceled || !r.filePath) return null;
+  const out = /\.osz$/i.test(r.filePath) ? r.filePath : `${r.filePath}.osz`;
+  const z = await maptools.zipFolder(folder, out, (f) => toolsProgress(e, { phase: "marathon", f }));
+  return { file: out, ...z };
+});
+
+// ---------- mods: Full LN / No LN copies and background changes ----------
+// the song folders a choice covers: a folder with .osu files is one song; otherwise its subfolders
+// that have .osu files (a Songs folder or a folder of songs), up to 3000
+async function songFoldersIn(folder) {
+  const has = async (d) => (await fs.promises.readdir(d).catch(() => [])).some((n) => /\.osu$/i.test(n));
+  if (await has(folder)) return [folder];
+  const out = [];
+  for (const d of await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (out.length >= 3000) break;
+    if (d.isDirectory() && (await has(path.join(folder, d.name)))) out.push(path.join(folder, d.name));
+  }
+  return out;
+}
+ipcMain.handle("modsPickFolder", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a song folder, or a folder of songs", defaultPath: currentMap ? path.dirname(currentMap.file) : songsFolder() || undefined, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const songs = await songFoldersIn(r.filePaths[0]);
+  let maps = 0;
+  for (const s of songs) maps += (await fs.promises.readdir(s)).filter((n) => /\.osu$/i.test(n)).length;
+  return { folder: r.filePaths[0], songs: songs.length, maps };
+});
+// kind "full" or "none"; a copy of each difficulty next to it, same audio file
+ipcMain.handle("modsLN", async (e, { file, folder, kind, gapBeat, minGap }) => {
+  const full = kind === "full";
+  let files = [];
+  if (folder) {
+    for (const s of await songFoldersIn(folder)) for (const n of await fs.promises.readdir(s)) if (/\.osu$/i.test(n)) files.push(path.join(s, n));
+  } else if (file) files = [file];
+  if (!files.length) throw new Error(folder ? "No maps in that folder." : "Hover a map in osu!'s song select first.");
+  const out = [];
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    toolsProgress(e, { phase: "split", i, n: files.length });
+    let text;
+    try {
+      text = await readOsu(f);
+    } catch {
+      continue;
+    }
+    const src = maptools.info(maptools.parseOsuFile(text));
+    if (src.mode !== 3) {
+      if (!folder) throw new Error("That isn't an osu!mania map.");
+      continue;
+    }
+    // copies already made aren't made again
+    if (/\b(kmt_fullln|kmt_noln)\b/.test(src.tags)) continue;
+    const res = full ? maptools.fullLN(text, { gapBeat, minGap }) : maptools.noLN(text);
+    if (!full && !res.had) {
+      out.push({ file: f, skipped: "no long notes" });
+      continue;
+    }
+    const target = path.join(path.dirname(f), maptools.osuName(res.info));
+    if (fs.existsSync(target)) {
+      out.push({ file: target, skipped: "already there" });
+      continue;
+    }
     await fs.promises.writeFile(target, res.text);
-    out.push({ rate: r, file: target });
-    toolsProgress(e, { phase: "rate", i: i + 1, n: list.length, f: 0 });
+    out.push({ file: target, notes: res.notes, lns: res.lns });
+  }
+  return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+ipcMain.handle("bgPickImage", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a picture", properties: ["openFile"], filters: [{ name: "Pictures", extensions: ["jpg", "jpeg", "png"] }] });
+  return r.canceled || !r.filePaths[0] ? null : r.filePaths[0];
+});
+const bgBackupsDir = () => path.join(app.getPath("userData"), "background-backups");
+// how: "color" (color "#rrggbb"), "blur" (blur 0-40, dim 0-90 %), "picture" (picture path).
+// apply: "lines" (a new image file, and every difficulty's [Events] line points at it) or "file"
+// (the existing background image is overwritten). Every changed file is backed up first.
+ipcMain.handle("bgApply", async (e, { file, folder, how, color, blur, dim, picture, apply }) => {
+  const songs = folder ? await songFoldersIn(folder) : file ? [path.dirname(file)] : [];
+  if (!songs.length) throw new Error(folder ? "No songs in that folder." : "Hover a map in osu!'s song select first.");
+  if (how === "picture" && !(picture && fs.existsSync(picture))) throw new Error("Choose a picture first.");
+  const ff = await findFfmpeg();
+  if (how === "blur" && !ff) throw new Error("FFmpeg is missing from this install, and it's needed to blur or darken.");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const bdir = path.join(bgBackupsDir(), stamp);
+  await fs.promises.mkdir(bdir, { recursive: true });
+  const manifest = { at: Date.now(), how, apply, color, blur, dim, picture: picture ? path.basename(picture) : "", files: [], created: [] };
+  let nb = 0;
+  const backup = async (f) => {
+    if (manifest.files.some((x) => x.file === f)) return;
+    const copy = `${String(nb++).padStart(4, "0")}${path.extname(f)}`;
+    await fs.promises.copyFile(f, path.join(bdir, copy));
+    manifest.files.push({ file: f, copy });
+  };
+  const blurArgs = () => {
+    const b = Math.max(0, Math.min(40, +blur || 0)), d = Math.max(0, Math.min(90, +dim || 0)) / 100;
+    const f = [];
+    if (b > 0) f.push(`gblur=sigma=${b}`);
+    if (d > 0) f.push(`colorchannelmixer=rr=${(1 - d).toFixed(3)}:gg=${(1 - d).toFixed(3)}:bb=${(1 - d).toFixed(3)}`);
+    return f.length ? f.join(",") : "null";
+  };
+  // makes the new picture at dst (its extension says the format) from src (the current background)
+  const makeImage = async (src, dst) => {
+    const tmp = `${dst}.kmt-tmp${path.extname(dst)}`;
+    if (how === "color") {
+      const png = maptools.solidPng(1920, 1080, color);
+      if (/\.png$/i.test(dst) || !ff) await fs.promises.writeFile(tmp, png);
+      else {
+        const p = `${tmp}.png`;
+        await fs.promises.writeFile(p, png);
+        await maptools.run(ff, ["-hide_banner", "-y", "-i", p, "-q:v", "2", tmp]).finally(() => fs.promises.unlink(p).catch(() => {}));
+      }
+    } else if (how === "blur") {
+      await maptools.run(ff, ["-hide_banner", "-y", "-i", src, "-vf", blurArgs(), "-frames:v", "1", "-q:v", "2", tmp]);
+    } else if (path.extname(picture).toLowerCase() === path.extname(dst).toLowerCase() || !ff) await fs.promises.copyFile(picture, tmp);
+    else await maptools.run(ff, ["-hide_banner", "-y", "-i", picture, "-frames:v", "1", "-q:v", "2", tmp]);
+    await fs.promises.rename(tmp, dst);
+  };
+  const out = [];
+  for (let si = 0; si < songs.length; si++) {
+    const dir = songs[si];
+    toolsProgress(e, { phase: "split", i: si, n: songs.length });
+    try {
+      const osus = (await fs.promises.readdir(dir)).filter((n) => /\.osu$/i.test(n)).map((n) => path.join(dir, n));
+      const texts = {};
+      for (const f of osus) texts[f] = await fs.promises.readFile(f, "utf8");
+      const bgs = [...new Set(Object.values(texts).map(maptools.bgOf).filter((b) => b && fs.existsSync(path.join(dir, b))))];
+      if (how === "blur" && !bgs.length) {
+        out.push({ file: dir, skipped: "no background to blur" });
+        continue;
+      }
+      if (apply === "file" && bgs.length) {
+        // overwrite each background image in place, keeping its name and format
+        for (const b of bgs) {
+          const f = path.join(dir, b);
+          await backup(f);
+          await makeImage(path.join(bdir, manifest.files.find((x) => x.file === f).copy), f);
+        }
+        out.push({ file: path.join(dir, bgs[0]), images: bgs.length });
+      } else {
+        const ext = how === "picture" ? path.extname(picture).toLowerCase() || ".jpg" : how === "color" ? ".png" : ".jpg";
+        let name = `kmt-bg${ext}`;
+        for (let n = 2; fs.existsSync(path.join(dir, name)); n++) name = `kmt-bg ${n}${ext}`;
+        const dst = path.join(dir, name);
+        await makeImage(bgs[0] ? path.join(dir, bgs[0]) : null, dst);
+        manifest.created.push(dst);
+        let changed = 0;
+        for (const f of osus) {
+          const next = maptools.setBg(texts[f], name);
+          if (next === texts[f]) continue;
+          await backup(f);
+          await fs.promises.writeFile(f, next);
+          changed++;
+        }
+        out.push({ file: dst, maps: changed });
+      }
+    } catch (err) {
+      if (songs.length === 1) {
+        await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify(manifest, null, 2));
+        throw err;
+      }
+      out.push({ file: dir, skipped: String(err.message || err).slice(0, 120) });
+    }
+  }
+  await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify(manifest, null, 2));
+  return { items: out, backup: stamp, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+ipcMain.handle("bgBackups", async () => {
+  try {
+    const names = (await fs.promises.readdir(bgBackupsDir())).sort().reverse();
+    const out = [];
+    for (const n of names.slice(0, 50)) {
+      try {
+        const m = JSON.parse(await fs.promises.readFile(path.join(bgBackupsDir(), n, "manifest.json"), "utf8"));
+        if (!m.files.length && !m.created.length) continue;
+        const songs = new Set([...m.files.map((x) => path.dirname(x.file)), ...m.created.map((x) => path.dirname(x))]);
+        out.push({ id: n, at: m.at, how: m.how, apply: m.apply, color: m.color, picture: m.picture, songs: songs.size, files: m.files.length, restored: !!m.restored });
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
+  }
+});
+// puts the backed-up files back and removes the pictures that change made
+ipcMain.handle("bgRestore", async (_e, id) => {
+  const dir = path.join(bgBackupsDir(), path.basename(String(id)));
+  const m = JSON.parse(await fs.promises.readFile(path.join(dir, "manifest.json"), "utf8"));
+  let n = 0;
+  for (const x of m.files) {
+    await fs.promises.copyFile(path.join(dir, path.basename(x.copy)), x.file);
+    n++;
+  }
+  for (const f of m.created || []) if (/[\\/]kmt-bg( \d+)?\.(png|jpe?g)$/i.test(f)) await fs.promises.unlink(f).catch(() => {});
+  m.restored = Date.now();
+  await fs.promises.writeFile(path.join(dir, "manifest.json"), JSON.stringify(m, null, 2));
+  return { restored: n, refreshed: await refreshOsu() };
+});
+// chart conversion: Quaver and StepMania charts into a new song folder each (per source folder)
+ipcMain.handle("toolsPickCharts", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose Quaver or StepMania charts", properties: ["openFile", "multiSelections"], filters: [{ name: "Charts", extensions: ["qua", "sm", "ssc"] }] });
+  return r.canceled ? [] : r.filePaths;
+});
+ipcMain.handle("toolsConvert", async (_e, { files, od }) => {
+  const songs = songsFolder();
+  if (!songs || !fs.existsSync(songs)) throw new Error("The Songs folder isn't known yet. Open osu! with tosu running and hover a map.");
+  const out = [];
+  const folders = new Map();
+  for (const f of files || []) {
+    const ext = path.extname(f).toLowerCase();
+    let charts;
+    try {
+      charts = convert.convertText(await fs.promises.readFile(f, "utf8"), ext);
+    } catch (err) {
+      out.push({ file: f, skipped: err.message });
+      continue;
+    }
+    if (!charts.length) {
+      out.push({ file: f, skipped: "no charts osu!mania can play (4K to 10K)" });
+      continue;
+    }
+    const src = path.dirname(f);
+    for (const c of charts) {
+      // one song folder per song (a folder of charts can hold more than one song)
+      const songKey = `${src}|${(c.meta.artist || "").toLowerCase()}|${(c.meta.title || "").toLowerCase()}|${(c.meta.audio || "").toLowerCase()}`;
+      let folder = folders.get(songKey);
+      if (!folder) {
+        folder = await uniqueDir(path.join(songs, maptools.safeName(`KMT Converted - ${c.meta.artist || "Unknown"} - ${c.meta.title || path.basename(src)}`)));
+        folders.set(songKey, folder);
+      }
+      for (const asset of [c.meta.audio, c.meta.bg]) {
+        if (!asset) continue;
+        const a = path.resolve(src, asset);
+        if (a.startsWith(src + path.sep) && fs.existsSync(a) && !fs.existsSync(path.join(folder, path.basename(a)))) await fs.promises.copyFile(a, path.join(folder, path.basename(a))).catch(() => {});
+      }
+      c.meta.audio = path.basename(c.meta.audio || "");
+      c.meta.bg = c.meta.bg ? path.basename(c.meta.bg) : "";
+      let target = path.join(folder, maptools.osuName({ artist: c.meta.artist, title: c.meta.title, creator: c.meta.creator, version: c.meta.version }));
+      // two charts with the same name (two Edits at the same level) get their own difficulties
+      for (let n = 2, v = c.meta.version; fs.existsSync(target); n++) target = path.join(folder, maptools.osuName({ artist: c.meta.artist, title: c.meta.title, creator: c.meta.creator, version: (c.meta.version = `${v} (${n})`) }));
+      await fs.promises.writeFile(target, convert.toOsu(c, od != null && od !== "" && isFinite(+od) ? +od : null));
+      out.push({ file: target, notes: c.notes.length, keys: c.keys });
+    }
+  }
+  return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
+});
+ipcMain.handle("toolsPacks", async () => {
+  const songs = currentMap && currentMap.songs;
+  if (!songs || !fs.existsSync(songs)) return [];
+  const out = [];
+  for (const n of await fs.promises.readdir(songs)) {
+    const m = n.match(/^KMT Practice - (.+)$/);
+    if (!m) continue;
+    let maps = 0;
+    try {
+      maps = (await fs.promises.readdir(path.join(songs, n))).filter((x) => /\.osu$/i.test(x)).length;
+    } catch {}
+    out.push({ name: m[1], maps });
   }
   return out;
 });
@@ -789,7 +1664,7 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
         out.push({ file: target, notes: parts[i].objs.length });
       }
     }
-    return out;
+    return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
   }
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
@@ -813,42 +1688,137 @@ ipcMain.handle("toolsSplit", async (e, { file, mode, minGap }) => {
     await fs.promises.writeFile(target, t);
     out.push({ file: target, notes: p.objs.length });
   }
-  return out;
+  return { items: out, refreshed: await refreshOsu() };
 });
-// a marathon: maps of the same key count one after another, in a new song folder
-ipcMain.handle("toolsMarathon", async (e, { files, gap, title, artist, creator, version, od, hp }) => {
-  if (!files || files.length < 2) throw new Error("Choose at least two maps.");
+// a marathon: maps of the same key count one after another, in a new song folder. Each entry can
+// have its own rate (the audio sped up, with or without pitch) and a cut (from/to in ms of the song
+// as it is, before the rate); the gap is seconds of silence, or beats of the next song's BPM.
+ipcMain.handle("toolsMarathon", async (e, { files, songs, gap, gapUnit, pitch, title, artist, creator, version, od, hp }) => {
+  const list = (songs && songs.length ? songs : (files || []).map((file) => ({ file }))).filter((x) => x && x.file);
+  if (list.length < 2) throw new Error("Choose at least two maps.");
   const ff = await findFfmpeg();
   if (!ff) throw new Error("FFmpeg is missing from this install. Download the app again from GitHub.");
   const maps = [];
-  for (const f of files) {
-    const text = await readOsu(f);
-    const i = maptools.info(maptools.parseOsuFile(text));
+  for (const [n, s] of list.entries()) {
+    const f = s.file;
+    const raw = await readOsu(f);
+    const i = maptools.info(maptools.parseOsuFile(raw));
     if (i.mode !== 3) throw new Error(`${path.basename(f)} isn't an osu!mania map.`);
     const audio = path.join(path.dirname(f), i.audio);
-    if (!fs.existsSync(audio)) throw new Error(`The audio of ${path.basename(f)} is missing.`);
-    maps.push({ file: f, text, info: i, audio, length: maptools.lastNoteTime(text) + 1500 });
+    if (!i.audio || !fs.existsSync(audio)) throw new Error(`The audio of ${path.basename(f)} is missing.`);
+    const rate = s.rate == null || s.rate === "" ? 1 : Math.round(+s.rate * 1000) / 1000;
+    if (!isFinite(rate) || rate < 0.25 || rate > 4) throw new Error(`Song ${n + 1} (${i.title}): the rate needs to be from 0.25 to 4.`);
+    const { ms: audioMs, hz } = await maptools.probe(ff, audio);
+    const from = s.from == null || s.from === "" ? 0 : +s.from;
+    // an end past the song's audio is the end of the audio
+    let to = s.to == null || s.to === "" ? null : +s.to;
+    if (to != null && audioMs && to > audioMs) to = Math.round(audioMs);
+    if (!isFinite(from) || from < 0 || (to != null && (!isFinite(to) || to <= from + 1000))) throw new Error(`Song ${n + 1} (${i.title}): the part needs to end at least a second after it starts.`);
+    // the map at its rate (times divided by the rate); the cut is then in that time too
+    const text = rate === 1 ? raw : maptools.rateMap(raw, rate, null, !!pitch).text;
+    const objs = maptools.objects(maptools.parseOsuFile(text)).filter((o) => o.t >= from / rate - 0.5 && (to == null || o.t <= to / rate + 0.5));
+    if (!objs.length) throw new Error(`Song ${n + 1} (${i.title}) has no notes in that part.`);
+    const lastEnd = Math.max(...objs.map((o) => (o.end != null ? o.end : o.t)));
+    const start = from / rate;
+    // without an end: up to the last note plus a bit; with one: there (or after a hold that runs past it)
+    const end = to == null ? lastEnd + 1500 : Math.max(to / rate, lastEnd + 300);
+    maps.push({ file: f, text, info: i, audio, rate, start, end, length: end - start, hz });
   }
   if (new Set(maps.map((m) => m.info.keys)).size > 1) throw new Error("All the maps need the same key count.");
-  const g = Math.max(0, Math.min(30000, +gap || 3000));
+  const beats = gapUnit === "beats";
+  const gv = Math.max(0, +gap || 0);
+  // the gap before each song: seconds, or beats of the red line that song starts with
+  const gapBefore = (m) => {
+    if (!beats) return Math.min(30000, (gap == null || gap === "" ? 3 : gv) * 1000);
+    const red = maptools.timingPoints(maptools.parseOsuFile(m.text)).filter((t) => t.uninherited && t.beat > 0).sort((a, b) => a.t - b.t);
+    const r = red.filter((t) => t.t <= m.start).pop() || red[0];
+    return Math.min(60000, Math.min(64, gv) * (r ? r.beat : 500));
+  };
   let at = 0;
-  for (const m of maps) {
+  maps.forEach((m, k) => {
+    if (k > 0) at += (m.gapBefore = gapBefore(m));
     m.offset = at;
-    at += m.length + g;
-  }
+    at += m.length;
+  });
   const name = maptools.safeName(title || "Marathon") || "Marathon";
-  const folder = await uniqueDir(path.join(songsDirFor(files[0]), maptools.safeName(`KMT Marathon - ${name}`)));
+  const folder = await uniqueDir(path.join(songsDirFor(list[0].file), maptools.safeName(`KMT Marathon - ${name}`)));
   toolsProgress(e, { phase: "marathon", f: 0 });
-  await maptools.joinAudio(ff, maps.map((m, i) => ({ file: m.audio, to: m.length, gapAfter: i < maps.length - 1 ? g : 0 })), path.join(folder, "audio.mp3"), (f) => toolsProgress(e, { phase: "marathon", f }));
+  await maptools.joinAudio(ff, maps.map((m, k) => ({ file: m.audio, from: m.start * m.rate, to: m.end * m.rate, rate: m.rate, pitch: !!pitch, hz: m.hz, gapAfter: k < maps.length - 1 ? maps[k + 1].gapBefore : 0 })), path.join(folder, "audio.mp3"), (f) => toolsProgress(e, { phase: "marathon", f }));
   const first = maps[0];
   const bgLine = (maptools.parseOsuFile(first.text).sections.find((x) => x.name === "Events") || { lines: [] }).lines.find((l) => /^0,0,"/.test(l.trim()));
   const bg = bgLine ? bgLine.split('"')[1] : null;
   if (bg && fs.existsSync(path.join(path.dirname(first.file), bg))) await fs.promises.copyFile(path.join(path.dirname(first.file), bg), path.join(folder, path.basename(bg))).catch(() => {});
-  const meta = { audio: "audio.mp3", title: name, artist: maptools.safeName(artist || "Various Artists"), creator: maptools.safeName(creator || first.info.creator), version: maptools.safeName(version || `${maps.length} songs`), od: od !== "" && od != null && isFinite(+od) ? +od : null, hp: hp !== "" && hp != null && isFinite(+hp) ? +hp : null };
+  const ov = maptools.odhp(od), hv = maptools.odhp(hp);
+  const meta = { audio: "audio.mp3", title: name, artist: maptools.safeName(artist || "Various Artists"), creator: maptools.safeName(creator || first.info.creator), version: maptools.safeName(version || `${maps.length} songs`), od: ov, hp: hv };
   const text = maptools.marathonMap(maps, meta);
   const target = path.join(folder, maptools.osuName(meta));
   await fs.promises.writeFile(target, text);
-  return [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000) }];
+  return { items: [{ file: target, folder, songs: maps.length, minutes: Math.round(at / 60000), ms: Math.round(at) }], refreshed: await refreshOsu() };
+});
+// fill the marathon list from a folder (a pack, a song, or a folder of songs): its osu!mania maps
+// with a difficulty number to order them by: MSD from the library if every map has one, else star
+// rating, else notes per second
+ipcMain.handle("toolsMarathonFolder", async (e, { hardestOnly, noRates } = {}) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose a pack or a folder of songs", defaultPath: currentMap ? path.dirname(path.dirname(currentMap.file)) : undefined, properties: ["openDirectory"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const root = r.filePaths[0];
+  const files = [];
+  const walk = async (dir, depth) => {
+    let names;
+    try {
+      names = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const d of names) {
+      if (files.length >= 2000) return;
+      const f = path.join(dir, d.name);
+      if (d.isDirectory() && depth < 1) await walk(f, depth + 1);
+      else if (d.isFile() && /\.osu$/i.test(d.name)) files.push(f);
+    }
+  };
+  await walk(root, 0);
+  let lib = new Map();
+  try {
+    lib = new Map(library.list().map((m) => [path.resolve(m.file).toLowerCase(), m]));
+  } catch {}
+  let maps = [], rates = 0;
+  for (const f of files) {
+    try {
+      const text = await readOsu(f);
+      const sum = mapSummary(f, text);
+      if (sum.mode !== 3 || /\bkmt_marathon\b/.test(sum.tags) || !sum.audioExists) continue;
+      if (noRates && /\bkmt_rate\b/.test(sum.tags)) {
+        rates++;
+        continue;
+      }
+      const objs = maptools.objects(maptools.parseOsuFile(text));
+      if (objs.length < 2) continue;
+      const first = Math.min(...objs.map((o) => o.t));
+      const rec = lib.get(path.resolve(f).toLowerCase());
+      const secs = Math.max(1, (sum.length - first) / 1000);
+      maps.push({ ...sum, notes: objs.length, nps: Math.round((objs.length / secs) * 100) / 100, msd: rec && rec.msd != null ? rec.msd : null, stars: rec && rec.stars != null ? rec.stars : null, song: `${sum.artist}\n${sum.title}`.toLowerCase() });
+    } catch {}
+  }
+  if (!maps.length) throw new Error("No osu!mania maps with their audio in that folder.");
+  // the most common key count; the others are left out
+  const byKeys = new Map();
+  for (const m of maps) byKeys.set(m.keys, (byKeys.get(m.keys) || 0) + 1);
+  const keys = [...byKeys.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const otherKeys = maps.filter((m) => m.keys !== keys).length;
+  maps = maps.filter((m) => m.keys === keys);
+  const by = maps.every((m) => m.msd != null) ? "msd" : maps.every((m) => m.stars != null) ? "stars" : "nps";
+  for (const m of maps) m.diff = m[by];
+  // one difficulty per song (by artist and title, so copies in practice packs count as the same song): the hardest
+  let samesong = 0;
+  if (hardestOnly) {
+    const best = new Map();
+    for (const m of maps) if (!best.has(m.song) || best.get(m.song).diff < m.diff) best.set(m.song, m);
+    samesong = maps.length - best.size;
+    maps = [...best.values()];
+  }
+  for (const m of maps) delete m.song;
+  return { folder: root, by, keys, otherKeys, samesong, rates, maps: maps.slice(0, 200), more: Math.max(0, maps.length - 200) };
 });
 // batch metadata: every .osu in a folder (and its folders, two levels down)
 ipcMain.handle("metaPickFolder", async (e) => {
@@ -899,7 +1869,7 @@ ipcMain.handle("metaApply", async (_e, { files, changes }) => {
     n++;
   }
   await fs.promises.writeFile(path.join(bdir, "manifest.json"), JSON.stringify({ at: Date.now(), changes, files: manifest }, null, 2));
-  return { changed: n, backup: stamp };
+  return { changed: n, backup: stamp, refreshed: n ? await refreshOsu() : null };
 });
 ipcMain.handle("metaBackups", async () => {
   try {
@@ -932,6 +1902,188 @@ ipcMain.on("openTools", () => openTools());
 ipcMain.handle("showInFolder", (_e, f) => {
   if (typeof f === "string" && fs.existsSync(f)) shell.showItemInFolder(f);
 });
+
+// ---------- bug reports: recent errors and the app's details, for "Report a bug" ----------
+// Nothing is sent from here: the report page shows the text, and you open it as a GitHub issue
+// or copy it yourself. Your Windows user folder and any webhook links are blanked out.
+const recentErrors = [];
+function noteError(where, msg) {
+  const line = `${new Date().toISOString().slice(11, 19)} ${where}: ${String(msg || "").split("\n").slice(0, 3).join(" / ").slice(0, 400)}`;
+  if (recentErrors.length && recentErrors[recentErrors.length - 1].endsWith(line.slice(9))) return;
+  recentErrors.push(line);
+  if (recentErrors.length > 40) recentErrors.shift();
+}
+process.on("uncaughtExceptionMonitor", (e) => noteError("main", e && (e.stack || e.message)));
+process.on("unhandledRejection", (e) => noteError("main", e && (e.stack || e.message || e)));
+app.on("web-contents-created", (_e, wc) => {
+  wc.on("console-message", (_ev, level, message, line, source) => {
+    if (level >= 3) noteError(`${String(source || "page").split(/[\\/]/).pop()}:${line}`, message);
+  });
+  wc.on("render-process-gone", (_ev, d) => noteError("page", `stopped: ${d && d.reason}`));
+});
+function redact(text) {
+  const os = require("os");
+  let s = String(text);
+  const home = os.homedir();
+  if (home) s = s.split(home).join("%USERPROFILE%").split(home.replace(/\\/g, "/")).join("%USERPROFILE%");
+  let user = "";
+  try { user = os.userInfo().username; } catch {}
+  if (user && user.length > 2) s = s.replace(new RegExp(`([\\\\/])${user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([\\\\/])`, "gi"), "$1<you>$2");
+  return s.replace(/https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\S+/gi, "[webhook]");
+}
+function bugDetails() {
+  const os = require("os");
+  const yes = (v) => (v ? "on" : "off");
+  const hv = hoverInfo && hoverInfo.map;
+  let maps = 0;
+  try { maps = library.list().length; } catch {}
+  const lines = [
+    `Kits Mania Tools ${MY_VERSION} (${settings.updateChannel === "beta" ? "beta" : "stable"} channel${app.isPackaged ? "" : ", from source"})`,
+    `${os.type()} ${os.release()} ${os.arch()}, Electron ${process.versions.electron}`,
+    `Mode: ${settings.mode}${settings.mode === "overlay" ? `, click-through ${yes(settings.clickThrough)}` : ""}; hub on start ${yes(settings.hubOnStart !== false)}; layout ${settings.layoutName || "Default"}`,
+    `${tosuState.label}; osu! folder ${osuGame && osuGame.folder ? "found" : "not found yet"}; Hashi ${yes(settings.openHashi)}`,
+    `Settings: lazer accuracy ${yes(settings.lazerAcc)}, dan calculator ${yes(settings.showDan !== false)}, prediction ${yes(settings.showPrediction !== false)}, in-game overlay ${yes(settings.ingame)}, LN window ${yes(settings.lnBar)}, Discord webhook ${settings.discordWebhook ? "set" : "not set"} (auto ${yes(settings.discordAuto)}), osu! refresh ${yes(settings.toolsRefresh !== false)}, theme ${settings.theme || "lavender"}`,
+    `Saved plays: ${history.all().length}; library: ${maps} maps`,
+    hv ? `Hovered map: ${hv.title || ""} [${hv.version || ""}] ${hv.keys || "?"}K (osu! state ${hoverInfo.state})` : `Hovered map: none`,
+    "",
+    recentErrors.length ? `Recent errors (newest last):\n${recentErrors.join("\n")}` : "Recent errors: none since the app started",
+  ];
+  return redact(lines.join("\n"));
+}
+ipcMain.handle("bugDetails", () => bugDetails());
+ipcMain.handle("bugOpen", async (_e, title, body) => {
+  // GitHub's new-issue page, filled in. Links can't be endlessly long, so a long report is cut
+  // there (the Copy button always has all of it)
+  const base = "https://github.com/kitsueee/kits-mania-tools/issues/new";
+  let b = String(body || "");
+  const make = () => `${base}?title=${encodeURIComponent(String(title || "Bug report").slice(0, 120))}&labels=bug&body=${encodeURIComponent(b)}`;
+  while (make().length > 7500 && b.length > 200) b = b.slice(0, Math.floor(b.length * 0.85)) + "\n\n(cut short: paste the rest from Copy the report)";
+  await shell.openExternal(make());
+  return true;
+});
+ipcMain.handle("copyText", (_e, text) => {
+  clipboard.writeText(String(text || ""));
+  return true;
+});
+// overlay layouts as files, to share with friends (the overlay checks what's inside)
+ipcMain.handle("layoutSaveFile", async (e, name, text) => {
+  const safe = String(name || "layout").replace(/[\\/:*?"<>|\x00-\x1f]/g, "").trim().slice(0, 40) || "layout";
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Save the layout", defaultPath: path.join(app.getPath("documents"), `${safe}.kmtlayout.json`), filters: [{ name: "Layout", extensions: ["json"] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, String(text || "").slice(0, 65536));
+  return r.filePath;
+});
+ipcMain.handle("layoutOpenFile", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Open a layout", properties: ["openFile"], filters: [{ name: "Layout", extensions: ["json"] }] });
+  if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
+  const f = r.filePaths[0];
+  if (fs.statSync(f).size > 65536) return { error: "That file is too big to be a layout." };
+  return { text: fs.readFileSync(f, "utf8") };
+});
+
+// ---------- the map library (Songs folder, with MSD and pattern mix) ----------
+const songsFolder = () => (currentMap && currentMap.songs) || (osuGame && osuGame.folder ? path.join(osuGame.folder, "Songs") : "");
+async function scanLibrary() {
+  const songs = songsFolder();
+  if (!songs || !fs.existsSync(songs)) throw new Error("The Songs folder isn't known yet. Open osu! with tosu running and hover a map.");
+  // a pool of calculator copies just for the scan (the overlay keeps its own), closed afterwards
+  const { createPool, poolSize } = require("./helperpool");
+  const pool = createPool(DAN_EXE, poolSize());
+  const dan = (text) => pool.call({ cmd: "dan", text, rate: 1, od: null }, 30000);
+  let last = 0;
+  try {
+    const r = await library.scan(
+      songs,
+      dan,
+      (done, total, added) => {
+        if (Date.now() - last > 300 || done === total) {
+          last = Date.now();
+          hubSend("libraryProgress", { done, total, added });
+        }
+      },
+      {
+        concurrency: pool.size + 2,
+        // while you're playing a map (osu!'s play state), the scan waits so the game gets the CPU
+        paused: () => !!(hoverInfo && hoverInfo.state === 2),
+        onPartial: () => hubSend("libraryChanged", library.info()),
+      }
+    );
+    hubSend("libraryChanged", library.info());
+    return r;
+  } finally {
+    pool.close();
+  }
+}
+ipcMain.handle("libraryScan", () => scanLibrary());
+ipcMain.handle("libraryInfo", () => ({ ...library.info(), songsKnown: !!songsFolder() }));
+ipcMain.handle("libraryList", () => {
+  const lazer = !!settings.lazerAcc;
+  return library.list().map((m) => {
+    const b = history.best(m.md5, 1, lazer, lazer ? null : localBest(m.md5, 1));
+    return { ...m, pb: b ? b.acc : null, plays: b ? b.plays : 0 };
+  });
+});
+// the library as a spreadsheet: rows of cells from the page, saved as CSV (UTF-8 with a BOM, so
+// Excel reads the names right)
+ipcMain.handle("librarySaveCsv", async (e, rows, name) => {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const w = BrowserWindow.fromWebContents(e.sender);
+  const base = `Kits Mania Tools ${String(name || "library").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 40)} ${new Date().toISOString().slice(0, 10)}.csv`;
+  const r = await dialog.showSaveDialog(w, { defaultPath: path.join(app.getPath("documents"), base), filters: [{ name: "Spreadsheet (CSV)", extensions: ["csv"] }] });
+  if (r.canceled || !r.filePath) return null;
+  const cell = (v) => {
+    if (v == null) return "";
+    if (typeof v === "number") return isFinite(v) ? String(v) : "";
+    let t = String(v);
+    // text that starts like a formula is kept as text, so a spreadsheet doesn't run it
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
+    return /[",\r\n]/.test(t) || /^\s|\s$/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const text = rows.map((row) => (Array.isArray(row) ? row : []).map(cell).join(",")).join("\r\n") + "\r\n";
+  await fs.promises.writeFile(r.filePath, "\ufeff" + text, "utf8");
+  return r.filePath;
+});
+// the rate that puts a map at an MSD (MSD goes up with the rate)
+ipcMain.handle("libraryRateFor", async (_e, { file, target }) => {
+  const text = await readOsu(file);
+  const msdAt = async (r) => {
+    const x = await helperCall({ cmd: "dan", text, rate: r, od: null }, 20000);
+    return x && x.msd != null ? x.msd : null;
+  };
+  let lo = 0.5, hi = 2.0;
+  const a = await msdAt(lo), b = await msdAt(hi);
+  if (a == null || b == null) throw new Error("The dan calculator couldn't rate this map.");
+  if (target <= a) return { rate: lo, msd: a, limit: "low" };
+  if (target >= b) return { rate: hi, msd: b, limit: "high" };
+  for (let k = 0; k < 9; k++) {
+    const mid = (lo + hi) / 2, m = await msdAt(mid);
+    if (m == null) break;
+    if (m < target) lo = mid;
+    else hi = mid;
+  }
+  const rate = Math.round(((lo + hi) / 2) * 20) / 20; // to 0.05x
+  return { rate, msd: await msdAt(rate) };
+});
+ipcMain.handle("audioBytes", async (_e, file, name) => {
+  const base = path.dirname(path.resolve(String(file || "")));
+  const full = path.resolve(base, String(name || ""));
+  if (!full.startsWith(base + path.sep)) throw new Error("Outside the song's folder.");
+  // and the song's folder has to be in the Songs folder (the page could name any file as the map)
+  const inSongs = (r) => {
+    const rel = path.relative(path.resolve(r), full);
+    return !!rel && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
+  };
+  if (![songsFolder(), library.info().songs].filter(Boolean).some(inSongs)) throw new Error("Outside the Songs folder.");
+  try { return new Uint8Array(await fs.promises.readFile(full)); }
+  catch { return null; } // missing audio or background: the page shows nothing for it
+});
+// scan once in the background after the Songs folder is known
+let libraryAuto = false;
+setInterval(() => {
+  if (libraryAuto || !songsFolder() || library.isScanning()) return;
+  libraryAuto = true;
+  scanLibrary().catch(() => {});
+}, 20000);
 
 // the session summary on Discord when the app closes (text only)
 function sessionText(s) {
@@ -966,16 +2118,13 @@ function buildTray() {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
     tray.setToolTip(`Kits Mania Tools ${MY_VERSION}`);
-    tray.on("click", () => {
-      if (!win) return createWindow();
-      win.show();
-      win.focus();
-    });
+    tray.on("click", () => openHub("home"));
   }
   const overlay = settings.mode === "overlay";
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Show Kits Mania Tools", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
+      { label: "Open the hub  (Ctrl+Alt+H)", click: () => openHub("home") },
+      { label: "Show the overlay", click: () => (win ? (win.show(), win.focus()) : createWindow()) },
       { type: "separator" },
       { label: "Normal window", type: "radio", checked: !overlay, click: () => setMode("window") },
       { label: "Overlay (always on top)", type: "radio", checked: overlay, click: () => setMode("overlay") },
@@ -988,6 +2137,7 @@ function buildTray() {
       },
       { type: "separator" },
       { label: "Copy score to clipboard  (Ctrl+Alt+C)", click: () => send("copyScore") },
+      { label: "Report a bug…", click: () => openHub("report") },
       { label: "Replay Renderer", click: () => openReplayWindow() },
       { label: "Progress and dans  (Ctrl+Alt+P)", click: () => openProgressWindow() },
       { label: "Analyze last play  (Ctrl+Alt+A)", click: () => openAnalysis() },
@@ -1260,6 +2410,44 @@ ipcMain.handle("dan", (_e, { key, text, rate, od }) => {
   return job;
 });
 
+// the skill timeline (4K): MinaCalc's skills for each few seconds of a map. From a saved play's
+// notes ({ notes, keys, rate }) or from the map osu! has selected ({ hovered: true, rate })
+const timelineCache = new Map();
+ipcMain.handle("skillTimeline", async (_e, req) => {
+  req = req || {};
+  const rate = isFinite(+req.rate) && +req.rate > 0 ? +req.rate : 1;
+  let key, ask;
+  if (req.hovered) {
+    const file = currentMap && currentMap.file;
+    if (!file) return { error: "No map selected in osu! yet." };
+    key = `${file}|${rate}`;
+    ask = async () => {
+      const text = await readOsu(file);
+      // the hub names the map it shows: tosu's selected file may not have caught up yet
+      const ver = /^Version:(.*)$/m.exec(text);
+      if (req.version != null && ver && ver[1].trim() !== String(req.version).trim()) return null;
+      return { cmd: "timeline", text, rate };
+    };
+  } else if (Array.isArray(req.notes)) {
+    key = req.key ? `${req.key}|${rate}` : null;
+    ask = async () => ({ cmd: "timeline", notes: req.notes, keys: +req.keys || 0, rate });
+  } else return { error: "Nothing to rate." };
+  if (key && timelineCache.has(key)) return timelineCache.get(key);
+  let r;
+  try {
+    const q = await ask();
+    if (!q) return { retry: true };
+    r = await helperCall(q, 20000);
+  } catch (e) {
+    return { error: (e && e.message) || "Couldn't read the map." };
+  }
+  if (key && r && !r.error) {
+    timelineCache.set(key, r);
+    if (timelineCache.size > 24) timelineCache.delete(timelineCache.keys().next().value);
+  }
+  return r;
+});
+
 // ---------- ipc ----------
 async function listReplayFiles(folder) {
   const files = [];
@@ -1483,11 +2671,79 @@ ipcMain.handle("findReplayBeatmap", async (_event, beatmapHash, forceRebuild = f
   const bytes = await fs.promises.readFile(match);
   return { found: true, cached: false, path: match, name: path.basename(match), bytes: new Uint8Array(bytes) };
 });
+ipcMain.handle("readOsuFile", async (_e, file) => {
+  if (!/\.osu$/i.test(String(file || ""))) throw new Error("Not an .osu file.");
+  return new Uint8Array(await fs.promises.readFile(String(file)));
+});
 ipcMain.handle("readBeatmapAsset", async (_e, beatmapFile, relativeName) => {
   const base = path.dirname(path.resolve(String(beatmapFile || "")));
   const full = path.resolve(base, String(relativeName || ""));
   if (!full.startsWith(base + path.sep)) throw new Error("Beatmap asset is outside the beatmap folder.");
   return new Uint8Array(await fs.promises.readFile(full));
+});
+// osu!'s Skins folder, for the Replay renderer's skin list: tosu's osu! folder, the one picked for
+// imports, the one next to the Songs folder, or the usual place
+function skinsDir() {
+  const songs = songsFolder();
+  const list = [osuGame && osuGame.folder && path.join(osuGame.folder, "Skins"), settings.osuFolder && path.join(settings.osuFolder, "Skins"), songs && path.join(path.dirname(songs), "Skins"), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!", "Skins")];
+  return list.find((d) => { try { return d && fs.statSync(d).isDirectory(); } catch { return false; } }) || null;
+}
+ipcMain.handle("skinList", async () => {
+  const dir = skinsDir();
+  if (!dir) return { dir: null, skins: [] };
+  let skins = [];
+  try {
+    skins = (await fs.promises.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  } catch {}
+  return { dir, skins };
+});
+const skinPath = (name, rel) => {
+  const dir = skinsDir();
+  if (!dir) throw new Error("osu!'s Skins folder wasn't found.");
+  const base = path.resolve(dir, String(name || ""));
+  const full = path.resolve(base, String(rel || ""));
+  if (!base.startsWith(path.resolve(dir) + path.sep) || (full !== base && !full.startsWith(base + path.sep))) throw new Error("Outside the Skins folder.");
+  return { base, full };
+};
+// a skin's files (pictures, sounds and skin.ini, a few folders deep), as paths inside the skin
+ipcMain.handle("skinFiles", async (_e, name) => {
+  const { base } = skinPath(name, "");
+  const out = [];
+  async function walk(d, rel, depth) {
+    let items = [];
+    try { items = await fs.promises.readdir(d, { withFileTypes: true }); } catch { return; }
+    for (const it of items) {
+      if (out.length >= 4000) return;
+      const r = rel ? `${rel}/${it.name}` : it.name;
+      if (it.isDirectory()) { if (depth < 3) await walk(path.join(d, it.name), r, depth + 1); }
+      else if (/\.(png|jpe?g|wav|ogg|mp3|ini)$/i.test(it.name)) out.push(r);
+    }
+  }
+  await walk(base, "", 0);
+  return out;
+});
+ipcMain.handle("skinFile", async (_e, name, rel) => new Uint8Array(await fs.promises.readFile(skinPath(name, rel).full)));
+// lazer's skin, which tosu can't read: a skin folder or .osk with the same name, or the one picked
+const lazerSkins = require("./skinsource").create({
+  skinsDir: () => skinsDir(),
+  lazerFolder: () => lazerimport.findFolder(settings.lazerFolder),
+  picked: () => settings.lazerSkinPath || null,
+});
+ipcMain.handle("lazerSkinInfo", (_e, name) => { try { return lazerSkins.info(String(name || "")); } catch { return null; } });
+ipcMain.handle("lazerSkinFile", (_e, name, rel) => { try { return lazerSkins.file(String(name || ""), rel); } catch { return null; } });
+ipcMain.handle("lazerSkinStatus", () => ({ picked: settings.lazerSkinPath || "" }));
+ipcMain.handle("lazerSkinPick", async (e, clear) => {
+  if (clear) settings.lazerSkinPath = "";
+  else {
+    const parent = BrowserWindow.fromWebContents(e.sender) || win;
+    const r = await dialog.showOpenDialog(parent, { title: "Choose your lazer skin: its folder, or an .osk file", defaultPath: skinsDir() || undefined, properties: ["openFile", "openDirectory"], filters: [{ name: "osu! skin", extensions: ["osk"] }] });
+    if (r.canceled || !r.filePaths[0]) return { picked: settings.lazerSkinPath || "" };
+    settings.lazerSkinPath = r.filePaths[0];
+  }
+  lazerSkins.reset();
+  saveSettings();
+  send("settings", settings);
+  return { picked: settings.lazerSkinPath || "" };
 });
 ipcMain.handle("readTosuSkinAsset", async (_e, name) => {
   const parts = String(name || "").replace(/\\/g, "/").split("/").filter(Boolean);
@@ -1546,6 +2802,10 @@ ipcMain.on("setSettings", (_e, patch) => {
   if (patch.lnBar === true) openLnBar();
   if (patch.ingame === true) openIngame();
   if (patch.ingame === false) closeIngame();
+  if ("igPlace" in patch || "igMargin" in patch) {
+    if (ingameWin && !ingameWin.isDestroyed() && !ingameFrom) ingameWin.setBounds(ingameBounds());
+    updateIngame();
+  }
   if (patch.lnBar === false) closeLnBar();
   if (patch.lnBarStyle && lnBarWin && !lnBarWin.isDestroyed()) lnBarWin.webContents.send("lnbarStyle", patch.lnBarStyle);
   send("settings", settings);
@@ -1709,8 +2969,18 @@ ipcMain.on("startTosu", () => startTosu(true));
 ipcMain.on("openExternal", (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url);
 });
-ipcMain.on("windowCmd", (_e, cmd) => {
+ipcMain.on("windowCmd", (e, cmd) => {
   if (cmd === "replay") return openReplayWindow();
+  if (cmd === "hub") return openHub("home");
+  if (cmd === "showOverlay") return win ? (win.show(), win.focus()) : createWindow();
+  if (cmd === "copyScore") return send("copyScore");
+  if (cmd === "moveLnBar") return setLnBarMoving(!lnBarMoving);
+  if (cmd === "closeSettingsWindow" && fromHub(e)) return;
+  if (cmd === "editLayout") return editLayout();
+  if (cmd === "layoutDone") {
+    layoutEditing = false;
+    return applyClickThrough();
+  }
   if (!win) return;
   if (cmd === "close") win.close();
   else if (cmd === "minimize") win.minimize();
@@ -1720,6 +2990,7 @@ ipcMain.on("windowCmd", (_e, cmd) => {
   else if (cmd === "openSettingsWindow") openSettingsWindow();
   else if (cmd === "postDiscordMain") send("postDiscord");
   else if (cmd === "progress") openProgressWindow();
+  else if (cmd === "importPlays") openHub("progress", "tab:plays");
   else if (cmd === "analysis") openAnalysis();
   else if (cmd === "tools") openTools();
   else if (cmd === "moveIngame") setIngameMoving(!ingameMoving);
@@ -1773,10 +3044,20 @@ function isTosuUrl(u) {
 
 app.whenReady().then(() => {
   history.init(app.getPath("userData"));
+  // plays from the last week that missed their hold times (osu! wrote the replay late)
+  setTimeout(async () => {
+    try {
+      const ats = (await fs.promises.readdir(playsDir())).filter((n) => /^\d+\.json$/.test(n)).map((n) => +n.slice(0, -5));
+      const added = await holdsJob.backfill(ats);
+      if (added) console.log(`hold times added to ${added} earlier plays`);
+    } catch {}
+  }, 15000);
+  library.init(app.getPath("userData"));
   pendingUpdateResult = takeUpdateResult();
   setTimeout(startHashi, 1500);
   if (settings.lnBar) setTimeout(openLnBar, 1200);
   if (settings.ingame) setTimeout(openIngame, 1400);
+  const hubFirst = settings.hubOnStart !== false && !process.argv.includes("--hidden");
   if (app.isPackaged && process.platform === "win32") setTimeout(() => updater.cleanOld(path.dirname(process.execPath)), 5000);
   session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ["ws://*/*", "http://*/*"] }, (details, done) => {
     const headers = details.requestHeaders;
@@ -1785,19 +3066,60 @@ app.whenReady().then(() => {
     }
     done({ requestHeaders: headers });
   });
-  createWindow();
+  // the hub opens first; the overlay follows once the hub is on screen, without taking the focus
+  if (hubFirst) {
+    openHub("home");
+    let made = false;
+    const overlayNext = () => {
+      if (made) return;
+      made = true;
+      if (!win) createWindow({ behind: true });
+    };
+    if (hubWin) hubWin.once("ready-to-show", () => setTimeout(overlayNext, 250));
+    setTimeout(overlayNext, 4000); // in case the hub is slow to load
+  } else createWindow();
   buildTray();
   globalShortcut.register("CommandOrControl+Alt+L", () => setClickThrough(!settings.clickThrough));
   globalShortcut.register("CommandOrControl+Alt+M", () => setMode(settings.mode === "overlay" ? "window" : "overlay"));
   globalShortcut.register("CommandOrControl+Alt+C", () => send("copyScore"));
   globalShortcut.register("CommandOrControl+Alt+O", () => openSettingsWindow());
   globalShortcut.register("CommandOrControl+Alt+P", () => openProgressWindow());
+  globalShortcut.register("CommandOrControl+Alt+H", () => openHub("home"));
   globalShortcut.register("CommandOrControl+Alt+A", () => openAnalysis());
   globalShortcut.register("CommandOrControl+Alt+I", () => setIngameMoving(!ingameMoving));
   globalShortcut.register("CommandOrControl+Alt+B", () => setLnBarMoving(!lnBarMoving));
+  watchCtrlE();
   check();
   setInterval(check, 3000);
 });
+
+// Ctrl+E opens the analysis of the last play, but only while osu! or one of this app's windows
+// is in front, so other apps keep their Ctrl+E (osu! in front comes from fgwatch, Windows only)
+let ctrlEOn = false, osuInFront = false;
+function updateCtrlE() {
+  const want = osuInFront || !!BrowserWindow.getFocusedWindow();
+  if (want === ctrlEOn) return;
+  // Ctrl+E (last play's analysis) and Ctrl+Shift+L (layout editor) only while osu! or this app is
+  // in front, so they don't take those keys from other programs
+  if (want) {
+    ctrlEOn = globalShortcut.register("CommandOrControl+E", () => openAnalysis());
+    globalShortcut.register("CommandOrControl+Shift+L", () => editLayout());
+  }
+  else {
+    globalShortcut.unregister("CommandOrControl+E");
+    globalShortcut.unregister("CommandOrControl+Shift+L");
+    ctrlEOn = false;
+  }
+}
+function watchCtrlE() {
+  app.on("browser-window-focus", updateCtrlE);
+  app.on("browser-window-blur", () => setTimeout(updateCtrlE, 50));
+  fgwatch.watch("ctrlE", (fg) => {
+    osuInFront = fgwatch.isOsu(fg) && !fg.minimised;
+    updateCtrlE();
+  });
+  updateCtrlE();
+}
 
 app.on("before-quit", (e) => {
   // the session summary goes to Discord first (not when quitting to install an update)
@@ -1808,6 +3130,7 @@ app.on("before-quit", (e) => {
     return;
   }
   fgwatch.stop();
+  fgwatch.unwatch("ctrlE");
   quitting = true;
   if (tosuChild && settings.closeTosuOnQuit) {
     try {

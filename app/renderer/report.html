@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>Kits Mania Tools: report a bug</title>
+    <link rel="stylesheet" href="css/progress.css" />
+    <link rel="stylesheet" href="css/report.css" />
+  </head>
+  <body>
+    <header><h1>Report a bug</h1></header>
+    <main>
+      <section class="card">
+        <p class="lead">Tell us what went wrong. The app adds its own details (version, Windows, settings, recent errors) so it's easier to fix. Reports go to the app's GitHub page: nothing is sent anywhere by the app itself, and you can see everything before you post it.</p>
+        <label class="f">Short title<input id="title" type="text" maxlength="120" placeholder="Rate copies say “Enter at least one rate”" /></label>
+        <label class="f">What happened?<textarea id="what" rows="4" placeholder="What you did, and what went wrong"></textarea></label>
+        <label class="f">What did you expect instead? <small>(optional)</small><textarea id="expected" rows="2"></textarea></label>
+        <label class="check"><input type="checkbox" id="withDetails" checked /> Add the app's details</label>
+        <details id="detailsBox" open>
+          <summary>What gets added <button id="refresh" class="link" title="Read the details again">refresh</button></summary>
+          <pre id="details">Reading…</pre>
+          <p class="hint">Your Windows user folder is replaced with %USERPROFILE%, and your webhook link and ping IDs are never included.</p>
+        </details>
+        <div class="btns">
+          <button class="go" id="open" title="Opens GitHub's new issue page with all of this filled in (you need a GitHub account)">Open as a GitHub issue</button>
+          <button id="copy" title="Copies the whole report, to paste into a GitHub issue yourself">Copy the report</button>
+        </div>
+        <p class="hint">A screenshot helps a lot: paste one into the issue on GitHub. If the page opens with the report cut short, use Copy the report and paste the whole thing there.</p>
+        <div id="msg" class="hint"></div>
+      </section>
+    </main>
+    <script src="js/theme.js"></script>
+    <script src="js/report.js"></script>
+  </body>
+</html>

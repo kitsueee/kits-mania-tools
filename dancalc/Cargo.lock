@@ -113,6 +113,8 @@ name = "dancalc"
 version = "0.1.0"
 dependencies = [
  "dan-calc",
+ "leoblack-ett",
+ "leoblack-parser",
  "rosu-pp",
  "serde_json",
 ]

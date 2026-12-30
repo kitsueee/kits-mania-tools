@@ -1,5 +1,6 @@
 // The progress window: your saved plays as charts over time, maps with personal bests, and dans.
 (() => {
+  if (window.top !== window) document.documentElement.classList.add("in-hub");
   const $ = (s) => document.querySelector(s);
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -15,9 +16,36 @@
   const avg = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   const mapName = (p) => `${p.title || "?"}${p.version ? ` [${p.version}]` : ""}`;
   const rateTag = (r) => (r && Math.abs(r - 1) > 0.001 ? `${+r.toFixed(2)}x` : "1x");
+  // the rate a play was really at: DT/HT times the rate in the difficulty's name, for rate
+  // copies like "[Challenge 0.9x]", "[Marathon x1.3]", "[Hard (1.10x)]" or just "[1.2]"
+  function nameRate(version) {
+    const v = String(version || "").trim();
+    let m = v.match(/(?:^|[\s\[(_-])(?:x\s?(\d(?:\.\d{1,3})?)|(\d(?:\.\d{1,3})?)\s?x)(?=$|[\s\])_,-])/i);
+    let r = m ? parseFloat(m[1] || m[2]) : NaN;
+    if (!isFinite(r) && (m = v.match(/^\(?(\d\.\d{1,3})\)?$/))) r = parseFloat(m[1]); // a name that's only a rate
+    return isFinite(r) && r >= 0.5 && r <= 3 && Math.abs(r - 1) > 0.001 ? r : 1;
+  }
+  // the library's answer when it knows the map (it compares with the 1.0x difficulty), else the name
+  let mapRates = {};
+  const playRate = (p) => Math.round((p.rate || 1) * (mapRates[p.checksum] || nameRate(p.version)) * 1000) / 1000;
 
   let all = [];
   const view = { tab: "overview", keys: "all", range: 30, sort: "last", up: false, q: "" };
+  // the date range and key mode you picked are kept between starts of the app
+  let savedView = null;
+  try {
+    savedView = JSON.parse(localStorage.getItem("kmtProgressView") || "null");
+  } catch {}
+  if (savedView && [0, 7, 30, 90].includes(savedView.range)) view.range = savedView.range;
+  if (savedView && savedView.keys) view.keys = String(savedView.keys);
+  const keepView = () => {
+    try {
+      localStorage.setItem("kmtProgressView", JSON.stringify({ range: view.range, keys: view.keys }));
+    } catch {}
+  };
+  function showRange() {
+    for (const x of document.querySelectorAll("#range button")) x.classList.toggle("on", +x.dataset.v === view.range);
+  }
 
   // ---------- filters ----------
   function filtered() {
@@ -42,6 +70,7 @@
       for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
       if (b.parentElement.id === "keys") view.keys = b.dataset.v;
       else view.range = +b.dataset.v;
+      keepView();
       render();
     }
   });
@@ -125,7 +154,7 @@
     const X = (x) => L + ((x - x0) / (x1 - x0)) * (w - L - R);
     const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (h - T - B);
     // grid and axes, recessive
-    g.strokeStyle = "rgba(255,255,255,0.07)";
+    g.strokeStyle = css("--grid") || "rgba(255,255,255,0.07)";
     g.fillStyle = css("--dim");
     g.lineWidth = 1;
     g.textAlign = "right";
@@ -150,10 +179,12 @@
     for (const s of series) {
       g.strokeStyle = g.fillStyle = s.color;
       if (s.dots) {
-        g.globalAlpha = s.alpha || 0.45;
+        const many = s.points.length;
+        g.globalAlpha = s.alpha || (many > 1500 ? 0.18 : many > 400 ? 0.28 : 0.45);
+        const rad = many > 1500 ? 1.8 : many > 400 ? 2.3 : 3;
         for (const p of s.points) {
           g.beginPath();
-          g.arc(X(p.x), Y(p.y), 3, 0, Math.PI * 2);
+          g.arc(X(p.x), Y(p.y), rad, 0, Math.PI * 2);
           g.fill();
         }
         g.globalAlpha = 1;
@@ -163,7 +194,8 @@
         g.beginPath();
         s.points.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.y)) : g.moveTo(X(p.x), Y(p.y))));
         g.stroke();
-        for (const p of s.points) {
+        // circles on each point only while there's room for them
+        if (s.points.length <= 45) for (const p of s.points) {
           g.beginPath();
           g.arc(X(p.x), Y(p.y), 4, 0, Math.PI * 2);
           g.fillStyle = css("--card");
@@ -181,7 +213,7 @@
       for (const p of pts) if (!best || Math.abs(X(p.x) - mx) < Math.abs(X(best.x) - mx)) best = p;
       if (!best || Math.abs(X(best.x) - mx) > 40) return c.onmouseleave();
       g.putImageData(base, 0, 0);
-      g.strokeStyle = "rgba(255,255,255,0.35)";
+      g.strokeStyle = css("--cross") || "rgba(255,255,255,0.35)";
       g.lineWidth = 1;
       g.beginPath();
       g.moveTo(Math.round(X(best.x)) + 0.5, T);
@@ -201,21 +233,22 @@
     };
   }
   function defaultTip(best, series, fmt) {
-    const k = dayKey(best.x);
+    const k = best.k != null ? best.k : dayKey(best.x);
     const rows = series
-      .map((s) => ({ s, p: s.points.find((p) => dayKey(p.x) === k) }))
+      .map((s) => ({ s, p: s.points.find((p) => (p.k != null ? p.k : dayKey(p.x)) === k) }))
       .filter((r) => r.p)
       .map((r) => `<div><span class="sw" style="background:${r.s.color}"></span>${esc(r.s.name)} <b>${fmt(r.p.y)}</b>${r.p.n ? ` <span style="color:var(--dim)">· ${r.p.n} play${r.p.n === 1 ? "" : "s"}</span>` : ""}</div>`);
-    return `<div style="color:var(--dim)">${fmtDate(k)}</div>${rows.join("")}`;
+    const when = period === "month" ? new Date(k).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : period === "week" ? `Week of ${fmtDate(k)}` : fmtDate(k);
+    return `<div style="color:var(--dim)">${when}</div>${rows.join("")}`;
   }
 
   // horizontal bars: [{label, value, n}]
-  function barChart(el, rows, fmt = (v) => pct(v)) {
+  function barChart(el, rows, fmt = (v) => pct(v), opts = {}) {
     legend(el, []);
     if (!rows.length) return noData(el);
     const { c, g, w, h } = canvasIn(el);
     g.font = "600 12px Outfit, Segoe UI, sans-serif";
-    const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = 64;
+    const L = Math.max(...rows.map((r) => g.measureText(r.label).width)) + 14, R = opts.counts ? 132 : 64;
     const lo = Math.max(0, Math.floor(Math.min(...rows.map((r) => r.value)) - 1)), hi = 100;
     const band = Math.min(30, (h - 6) / rows.length), bh = Math.max(8, band - 8);
     const X = (v) => L + ((v - lo) / (hi - lo)) * (w - L - R);
@@ -228,12 +261,22 @@
       g.fillText(r.label, L - 8, y + bh / 2);
       g.fillStyle = css("--s1");
       const x1 = Math.max(L + 4, X(r.value));
+      // a value from only a play or two is drawn fainter
+      if (opts.counts && r.n < 3) g.globalAlpha = r.n === 1 ? 0.4 : 0.65;
       g.beginPath();
       g.roundRect(L, y, x1 - L, bh, [0, 4, 4, 0]);
       g.fill();
+      g.globalAlpha = 1;
       g.fillStyle = css("--text");
       g.textAlign = "left";
-      g.fillText(fmt(r.value), x1 + 6, y + bh / 2);
+      const vt = fmt(r.value);
+      g.fillText(vt, x1 + 6, y + bh / 2);
+      if (opts.counts) {
+        g.fillStyle = css("--dim");
+        g.font = "500 11px Outfit, Segoe UI, sans-serif";
+        g.fillText(`${r.n} play${r.n === 1 ? "" : "s"}`, x1 + 12 + g.measureText(vt).width + 4, y + bh / 2);
+        g.font = "600 12px Outfit, Segoe UI, sans-serif";
+      }
       hits.push({ y0: y - 4, y1: y + bh + 4, r });
     });
     c.onmousemove = (e) => {
@@ -246,17 +289,32 @@
   }
 
   // ---------- overview ----------
+  // averages per day, or per week / month over long ranges, so the lines stay readable
+  let period = "day";
+  function periodFor(plays) {
+    if (!plays.length) return "day";
+    const span = (plays[plays.length - 1].at - plays[0].at) / DAY;
+    return span > 400 ? "month" : span > 75 ? "week" : "day";
+  }
+  function periodKey(t) {
+    const d = new Date(dayKey(t));
+    if (period === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // from Monday
+    if (period === "month") d.setDate(1);
+    return d.getTime();
+  }
+  const periodLen = () => (period === "month" ? 30.4 * DAY : period === "week" ? 7 * DAY : DAY);
   function byDay(plays, get) {
     const m = new Map();
     for (const p of plays) {
       const v = get(p);
       if (v == null || !isFinite(v)) continue;
-      const k = dayKey(p.at);
+      const k = periodKey(p.at);
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(v);
     }
-    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + DAY / 2, y: avg(vs), n: vs.length }));
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + periodLen() / 2, y: avg(vs), n: vs.length, k }));
   }
+  const periodWord = () => (period === "month" ? "month's" : period === "week" ? "week's" : "day's");
   const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
   function renderOverview(ps) {
     const accs = ps.map((p) => p.acc).filter((a) => a != null);
@@ -273,15 +331,23 @@
     ].join("");
 
     const s1 = css("--s1"), s2 = css("--s2"), s3 = css("--s3"), s4 = css("--s4");
+    period = periodFor(ps);
+    const sub = (id, text) => {
+      const el = $(id) && $(id).closest(".card").querySelector(".sub");
+      if (el) el.textContent = text;
+    };
+    sub("#cAcc", `each play, and the ${periodWord()} average`);
+    sub("#cHands", `${periodWord()} average`);
+    sub("#cPat", `${periodWord()} average`);
     timeChart(
       $("#cAcc"),
       [
         { name: "Each play", color: s1, dots: true, points: ps.filter((p) => p.acc != null).map((p) => ({ x: p.at, y: p.acc, p })) },
-        { name: "Day's average", color: s1, points: byDay(ps, (p) => p.acc) },
+        { name: `${periodWord()[0].toUpperCase()}${periodWord().slice(1)} average`, color: s1, points: byDay(ps, (p) => p.acc) },
       ],
       {
         tipFor: (best, series) => {
-          if (best.p) return `<div style="color:var(--dim)">${fmtWhen(best.p.at)}</div><div>${esc(mapName(best.p))} ${best.p.keys}K${best.p.rate !== 1 ? ` ${rateTag(best.p.rate)}` : ""}</div><b>${pct(best.p.acc)}</b>${best.p.pb && best.p.prevBest != null ? ` <span style="color:var(--gold)">NEW PB</span>` : ""}`;
+          if (best.p) return `<div style="color:var(--dim)">${fmtWhen(best.p.at)}</div><div>${esc(mapName(best.p))} ${best.p.keys}K${playRate(best.p) !== 1 ? ` ${rateTag(playRate(best.p))}` : ""}</div><b>${pct(best.p.acc)}</b>${best.p.pb && best.p.prevBest != null ? ` <span style="color:var(--gold)">NEW PB</span>` : ""}`;
           return defaultTip(best, series.slice(1), pct);
         },
       }
@@ -290,8 +356,8 @@
       { name: "Left", color: s1, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Left") || {}).acc) },
       { name: "Right", color: s2, points: byDay(ps, (p) => (p.hands.find((h) => h.label === "Right") || {}).acc) },
     ].filter((s) => s.points.length));
-    // fixed colour per pattern ("chord" is how 1.10 saved jumpstream and handstream together)
-    const PAT = [["stream", "Streams", s1], ["jumpstream", "Jumpstream", s2], ["handstream", "Handstream", css("--s6")], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")], ["chord", "Chords (1.10)", css("--s7")]];
+    // fixed colour per pattern (1.10's old "chord" family, jumpstream and handstream together, is left out)
+    const PAT = [["stream", "Streams", s1], ["jumpstream", "Jumpstream", s2], ["handstream", "Handstream", css("--s6")], ["jack", "Jacks", s3], ["chordjack", "Chordjacks", s4], ["ln", "LN", css("--s5")]];
     timeChart(
       $("#cPat"),
       PAT.map(([k, name, color]) => ({ name, color, points: byDay(ps, (p) => (p.patterns && (p.patterns.find((x) => x.k === k) || {}).acc)) })).filter((s) => s.points.length)
@@ -312,14 +378,21 @@
       });
     $("#cFing").closest(".card").querySelector(".sub").textContent = keys ? `${keys}K, average over the range` : "average over the range";
     barChart($("#cFing"), [...f.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => ({ label: v.label, value: avg(v.vs), n: v.vs.length })));
-    const rates = new Map();
+    // every rate you've played, each on its own row: the card grows to fit them, and spans the
+    // width when there are many
+    const rm = new Map();
     for (const p of ps) {
       if (p.acc == null) continue;
-      const k = Math.round((p.rate || 1) * 100) / 100;
-      if (!rates.has(k)) rates.set(k, []);
-      rates.get(k).push(p.acc);
+      const k = Math.round(playRate(p) * 100) / 100;
+      if (!rm.has(k)) rm.set(k, []);
+      rm.get(k).push(p.acc);
     }
-    barChart($("#cRate"), [...rates.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ label: `${+k.toFixed(2)}x`, value: avg(vs), n: vs.length })));
+    const rrows = [...rm.entries()].sort((a, b) => a[0] - b[0]);
+    const rateEl = $("#cRate");
+    rateEl.closest(".card").classList.toggle("wide", rrows.length > 12);
+    rateEl.style.height = `${Math.max(220, rrows.length * 24 + 8)}px`;
+    sub("#cRate", `average accuracy at each rate · ${rrows.length} rate${rrows.length === 1 ? "" : "s"}`);
+    barChart(rateEl, rrows.map(([k, vs]) => ({ label: `${k.toFixed(2)}x`, value: avg(vs), n: vs.length })), (v) => pct(v), { counts: true });
     timeChart($("#cRel"), [{ name: "Release", color: s3, points: byDay(ps, (p) => p.release && p.release.abs) }], { fmt: (v) => `${v.toFixed(1)}ms`, minPad: 1 });
   }
 
@@ -330,7 +403,7 @@
     for (const p of filtered()) {
       const k = `${p.checksum}|${rateTag(p.rate)}`;
       let r = m.get(k);
-      if (!r) m.set(k, (r = { p, title: mapName(p), artist: p.artist, keys: p.keys, rate: p.rate || 1, plays: 0, best: null, pbAt: 0, last: 0 }));
+      if (!r) m.set(k, (r = { p, title: mapName(p), artist: p.artist, keys: p.keys, rate: playRate(p), plays: 0, best: null, pbAt: 0, last: 0 }));
       r.plays++;
       const a = lazerOf(p);
       if (a != null && (r.best == null || a > r.best)) (r.best = a), (r.pbAt = p.at);
@@ -359,7 +432,7 @@
       ps
         .map((p) => {
           const d = p.predicted ? p.acc - p.predicted.acc : null;
-          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}</div></td><td>${p.keys}K</td><td>${rateTag(p.rate)}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.imported ? (p.source === "lazer" ? `<span class="imp" title="Imported from osu!lazer's replays (lazer accuracy)">from lazer</span>` : p.source === "lazer-stable" ? `<span class="imp" title="An osu!stable play, imported from the copy in osu!lazer's files">from osu!</span>` : `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>`) : ""}</div></td><td>${p.keys}K</td><td>${rateTag(playRate(p))}</td><td class="${p.pb && p.prevBest != null ? "pbv" : ""}">${pct(p.acc)}${p.pb && p.prevBest != null ? " · PB" : ""}</td><td class="wide-only">${p.predicted ? `${pct(p.predicted.acc)} <span class="${d >= 0 ? "cleared" : "notyet"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>` : "–"}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="7" class="notyet">No plays in this range.</td></tr>`;
   }
@@ -397,9 +470,163 @@
         .join("") || `<tr><td colspan="7" class="notyet">No dan course plays saved yet.</td></tr>`;
   }
 
+  // ---------- old plays from osu! (its local scores, scores.db) ----------
+  const imp = { info: null, running: false, state: null, result: null, confirm: false, player: null };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  async function importRefresh() {
+    if (!window.desk.importInfo) return;
+    try {
+      imp.info = await window.desk.importInfo();
+      if (window.desk.lazerInfo) imp.lazer = await window.desk.lazerInfo();
+      if (imp.info && imp.info.running) imp.running = true;
+    } catch {
+      imp.info = null;
+    }
+    renderImport();
+  }
+  function importNote() {
+    const i = imp.info;
+    if (imp.running) {
+      const st = imp.state || {};
+      if (st.step === "songs") return `Looking through your Songs folder for the maps… ${st.done} of ${st.total} folders`;
+      if (st.step === "lazerfiles") return `Looking through osu!lazer's files… ${st.done} of ${st.total} new files (only the first time takes long)`;
+      if (st.step === "lazerreplays") return `Reading lazer's replays… ${st.done} of ${st.total}`;
+      if (st.step === "plays") return `Reading your plays… ${st.done} of ${st.total}`;
+      return "Getting started…";
+    }
+    if (imp.result) {
+      const r = imp.result;
+      if (r.error) return `<span class="err">${esc(r.error)}</span>`;
+      if (r.removed != null) return `<span class="ok">Removed ${plural(r.removed, "imported play")}.</span>`;
+      if (r.lazer && r.none) return `No osu!mania replays in osu!lazer's files.`;
+      const extra = [
+        r.dup ? `${r.dup} already saved` : "",
+        r.noMap ? `${plural(r.noMap, "map")} not in your Songs folder` : "",
+        r.convert ? `${r.convert} on osu!standard maps` : "",
+        r.failed ? `${r.failed} couldn't be read` : "",
+      ].filter(Boolean);
+      return `<span class="ok">Added ${plural(r.added, "play")}${r.lazer ? ` from osu!lazer (${esc(r.player)})` : ""}${r.withBreakdown ? ` (${r.withBreakdown} with accuracy per pattern and finger, from their replays)` : ""}.</span>${r.stopped ? " Stopped early." : ""}${extra.length ? ` ${esc(extra.join(", "))}.` : ""}`;
+    }
+    if (!i || !i.ok) {
+      if (i && i.reason === "noscores") return `<span class="err">No scores.db in ${esc(i.folder || "that folder")}. Choose the folder that has osu!.exe in it.</span>`;
+      if (i && i.reason === "read") return `<span class="err">Couldn't read scores.db in ${esc(i.folder)}.</span>`;
+      return "Bring in your osu! local scores, so the prediction and these charts don't start empty. Couldn't find your osu! folder yet: open osu! with tosu running, or choose the folder.";
+    }
+    const who = i.players.find((p) => p.name === (imp.player || i.player));
+    return `${who ? `${plural(who.n, "osu!mania score")} by ${esc(who.name)}` : "No osu!mania scores"} in ${esc(i.folder)}${i.fresh ? `, ${i.fresh} not saved here yet` : who ? ", all saved here already" : ""}${i.skipped ? ` (${plural(i.skipped, "score")} skipped last time: map not in your Songs folder)` : ""}. Scores whose replay osu! still has also get accuracy per pattern and finger.`;
+  }
+  function renderImport() {
+    const card = $("#importCard");
+    if (!card) return;
+    card.hidden = !(view.tab === "plays" || !all.length);
+    const i = imp.info;
+    $("#imNote").innerHTML = importNote();
+    const prog = $("#imProg");
+    prog.hidden = !imp.running;
+    if (imp.running) {
+      const st = imp.state || {};
+      prog.firstElementChild.style.width = st.total ? `${Math.round((st.done / st.total) * 100)}%` : "0%";
+    }
+    const btns = [];
+    if (imp.running) btns.push(`<button data-imp="stop">Stop</button>`);
+    else {
+      if (i && i.ok && i.players.length > 1) btns.push(`<select id="imPlayer" title="Whose scores">${i.players.map((p) => `<option value="${esc(p.name)}"${p.name === (imp.player || i.player) ? " selected" : ""}>${esc(p.name)} (${p.n})</option>`).join("")}</select>`);
+      btns.push(`<button class="main" data-imp="run"${i && i.ok ? "" : " disabled"}>Import my old plays from osu!</button>`);
+      btns.push(`<button data-imp="pick">${i && i.ok ? "Other folder…" : "Choose osu! folder…"}</button>`);
+      if (window.desk.lazerRun) {
+        btns.push(`<button class="main" data-imp="lazer" title="Your plays from osu!lazer, read from the replays in lazer's files${imp.lazer && imp.lazer.folder ? ` (${esc(imp.lazer.folder)})` : ""}">Add lazer scores</button>`);
+        if (imp.lazer && !imp.lazer.ok) btns.push(`<button data-imp="lazerpick">Choose lazer folder…</button>`);
+      }
+      const n = all.filter((p) => p.imported).length;
+      if (n) btns.push(`<button class="warn" data-imp="undo">${imp.confirm ? `Remove ${plural(n, "play")}? Click again` : "Remove imported plays"}</button>`);
+    }
+    $("#imBtns").innerHTML = btns.join("");
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "imPlayer") (imp.player = e.target.value), (imp.result = null), renderImport();
+  });
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-imp]");
+    if (!b || b.disabled) return;
+    const what = b.dataset.imp;
+    if (what !== "undo") imp.confirm = false;
+    if (what === "stop") return window.desk.importStop();
+    if (what === "lazerpick") {
+      imp.result = null;
+      imp.lazer = await window.desk.lazerPick();
+      if (imp.lazer && imp.lazer.reason === "nolazer") imp.result = { error: `No "files" folder in ${imp.lazer.folder}. Choose osu!lazer's data folder (usually %APPDATA%\\osu).` };
+      return renderImport();
+    }
+    if (what === "lazer") {
+      imp.running = true;
+      imp.result = null;
+      imp.state = null;
+      renderImport();
+      try {
+        imp.result = await window.desk.lazerRun({});
+        if (imp.result && imp.result.reason === "nolazer") imp.lazer = { ok: false };
+      } catch (err) {
+        imp.result = { error: String((err && err.message) || err) };
+      }
+      imp.running = false;
+      if (imp.result && imp.result.added && view.range) {
+        const rb = document.querySelector('#range [data-v="0"]');
+        if (rb) rb.click();
+      }
+      return importRefresh();
+    }
+    if (what === "pick") {
+      imp.result = null;
+      imp.info = await window.desk.importPick();
+      imp.player = null;
+      return renderImport();
+    }
+    if (what === "undo") {
+      if (!imp.confirm) {
+        imp.confirm = true;
+        renderImport();
+        setTimeout(() => imp.confirm && ((imp.confirm = false), renderImport()), 5000);
+        return;
+      }
+      imp.confirm = false;
+      imp.result = await window.desk.importUndo();
+      return importRefresh();
+    }
+    if (what === "run") {
+      imp.running = true;
+      imp.result = null;
+      imp.state = null;
+      renderImport();
+      try {
+        imp.result = await window.desk.importRun({ player: imp.player || (imp.info && imp.info.player) });
+      } catch (err) {
+        imp.result = { error: String((err && err.message) || err) };
+      }
+      imp.running = false;
+      // old plays are mostly outside the last 30 days: show all of them
+      if (imp.result && imp.result.added && view.range) {
+        const b = document.querySelector('#range [data-v="0"]');
+        if (b) b.click();
+      }
+      importRefresh();
+    }
+  });
+  window.desk.on("importProgress", (st) => {
+    if (st && st.step === "done") return;
+    imp.state = st;
+    imp.running = true;
+    renderImport();
+  });
+  // the hub can open a tab ("Import my old plays" opens Plays)
+  window.addEventListener("message", (e) => {
+    const b = e.data && e.data.kmt === "tab" && document.querySelector(`#tabs [data-tab="${e.data.tab}"]`);
+    if (b) b.click();
+  });
+
   function render() {
     hideTip();
     buildKeys();
+    renderImport();
     $("#empty").hidden = all.length > 0;
     document.querySelector("main").classList.toggle("blank", !all.length);
     if (!all.length) return document.querySelectorAll(".tab").forEach((s) => (s.style.display = "none"));
@@ -410,13 +637,26 @@
     else renderDans();
   }
 
+  let firstLoad = true;
   async function load() {
     all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    // never picked a range yet, and most of your plays are older than 30 days (imported ones):
+    // start on all of them
+    if (firstLoad && !savedView && all.length && all.filter((p) => p.at < Date.now() - 30 * DAY).length > all.length / 2) view.range = 0;
+    if (firstLoad) showRange();
+    firstLoad = false;
     detailed = new Set((await window.desk.playsWithAnalysis()) || []);
+    try {
+      mapRates = (window.desk.historyRates && (await window.desk.historyRates())) || {};
+    } catch {
+      mapRates = {};
+    }
     render();
+    if (!imp.running) importRefresh();
   }
   window.desk.on("historyChanged", load);
   window.desk.on("playSaved", load);
+  window.desk.on("libraryChanged", load);
   let rz = 0;
   window.addEventListener("resize", () => {
     clearTimeout(rz);

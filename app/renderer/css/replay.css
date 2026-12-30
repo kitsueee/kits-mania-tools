@@ -8,3 +8,14 @@
 .standalone{width:100%;margin-top:8px}#empty[hidden]{display:none}
 
 .exportBar{height:8px;margin-top:10px;border-radius:5px;background:rgba(255,255,255,.1);overflow:hidden}.exportBar[hidden]{display:none}.exportBar i{display:block;height:100%;width:0;border-radius:5px;background:var(--accent);transition:width .2s linear}
+
+/* the Library's preview panel: only the picture and the controls */
+body.embed #topbar,body.embed #sidebar,body.embed #privacyNote,body.embed .localTag,body.embed #previewHeading{display:none}
+body.embed #appShell{background:transparent}
+body.embed #workspace{grid-template-columns:minmax(0,1fr);padding:0;gap:0}
+body.embed #previewPanel{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+body.embed #stage{border-radius:8px}
+body.embed #controls{flex-wrap:wrap;gap:8px}
+.embedMini{display:flex;gap:12px;align-items:center;font-size:11px;color:var(--dim)}
+.embedMini label{display:flex;gap:6px;align-items:center;white-space:nowrap}
+.embedMini input[type=range]{width:90px}

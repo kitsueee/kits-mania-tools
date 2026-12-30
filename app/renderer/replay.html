@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* http://localhost:* http: data: blob:; connect-src 'self' ws: http:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' http://127.0.0.1:* http://localhost:* http: data: blob:; connect-src 'self' ws: http: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'" />
     <title>Replay Renderer</title>
     <link rel="stylesheet" href="css/replay.css" />
   </head>
@@ -15,6 +15,7 @@
           <section class="panel" id="replaySlot">
             <h2>Replay</h2>
             <div class="buttonRow"><button id="pickReplayFolder" class="primary">Choose Replays folder</button><button id="loadLatest" disabled>Load latest</button></div>
+            <div class="buttonRow"><button id="previewHovered" title="Plays the map you're hovering in osu! with your skin, as a perfect play">Preview the hovered map</button></div>
             <div id="replayFolderPath" class="subtle">Choose the folder where osu! exports replays.</div>
             <label class="fieldLabel" for="savedReplays">Saved replays</label>
             <select id="savedReplays" disabled><option>Choose a Replays folder first</option></select>
@@ -33,8 +34,9 @@
           </section>
           <section class="panel" id="skinSlot">
             <h2>Skin</h2>
-            <div id="skinStatus" class="status">Load the active osu! skin from tosu or choose a skin folder.</div>
-            <div class="buttonRow"><button id="activeSkin">Use active skin</button><label class="button fileButton">Skin folder<input id="skinFolder" type="file" webkitdirectory directory multiple /></label></div>
+            <select id="skinPick" title="The skins in osu!'s Skins folder. The one you pick is used every time"><option value="">osu!'s current skin</option></select>
+            <div id="skinStatus" class="status">Pick a skin, or use osu!'s current one.</div>
+            <div class="buttonRow"><button id="activeSkin">Use active skin</button><label class="button fileButton">Other folder<input id="skinFolder" type="file" webkitdirectory directory multiple /></label></div>
           </section>
           <section class="panel compact">
             <h2>Playback</h2>
@@ -43,11 +45,11 @@
             <label class="rangeField"><span>Music volume <output id="volumeOut">80%</output></span><input id="volume" type="range" min="0" max="100" step="1" value="80" /></label>
             <label class="fieldLabel" for="hitsoundSource">Hitsounds</label><select id="hitsoundSource"><option value="map">Map + skin (map's own sounds first)</option><option value="skin">Skin only</option></select>
             <label class="rangeField"><span>Hitsound volume <output id="hitsoundVolumeOut">60%</output></span><input id="hitsoundVolume" type="range" min="0" max="100" step="1" value="60" /></label>
-            <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label><label><input id="showCombo" type="checkbox" checked /> Combo</label></div>
+            <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label><label><input id="showCombo" type="checkbox" checked /> Combo</label><label><input id="showKeys" type="checkbox" checked /> Key overlay</label></div>
           </section>
           <section class="panel compact">
             <h2>Video export</h2>
-            <div class="twoFields"><label>Resolution<select id="resolution"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p</option></select></label><label>Frame rate<select id="fps"><option>30</option><option selected>60</option><option>120</option></select></label></div>
+            <div class="twoFields"><label>Resolution<select id="resolution"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p</option><option value="p720">720×1280 tall</option><option value="p1080">1080×1920 tall</option></select></label><label>Frame rate<select id="fps"><option>30</option><option selected>60</option><option>120</option></select></label></div>
             <button id="exportVideo" class="primary export" disabled>Export video</button><div id="exportBar" class="exportBar" hidden><i></i></div><div id="exportStatus" class="status"></div><button id="cancelExport" class="button export" hidden>Cancel export</button>
           </section>
           <div id="log" role="status"></div>
@@ -60,6 +62,7 @@
         </main>
       </div>
     </div>
+    <script src="js/theme.js"></script>
     <script src="js/skinart.js"></script>
     <script src="js/vendor/mp4-muxer.js"></script>
     <script src="js/vendor/webm-muxer.js"></script>

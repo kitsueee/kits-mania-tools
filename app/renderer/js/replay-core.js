@@ -147,5 +147,5 @@
     return { hash: md5Hex(bytes), keys, notes, length, timing, sampleSet, title: metadata.TitleUnicode || metadata.Title || "Untitled", artist: metadata.ArtistUnicode || metadata.Artist || "Unknown artist", creator: metadata.Creator || "", version: metadata.Version || "", audio: general.AudioFilename || "", background: bg && bg[1] || "" };
   }
 
-  window.MFReplayCore = { parseOsr, parseMap, md5Hex };
+  window.MFReplayCore = { parseOsr, parseMap, md5Hex, lzmaDecompress };
 })();
