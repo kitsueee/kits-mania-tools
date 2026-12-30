@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       INPUT_TAG: ${{ github.event.inputs.tag }}
       GH_TOKEN: ${{ github.token }}
