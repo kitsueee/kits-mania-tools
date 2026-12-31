@@ -1,4 +1,6 @@
-// Key hold times for a finished play, from the replay osu!stable saves in Data\r.
+// Key hold times for a finished play, from the replay osu!stable saves in Data\r. The replay also
+// says exactly which key hit which note, so the play's per-finger, per-hand and per-pattern numbers
+// (which the overlay can only estimate during the play) are recounted from it (exact()).
 // osu! can take from a few seconds to several minutes to write that replay (it often waits until
 // you leave the results screen), so this keeps looking for a while after each play, and fills in
 // plays that missed it whenever their analysis is opened or the app starts.
@@ -98,7 +100,7 @@ async function vaultCopy(root, rec, file) {
   return to;
 }
 
-function create({ replayDirs, history, load, save, vaultDir }) {
+function create({ replayDirs, history, load, save, vaultDir, exact, onExact }) {
   const busy = new Set();
   const watching = new Map();
 
@@ -113,9 +115,10 @@ function create({ replayDirs, history, load, save, vaultDir }) {
       const root = vaultDir ? vaultDir() : null;
       const needHolds = !(data.holds && data.holds.some((h) => h && h.length));
       const needVault = !!root && !(data.vaultFile && (await sameFile(data.vaultFile, data.vaultSize)));
-      if (!needHolds && !needVault) return "has";
       const all = history.all();
       const rec = all.find((p) => p.at === at);
+      const needExact = !!exact && !data.exact && !data.exactTried && !!rec && !rec.partial;
+      if (!needHolds && !needVault && !needExact) return "has";
       if (!rec || !rec.checksum) return "skip";
       const next = all.filter((p) => p.checksum === rec.checksum && p.at > at).sort((a, b) => a.at - b.at)[0];
       // a little slack before the play's end, for clocks; never later than 30 minutes after it
@@ -126,6 +129,19 @@ function create({ replayDirs, history, load, save, vaultDir }) {
       if (String(r.beatmapHash).toLowerCase() !== String(rec.checksum).toLowerCase()) return "none";
       if (needHolds) data.holds = holdTimes(data.notes, data.keys, r.frames, r.rate || rec.rate || 1);
       data.replay = true;
+      if (needExact) {
+        let x = null;
+        try {
+          x = exact(rec, data, r.frames);
+        } catch (e) {
+          console.warn("exact fingers", at, e && e.message);
+        }
+        if (x) {
+          data.judgements = x.judgements;
+          data.exact = true;
+          if (onExact) onExact(at, x.rec);
+        } else data.exactTried = true; // judged too far from osu!'s own result: keep the estimate
+      }
       if (needVault) {
         try {
           data.vaultFile = await vaultCopy(root, rec, found.file);
@@ -160,8 +176,8 @@ function create({ replayDirs, history, load, save, vaultDir }) {
     watching.set(at, setTimeout(step, waits[i++]));
   }
 
-  // plays from the last few days that are still missing their hold times
-  async function backfill(ats, days = 7) {
+  // plays from the last weeks that are still missing their hold times or exact finger numbers
+  async function backfill(ats, days = 90) {
     const since = Date.now() - days * 86400000;
     let added = 0;
     for (const at of ats.filter((a) => a >= since).sort((a, b) => b - a)) if ((await fill(at)) === "ok") added++;

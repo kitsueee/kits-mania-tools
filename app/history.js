@@ -131,6 +131,21 @@ function removeWhere(test) {
   return n;
 }
 
+// change saved plays in place (the exact numbers from a replay), in one write: { at: patch }
+function update(patches) {
+  load();
+  let n = 0;
+  for (const p of plays) {
+    const patch = patches[p.at];
+    if (!patch) continue;
+    Object.assign(p, patch);
+    raw.delete(p);
+    n++;
+  }
+  if (n) writeAll();
+  return n;
+}
+
 function pbInfo(rec) {
   const lazer = rec.lazerAcc != null;
   const now = pbAcc(rec, lazer);
@@ -171,4 +186,4 @@ function all() {
   return load();
 }
 
-module.exports = { init, add, addMany, removeWhere, best, session, all, sessionStart };
+module.exports = { init, add, addMany, removeWhere, update, best, session, all, sessionStart };

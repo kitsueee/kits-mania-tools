@@ -14,6 +14,7 @@ const maptools = require("./maptools");
 const localscores = require("./localscores");
 const library = require("./library");
 const importer = require("./importer");
+const engineLib = require("./renderer/js/engine.js");
 const convert = require("./convert");
 
 // Started from an update's folder to finish installing it (see updater.js): do only that.
@@ -810,8 +811,45 @@ const vaultDefault = () => path.join(app.getPath("userData"), "Replay vault");
 const vaultRoot = () => path.resolve(String(settings.replayVaultDir || vaultDefault()));
 const vaultDir = () => (settings.replayVault === false ? null : vaultRoot());
 const holdsMod = require("./holds");
-const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir });
-const wantsReplay = (data) => !data.holds || (settings.replayVault !== false && !data.vaultFile);
+// the exact per-note judgements of a play from its replay (which key hit which note), and the
+// per-finger, per-hand and per-pattern numbers from them; null when the replay judges more than 1%
+// away from osu!'s own accuracy (a replay of another play, a changed map, an odd mod)
+function exactFromReplay(rec, data, frames) {
+  const mods = rec.mods || "";
+  if (/RD|CO|\dK|IN|HO|DS/.test(mods)) return null;
+  const rate = /DT|NC/.test(mods) ? 1.5 : /HT|DC/.test(mods) ? 0.75 : 1;
+  const mirror = /MR/.test(mods);
+  const map = { keys: data.keys, od: data.od, notes: data.notes.map(([t, c, e]) => ({ time: t, col: c, end: e ? e : null })) };
+  const w = engineLib.hitWindows(map.od, { rate, hr: /HR/.test(mods), ez: /EZ/.test(mods) });
+  const { judgements, releases } = importer.judgeReplay(map, frames, w, mirror);
+  const bd = importer.breakdown(map, judgements, rate, mirror, settings);
+  const c = bd.counts, n = c.reduce((a, b) => a + b, 0);
+  if (!n) return null;
+  const acc = ((300 * (c[0] + c[1]) + 200 * c[2] + 100 * c[3] + 50 * c[4]) / (300 * n)) * 100;
+  const real = rec.stableAcc != null ? rec.stableAcc : rec.acc;
+  if (real == null || !isFinite(real) || !(Math.abs(acc - real) <= 1)) return null;
+  const patch = { fingers: bd.fingers, hands: bd.hands, exact: true };
+  if (bd.patterns.length) patch.patterns = bd.patterns.map((p) => ({ k: p.k, acc: p.acc, n: p.n }));
+  const rel = releases.filter((e) => Math.abs(e) <= w[5] * 1.5);
+  if (rel.length) patch.release = { abs: rel.reduce((a, e) => a + Math.abs(e), 0) / rel.length, mean: rel.reduce((a, e) => a + e, 0) / rel.length };
+  return { judgements: judgements.join(""), rec: patch };
+}
+// exact numbers found: saved (a few at a time, when several old plays are fixed together)
+let exactPending = {}, exactTimer = null;
+function onExact(at, patch) {
+  exactPending[at] = patch;
+  clearTimeout(exactTimer);
+  exactTimer = setTimeout(() => {
+    const p = exactPending;
+    exactPending = {};
+    if (history.update(p)) {
+      hubSend("historyChanged");
+      if (progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
+    }
+  }, 1500);
+}
+const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact });
+const wantsReplay = (data) => !data.holds || !(data.exact || data.exactTried) || (settings.replayVault !== false && !data.vaultFile);
 // the .osu file of a map from its checksum: the library's list, or the map open in osu! now
 async function mapFileFor(checksum) {
   const cs = String(checksum || "").toLowerCase();
