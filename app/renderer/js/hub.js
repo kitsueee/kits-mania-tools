@@ -5,7 +5,7 @@
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const pct = (a, d = 2) => (a == null || !isFinite(a) ? "–" : `${a.toFixed(d)}%`);
   const desk = window.desk;
-  const PAGE_SRC = { progress: "progress.html", library: "library.html", music: "music.html", tools: "tools.html", replay: "replay.html", settings: "index.html?settingsOnly=1&hub=1", report: "report.html" };
+  const PAGE_SRC = { progress: "progress.html", library: "library.html", music: "music.html", tools: "tools.html", replay: "replay.html", settings: "index.html?settingsOnly=1&hub=1", report: "report.html", skills: "overview.html?hub=1" };
   const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
   const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln", chord: "jumpstream" };
   let all = [], lastAt = null, analysisAt = null;
@@ -28,15 +28,13 @@
     }
     return el;
   }
-  let analysisMode = "play";
   function go(page, arg) {
+    // the old "All my plays" view of Analysis is its own page now: Overall skills
+    if (page === "analysis" && arg === "overview") (page = "skills"), (arg = undefined);
     if (page === "analysis") {
-      // "overview": all your plays together; "last": the last play; a time: that play; nothing: the view you had
-      const overview = arg === "overview" || ((arg == null || arg === "") && analysisMode === "overview");
-      analysisMode = overview ? "overview" : "play";
-      const at = overview ? 0 : arg === "last" ? lastAt || analysisAt : arg != null && arg !== "" ? +arg : analysisAt || lastAt;
-      if (overview) frameFor("analysis", "overview.html?hub=1");
-      else if (!at) {
+      // "last": the last play; a time: that play; nothing: the play you had open, or the last one
+      const at = arg === "last" ? lastAt || analysisAt : arg != null && arg !== "" ? +arg : analysisAt || lastAt;
+      if (!at) {
         const el = document.querySelector('.page[data-page="analysis"]') || frameFor("analysis", "about:blank");
         el.innerHTML = `<div class="hhead"><h1>Analysis</h1></div><main><div id="empty">No finished plays saved yet. Finish a map and its analysis shows up here.</div></main>`;
       } else {
@@ -313,7 +311,7 @@
     ["Edit the overlay layout", "cmd", "editLayout"], ["Move the in-game overlay", "cmd", "moveIngame"], ["Move the LN release window", "cmd", "moveLnBar"],
     ["Preview the hovered map", "preview", ""], ["Rate copies of the hovered map", "page", "tools"], ["Add the hovered map to a practice pack", "tab", "tools:pack"],
     ["Full LN / No LN copy of a map", "tab", "tools:mods"], ["Change a map's background", "tab", "tools:mods"], ["Export a song as .osz", "tab", "tools:pack"],
-    ["Check for updates", "pane", "updates"], ["Report a bug", "page", "report"], ["Analysis of all my plays: what I struggle with", "overview", ""], ["Import my old plays from osu!", "tab", "progress:plays"],
+    ["Check for updates", "pane", "updates"], ["Report a bug", "page", "report"], ["Overall skills: what I struggle with across all my plays", "page", "skills"], ["Import my old plays from osu!", "tab", "progress:plays"],
   ];
   function openPalette() {
     let box = $("#palette");
@@ -376,7 +374,6 @@
       setTimeout(send, 400);
       setTimeout(send, 1200);
     } else if (kind === "preview") previewHovered();
-    else if (kind === "overview") go("analysis", "overview");
     else desk.windowCmd(arg);
   }
   async function previewHovered() {
@@ -408,9 +405,9 @@
     followNewPlay(prev);
   }
   // a new play: if the Analysis page was showing the latest play (or nothing yet), show the new one.
-  // An older play you opened on purpose stays put, and so does the "All my plays" view
+  // An older play you opened on purpose stays put
   function followNewPlay(prev) {
-    if (!lastAt || lastAt === prev || analysisMode !== "play") return;
+    if (!lastAt || lastAt === prev) return;
     const page = document.querySelector('.page[data-page="analysis"]');
     if (!page) return; // not opened yet: it opens on the last play anyway
     if (analysisAt && analysisAt !== prev) return;

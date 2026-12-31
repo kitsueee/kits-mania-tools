@@ -565,5 +565,5 @@
     render();
   })();
   const allBtn = document.getElementById("allPlays");
-  if (allBtn) allBtn.addEventListener("click", () => window.top.postMessage({ kmt: "go", page: "analysis", arg: "overview" }, "*"));
+  if (allBtn) allBtn.addEventListener("click", () => window.top.postMessage({ kmt: "go", page: "skills" }, "*"));
 })();

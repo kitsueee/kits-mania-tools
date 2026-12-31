@@ -570,7 +570,7 @@ function setClickThrough(on) {
 // Settings. The pages load inside it as frames (the preload runs in each), so main's events go to
 // every frame in it ----------
 let hubWin = null, hoverInfo = null;
-const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "tools", "replay", "settings", "report"];
+const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "skills", "tools", "replay", "settings", "report"];
 function hubSend(channel, ...args) {
   if (!hubWin || hubWin.isDestroyed()) return;
   try {
