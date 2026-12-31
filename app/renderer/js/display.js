@@ -960,33 +960,76 @@
     st.dan = null;
     st.map = null;
     st.mapError = null;
-    try {
-      const res = await fetch(`http://${HOST}/files/beatmap/file?cs=${encodeURIComponent(cs)}`, { cache: "no-store" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const text = await res.text();
+    // the map's text: from tosu, tried a few times (just after a map change tosu can still be
+    // loading it), then straight from the Songs folder
+    let text = null, why = "";
+    for (const wait of [0, 400, 900, 1800]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
       if (cs !== st.checksum) return;
-      st.map = E.parseOsu(text);
-      st.mapText = text;
-      const v2 = st.v2 || {};
-      if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "", game: (v2.folders && v2.folders.game) || "", player: (v2.profile && v2.profile.name) || "" });
-      st.pp = null;
-      st.ppSig = null;
-      st.density = density(st.map.notes);
-      st.bpm = mapBpm(text, st.density ? st.density.to : 0);
-      st.sv = null;
       try {
-        st.sv = window.SVRate ? SVRate.rate(text) : null;
-      } catch {}
-      st.breakdown = null;
-      st.pbResult = null;
-      buildPlaybar();
-      requestSkinArt();
-      st.dan = null;
-      requestDan();
-      if (st.playing) newPlay();
-    } catch (e) {
-      if (cs === st.checksum) st.mapError = "Couldn't read this map from tosu.";
+        const res = await fetch(`http://${HOST}/files/beatmap/file?cs=${encodeURIComponent(cs)}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const t = await res.text();
+        if (!/\[HitObjects\]/.test(t)) throw new Error("not a map file");
+        text = t;
+        break;
+      } catch (e) {
+        why = e.message;
+      }
     }
+    if (!text) {
+      const v2 = st.v2 || {};
+      const rel = v2.directPath && v2.directPath.beatmapFile, songs = v2.folders && v2.folders.songs;
+      if (rel && desk.readOsuFile) {
+        try {
+          const sep = songs && songs.includes("\\") ? "\\" : "/";
+          const full = /^([a-z]:[\\/]|\/)/i.test(rel) || !songs ? rel : `${songs.replace(/[\\/]+$/, "")}${sep}${sep === "/" ? rel.replace(/\\/g, "/") : rel}`;
+          const t = new TextDecoder().decode(await desk.readOsuFile(full));
+          if (/\[HitObjects\]/.test(t)) text = t;
+        } catch (e) {
+          why += `; Songs folder: ${e.message}`;
+        }
+      }
+    }
+    if (cs !== st.checksum) return;
+    if (!text) {
+      st.mapError = "Couldn't read this map from tosu.";
+      console.error(`Couldn't read map ${cs} from tosu: ${why}`);
+      st.dirty = true;
+      return;
+    }
+    try {
+      st.map = E.parseOsu(text);
+    } catch (e) {
+      st.mapError = "Couldn't read this map's file.";
+      console.error(`Couldn't parse map ${cs}: ${e.message}`);
+      st.dirty = true;
+      return;
+    }
+    st.mapText = text;
+    const v2 = st.v2 || {};
+    if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "", game: (v2.folders && v2.folders.game) || "", player: (v2.profile && v2.profile.name) || "" });
+    st.pp = null;
+    st.ppSig = null;
+    st.breakdown = null;
+    st.pbResult = null;
+    // the extras: one failing (a strange BPM section, the skin pictures) mustn't lose the map
+    const safely = (what, f) => {
+      try {
+        f();
+      } catch (e) {
+        console.error(`Map ${what}: ${e.message}`);
+      }
+    };
+    safely("density", () => (st.density = density(st.map.notes)));
+    safely("BPM", () => (st.bpm = mapBpm(text, st.density ? st.density.to : 0)));
+    st.sv = null;
+    safely("SV", () => (st.sv = window.SVRate ? SVRate.rate(text) : null));
+    safely("density bar", buildPlaybar);
+    safely("skin", requestSkinArt);
+    st.dan = null;
+    safely("MSD", requestDan);
+    if (st.playing) safely("play", newPlay);
     st.dirty = true;
   }
 

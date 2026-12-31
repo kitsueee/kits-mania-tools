@@ -401,9 +401,21 @@
     lastAt = all.length ? all[all.length - 1].at : null;
   }
   async function refreshHome() {
+    const prev = lastAt;
     await loadHistory();
     showLast();
     showSession();
+    followNewPlay(prev);
+  }
+  // a new play: if the Analysis page was showing the latest play (or nothing yet), show the new one.
+  // An older play you opened on purpose stays put, and so does the "All my plays" view
+  function followNewPlay(prev) {
+    if (!lastAt || lastAt === prev || analysisMode !== "play") return;
+    const page = document.querySelector('.page[data-page="analysis"]');
+    if (!page) return; // not opened yet: it opens on the last play anyway
+    if (analysisAt && analysisAt !== prev) return;
+    analysisAt = lastAt;
+    frameFor("analysis", `analysis.html?at=${lastAt}`);
   }
   desk.on("historyChanged", refreshHome);
   desk.on("playSaved", (at) => at === lastAt && showLast());
