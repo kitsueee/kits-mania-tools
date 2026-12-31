@@ -557,6 +557,7 @@
       };
       const pr = predictionNow();
       st.predAtPlay = { at: endedAt, value: pr };
+      if (st.sv) (rec.sv = st.sv.sv), (rec.svKind = st.sv.kind); // the map's SV, which the prediction learns from
       if (pr) rec.predicted = { acc: pr.acc, lo: pr.lo, hi: pr.hi, mapa: pr.mapa, misses: pr.misses, weak: pr.weak && pr.weak.length ? pr.weak.map((w) => ({ from: Math.round(w.from), to: Math.round(w.to), acc: w.acc, main: w.main })) : undefined };
       const r = await desk.historyAdd(rec);
       if (st.history) st.history.push(rec);
@@ -630,15 +631,16 @@
     const dd = st.dan && st.dan.data;
     if (!st.history || !st.map || !dd || dd.msd == null) return null;
     const keys = st.map.keys;
-    const key = `${st.checksum}|${dd.msd}|${keys}|${st.history.length}`;
+    const key = `${st.checksum}|${dd.msd}|${keys}|${st.history.length}|${st.sv ? st.sv.sv : ""}`;
     if (st.predCache && st.predCache.key === key) return st.predCache.value;
     const model = MFPredict.build(st.history, keys);
-    const value = model.ready ? MFPredict.predict(model, dd.msd, patternCounts()) : null;
+    const svv = st.sv ? { sv: st.sv.sv, kind: st.sv.kind } : null;
+    const value = model.ready ? MFPredict.predict(model, dd.msd, patternCounts(), svv) : null;
     if (value && MFPredict.weakSections) {
       // the parts of the map you'd likely do worst on, in play time (the map's times over the rate)
       const rate = (st.danMods && st.danMods.rate) || 1;
       const pats = st.map.patterns || [];
-      value.weak = MFPredict.weakSections(model, dd.msd, st.map.notes.map((n, i) => ({ t: n.time / rate, p: pats[i] || "stream" })));
+      value.weak = MFPredict.weakSections(model, dd.msd, st.map.notes.map((n, i) => ({ t: n.time / rate, p: pats[i] || "stream" })), { sv: svv });
     }
     st.predCache = { key, value, model };
     return value;
@@ -666,7 +668,8 @@
     const live = st.playing || st.stateNum === 7;
     // before a play, the expected misses too (kept short; the hub's Home page has the rest)
     const miss = !live && !p.outside && p.misses != null ? ` · ${p.misses < 0.5 ? "<1 miss" : `~${Math.round(p.misses)} miss${Math.round(p.misses) === 1 ? "" : "es"}`}` : "";
-    const range = `<span class="was">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · outside your usual difficulty" : ""}${miss}</span>`;
+    const svNote = p.sv && p.sv.lost >= 0.05 ? ` · SV −${p.sv.lost.toFixed(1)}%${p.sv.guess ? " (guess)" : ""}` : "";
+    const range = `<span class="was" title="${p.sv ? `The map's SV (${p.sv.kind.toLowerCase()}) takes about ${p.sv.lost.toFixed(2)}% off${p.sv.guess ? ": a guess until you have 3 plays on maps with SV" : `, from your ${p.sv.plays} plays on ${p.sv.kind.toLowerCase()} maps`}` : ""}">${p.lo.toFixed(1)}–${p.hi.toFixed(1)}%${p.outside ? " · outside your usual difficulty" : ""}${miss}${svNote}</span>`;
     const x = live && st.lastDrawn && st.lastDrawn.d && gameScore(st.lastDrawn.d);
     const diff = x && x.acc != null ? x.acc - p.acc : null;
     const vs = diff != null ? ` <span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(2)}%</span>` : "";
@@ -2529,6 +2532,7 @@
       rate: m.rate || 1,
       bg: st.checksum && st.checksum !== "demo" ? `http://${HOST}/files/beatmap/background?cs=${encodeURIComponent(st.checksum)}` : window.__demoBg || null,
       dan,
+      sv: svName() || null,
       lns: mapLnStats(),
       lnRelease: releaseSummary(x),
       pauses: settings.showPauses !== false ? pauseInfo() : null,

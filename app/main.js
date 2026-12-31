@@ -2015,6 +2015,14 @@ async function scanLibrary() {
   }
 }
 ipcMain.handle("libraryScan", () => scanLibrary());
+// each scanned map's SV rating by its checksum, so older plays (saved before plays kept their SV) count
+ipcMain.handle("svByMd5", () => {
+  const out = {};
+  try {
+    for (const m of library.list()) if (m.md5 && m.sv != null) out[m.md5] = m.svKind ? [m.sv, m.svKind] : m.sv;
+  } catch {}
+  return out;
+});
 ipcMain.handle("libraryInfo", () => ({ ...library.info(), songsKnown: !!songsFolder() }));
 ipcMain.handle("libraryList", () => {
   const lazer = !!settings.lazerAcc;

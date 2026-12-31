@@ -5,10 +5,73 @@
 // It also fits your MAX:300 ratio and your misses per 1000 notes against MSD the same way, finds the
 // parts of a map you'd likely do worst on, and gives each finished play a verdict (too hard / push /
 // comfortable). The page that loads it gets window.MFPredict; node gets module.exports (for tests).
+// SV: what's left of each play after the MSD line (how much better or worse you did than the MSD
+// says) is compared with the map's SV rating (svrate.js), separately for each kind of SV (stutter,
+// stops, teleports, speed changes), since they cost very different amounts. That gives how much
+// accuracy you lose per SV level of that kind, and how much your misses grow. With few SV plays it
+// leans on a guess for each kind (from about 400 plays on SV maps) and says so.
 (function () {
   const FAMILIES = ["stream", "jumpstream", "handstream", "jack", "chordjack", "ln"];
   const HALF_LIFE = 30 * 86400000; // a play a month old counts half
   const MIN_PLAYS = 6;
+  const SV_GUESS = 0.35; // % accuracy per SV level, before you have SV plays of your own
+  const SV_PULL = 3; // the guess counts as this many SV 5 plays
+
+  // the SV rating of a play and its kind: saved with it, or the scanned map's (by checksum)
+  let svMap = null;
+  const KINDS = ["Stutter", "Stops", "Teleports", "Speed changes"];
+  // % per SV level for each kind before you have plays of it: from about 400 plays on SV maps
+  // (stutter is mostly readable, teleports cost the most)
+  const KIND_GUESS = { Stutter: 0.17, Stops: 0.8, Teleports: 2.7, "Speed changes": 0.85 };
+  const kindOf = (k) => (KINDS.includes(k) ? k : "Speed changes");
+  function svOf(p) {
+    if (p.sv != null) return p.sv;
+    const x = svMap && p.checksum ? svMap[p.checksum] : null;
+    return x == null ? null : Array.isArray(x) ? x[0] : x;
+  }
+  function svKindOf(p) {
+    if (p.svKind != null) return kindOf(p.svKind);
+    const x = svMap && p.checksum ? svMap[p.checksum] : null;
+    return kindOf(Array.isArray(x) ? x[1] : "");
+  }
+  function loadSV() {
+    if (typeof window === "undefined" || !window.desk || !window.desk.svByMd5) return Promise.resolve();
+    return window.desk.svByMd5().then((m) => { svMap = m || {}; }).catch(() => {});
+  }
+  if (typeof window !== "undefined") loadSV();
+
+  // accuracy lost per SV level (k) and log-misses gained per SV level (km), from the residuals:
+  // first for all SV together (pulled toward the guess), then for each kind (pulled toward that)
+  function svFit(usable, w, overall, missLine) {
+    const rows = [];
+    for (const p of usable) {
+      const v = svOf(p);
+      if (v == null || v < 1) continue;
+      const wt = w(p);
+      const r = p.acc - (overall.a + overall.b * p.dan.msd);
+      let rm = null;
+      const c = p.counts;
+      if (missLine && Array.isArray(c) && c.length >= 6) {
+        const n = c[0] + c[1] + c[2] + c[3] + c[4] + c[5];
+        if (n >= 50) rm = Math.log1p((c[5] / n) * 1000) - (missLine.a + missLine.b * p.dan.msd);
+      }
+      rows.push({ v, wt, r, rm, kind: svKindOf(p) });
+    }
+    const prior = SV_PULL * 25; // SV_PULL plays at SV 5
+    const fitK = (list, k0, m0) => {
+      let xx = 0, xy = 0, mxx = 0, mxy = 0;
+      for (const q of list) {
+        xx += q.wt * q.v * q.v;
+        xy += q.wt * q.v * -q.r;
+        if (q.rm != null) (mxx += q.wt * q.v * q.v), (mxy += q.wt * q.v * q.rm);
+      }
+      return { k: Math.max(0, (xy + prior * k0) / (xx + prior)), km: Math.max(0, (mxy + prior * m0) / (mxx + prior)), plays: list.length };
+    };
+    const all = fitK(rows, SV_GUESS, 0.08);
+    const kinds = {};
+    for (const kd of KINDS) kinds[kd] = fitK(rows.filter((q) => q.kind === kd), KIND_GUESS[kd], all.km);
+    return { k: all.k, km: all.km, kinds, plays: rows.length, guess: rows.length < 3 };
+  }
 
   // weighted least squares with a pull (ridge) toward slope b0
   function fit(points, b0, pull) {
@@ -43,7 +106,9 @@
       if (pts.length >= 4) fams[k] = fit(pts, overall.b, 4);
     }
     const xs = usable.map((p) => p.dan.msd);
-    return { ready: true, keys, plays: usable.length, overall, fams, xmin: Math.min(...xs), xmax: Math.max(...xs), ...countLines(usable, w) };
+    const lines = countLines(usable, w);
+    const sv = svFit(usable, w, overall, lines.miss);
+    return { ready: true, keys, plays: usable.length, overall, fams, xmin: Math.min(...xs), xmax: Math.max(...xs), ...lines, sv };
   }
 
   // MAX:300 ratio and misses per 1000 notes against MSD, from the plays' judgement counts
@@ -72,8 +137,9 @@
     return Math.max(model.xmin - 1, Math.min(model.xmax + 1, (t - model.overall.a) / model.overall.b));
   }
 
-  // counts: { family: notes } for the map; msd: the map's MSD at the rate you'll play it
-  function predict(model, msd, counts) {
+  // counts: { family: notes } for the map; msd: the map's MSD at the rate you'll play it;
+  // sv: the map's SV rating (svrate.js), when known
+  function predict(model, msd, counts, sv) {
     if (!model || !model.ready || msd == null) return null;
     // the lines only hold near what you've played: past that they're held at the edge, less sure
     const lo = model.xmin - 1.5, hi = model.xmax + 1.5;
@@ -91,21 +157,34 @@
       sd += c * f.sd;
       parts.push({ k, n: c, acc: v, fromPattern: !!model.fams[k] });
     }
-    const extra = countsAt(model, msd, n);
+    const svx = svEffect(model, sv);
+    const extra = countsAt(model, msd, n, svx);
     if (!n) {
-      const v = Math.min(100, model.overall.a + model.overall.b * msd);
-      const sp = model.overall.sd + far * 0.5;
-      return { acc: v, lo: v - sp, hi: Math.min(100, v + sp), parts: [], plays: model.plays, outside, ...extra };
+      const v = Math.min(100, model.overall.a + model.overall.b * msd) - svx.acc;
+      const sp = model.overall.sd + far * 0.5 + svx.spread;
+      return { acc: v, lo: v - sp, hi: Math.min(100, v + sp), parts: [], plays: model.plays, outside, sv: svx.info, ...extra };
     }
-    const acc = sum / n, spread = sd / n + far * 0.5;
-    return { acc, lo: Math.max(0, acc - spread), hi: Math.min(100, acc + spread), parts, plays: model.plays, outside, ...extra };
+    const acc = sum / n - svx.acc, spread = sd / n + far * 0.5 + svx.spread;
+    if (svx.acc) for (const p of parts) p.acc -= svx.acc;
+    return { acc, lo: Math.max(0, acc - spread), hi: Math.min(100, acc + spread), parts, plays: model.plays, outside, sv: svx.info, ...extra };
   }
   // expected MAX:300 ratio, and misses (per 1000 notes, and in all when the note count is known)
-  function countsAt(model, msd, notes) {
+  // how much a map's SV takes off: accuracy, a little more spread, and log-misses added
+  // sv: the SV rating, or { sv, kind }
+  function svEffect(model, sv) {
+    const m = model && model.sv;
+    const v = sv && typeof sv === "object" ? sv.sv : sv;
+    if (!m || !(v >= 1)) return { acc: 0, spread: 0, miss: 0, info: null };
+    const kind = kindOf(sv && typeof sv === "object" ? sv.kind : "");
+    const f = (m.kinds && m.kinds[kind]) || m;
+    const acc = Math.min(25, f.k * v); // past a quarter off, the number means little
+    return { acc, spread: acc * 0.35, miss: f.km * v, info: { sv: v, kind, lost: acc, plays: f.plays, guess: m.guess } };
+  }
+  function countsAt(model, msd, notes, svx) {
     const out = {};
     if (model.mapa) out.mapa = Math.exp(lineAt(model.mapa, msd));
     if (model.miss) {
-      out.missPer1k = Math.max(0, Math.expm1(lineAt(model.miss, msd)));
+      out.missPer1k = Math.max(0, Math.expm1(lineAt(model.miss, msd) + ((svx && svx.miss) || 0)));
       if (notes) out.misses = (out.missPer1k * notes) / 1000;
     }
     return out;
@@ -134,7 +213,8 @@
       b.c[x.p] = (b.c[x.p] || 0) + 1;
     }
     const avg = notes.length / count;
-    const whole = predict(model, msd, countBy(notes));
+    const whole = predict(model, msd, countBy(notes), opts.sv);
+    const svLoss = svEffect(model, opts.sv).acc;
     const lo = model.xmin - 1.5, hi = model.xmax + 1.5;
     const rows = bins.map((b, i) => {
       if (b.n < Math.max(8, avg * 0.25)) return null; // breaks and near-empty parts
@@ -146,7 +226,7 @@
         s += c * Math.min(100, f.a + f.b * m);
       }
       const main = Object.entries(b.c).sort((x, y) => y[1] - x[1])[0][0];
-      return { i, from: t0 + i * size, to: t0 + (i + 1) * size, acc: s / b.n, notes: b.n, main, density: b.n / avg };
+      return { i, from: t0 + i * size, to: t0 + (i + 1) * size, acc: s / b.n - svLoss, notes: b.n, main, density: b.n / avg };
     });
     const ok = rows.filter(Boolean).filter((r) => !whole || r.acc < whole.acc - 0.05).sort((a, b) => a.acc - b.acc).slice(0, max);
     ok.sort((a, b) => a.i - b.i);
@@ -230,7 +310,7 @@
   const missText = (m) => (m == null ? "" : m < 0.5 ? "under 1 miss" : `about ${Math.round(m)} miss${Math.round(m) === 1 ? "" : "es"}`);
   const ratio = (r) => (r == null ? "–" : `${r >= 10 ? Math.round(r) : r.toFixed(1)}:1`);
 
-  const api = { build, predict, level, weakSections, verdict, verdictHTML, weakLabel, ratio, missText, clock, PAT_NAME, VERDICT_RULES, VERDICTS, FAMILIES, MIN_PLAYS };
+  const api = { build, predict, loadSV, svOf, svKindOf, level, weakSections, verdict, verdictHTML, weakLabel, ratio, missText, clock, PAT_NAME, VERDICT_RULES, VERDICTS, FAMILIES, MIN_PLAYS };
   if (typeof window !== "undefined") window.MFPredict = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -323,9 +323,10 @@
     const notes = data && data.notes && data.patterns ? data.notes.map((n, i) => ({ t: n[0] / (data.rate || 1), p: CODE[data.patterns[i]] || "stream" })) : null;
     const counts = {};
     if (notes) for (const n of notes) counts[n.p] = (counts[n.p] || 0) + 1;
-    const p = MFPredict.predict(model, msd, notes ? counts : null);
+    const sv = MFPredict.svOf ? { sv: MFPredict.svOf(rec), kind: MFPredict.svKindOf(rec) } : null;
+    const p = MFPredict.predict(model, msd, notes ? counts : null, sv);
     if (!p || p.outside) return {};
-    return { mapa: p.mapa, misses: notes ? p.misses : null, weak: notes ? MFPredict.weakSections(model, msd, notes) : [] };
+    return { mapa: p.mapa, misses: notes ? p.misses : null, weak: notes ? MFPredict.weakSections(model, msd, notes, { sv }) : [] };
   }
   function renderVerdict(more) {
     const box = $("#verdictBox");

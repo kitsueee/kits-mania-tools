@@ -25,7 +25,7 @@
   window.renderBanner = async (d) => {
     const root = document.getElementById("banner");
     const names = d.names;
-    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`]
+    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, !d.dan && d.sv && `<span class="chip" style="color:#7cc4ff">${esc(d.sv)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`]
       .filter(Boolean)
       .join("");
     let dan = "";

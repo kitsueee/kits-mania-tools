@@ -37,7 +37,7 @@
   function prediction(m) {
     if (preds.has(m)) return preds.get(m);
     const md = model(m.keys);
-    const p = !md || !md.ready || m.msd == null ? null : MFPredict.predict(md, m.msd, m.patterns);
+    const p = !md || !md.ready || m.msd == null ? null : MFPredict.predict(md, m.msd, m.patterns, m.sv != null ? { sv: m.sv, kind: m.svKind } : null);
     preds.set(m, p);
     return p;
   }

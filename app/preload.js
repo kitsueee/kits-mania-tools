@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("desk", {
   historyRates: () => ipcRenderer.invoke("historyRates"),
   overviewData: (o) => ipcRenderer.invoke("overviewData", o),
   skinList: () => ipcRenderer.invoke("skinList"),
+  svByMd5: () => ipcRenderer.invoke("svByMd5"),
   lazerSkinInfo: (name) => ipcRenderer.invoke("lazerSkinInfo", name),
   lazerSkinFile: (name, rel) => ipcRenderer.invoke("lazerSkinFile", name, rel),
   lazerSkinStatus: () => ipcRenderer.invoke("lazerSkinStatus"),
