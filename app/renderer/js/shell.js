@@ -71,10 +71,37 @@
       } else if (document.activeElement !== el) el.value = v ?? "";
     }
     $("#tosuPath").textContent = settings.tosuPath || "Not set";
+    if ($("#deafenKeyShow") && !recordingKey) $("#deafenKeyShow").textContent = settings.deafenKey || "Not set";
     buildTags();
     const ta = $("#tpl");
     if (ta && document.activeElement !== ta) ta.value = settings.discordTemplate || window.MF.defaultTemplate;
     tplPreview();
+  }
+
+  // auto deafen's key combo: the next combo pressed (with Ctrl, Alt or Shift) is saved
+  let recordingKey = false;
+  const KEY_NAMES = { " ": "Space", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", PageUp: "PageUp", PageDown: "PageDown", Pause: "Pause", ScrollLock: "ScrollLock", Insert: "Insert", Delete: "Delete", Home: "Home", End: "End" };
+  function recordDeafenKey() {
+    const show = $("#deafenKeyShow");
+    recordingKey = true;
+    show.textContent = "Press the combo now (Esc to cancel)…";
+    const on = async (e) => {
+      if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.removeEventListener("keydown", on, true);
+      recordingKey = false;
+      if (e.key === "Escape") return (show.textContent = settings.deafenKey);
+      let k = KEY_NAMES[e.key] || (/^F\d{1,2}$/.test(e.key) ? e.key : /^Numpad\d$/.test(e.code) ? e.code.replace("Numpad", "Numpad") : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : null);
+      const combo = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", k].filter(Boolean).join("+");
+      if (!k || !(await desk.deafenKeyOk(combo))) {
+        show.textContent = `${combo || e.key} can't be used: hold Ctrl, Alt or Shift and press a letter, number, F-key, or End/Home/Insert/Pause…`;
+        return setTimeout(() => (show.textContent = settings.deafenKey), 4000);
+      }
+      set({ deafenKey: combo });
+      show.textContent = combo;
+    };
+    window.addEventListener("keydown", on, true);
   }
 
   // the Discord message editor: insert fields where the cursor is, preview as you type
@@ -147,6 +174,9 @@
       return tplPreview();
     }
     if (el.dataset && el.dataset.key === "discordMinAcc") return set({ discordMinAcc: Math.max(0, Math.min(100, +el.value || 0)) });
+    if (el.dataset && el.dataset.key === "deafenAcc") return set({ deafenAcc: Math.max(0, Math.min(100, +el.value || 0)) });
+    if (el.dataset && el.dataset.key === "deafenAt") return set({ deafenAt: Math.max(0, Math.min(100, Math.round(+el.value || 0))) });
+    if (el.dataset && el.dataset.key === "deafenMinLen") return set({ deafenMinLen: Math.max(0, Math.min(3600, Math.round(+el.value || 0))) });
     if (el.dataset && el.dataset.key === "tosuHost") {
       const v = el.value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
       if (v && v !== settings.tosuHost) {
@@ -218,6 +248,11 @@
       $("#tpl").value = window.MF.defaultTemplate;
       set({ discordTemplate: "" });
       tplPreview();
+    } else if (name === "deafenRecord") recordDeafenKey();
+    else if (name === "deafenTest") {
+      const r = desk.deafen ? await desk.deafen("test") : "failed";
+      $("#deafenKeyShow").textContent = r === "ok" ? `${settings.deafenKey}: pressed. Discord should have deafened you (press Test again to undo)` : r === "bad-key" ? "That combo can't be pressed: use Ctrl, Alt or Shift with a key" : "Couldn't press it (Windows only)";
+      setTimeout(() => ($("#deafenKeyShow").textContent = settings.deafenKey), 5000);
     } else if (name === "discordTest") settingsOnly ? desk.windowCmd("postDiscordMain") : postDiscord(false);
     else if (name === "discordHelp") desk.openExternal("https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks");
   }
@@ -501,7 +536,7 @@
     const s = {
       tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
       mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
-      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, look: "full", starRating: "stable", showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, hubOnStart: true, toolsRefresh: true, theme: "lavender", baseTheme: "dark", ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: false, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, pbAccStyle: "line", discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85), igPlace: "free", igMargin: 16, igMap: false, igMsd: false, igBpm: false, igDensity: false, replayVault: true,
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, look: "full", autoDeafen: false, deafenKey: "Ctrl+Alt+Shift+End", deafenAt: 70, deafenPace: "fc", deafenAcc: 98, deafenUndo: "break", deafenMinLen: 30, starRating: "stable", showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, hubOnStart: true, toolsRefresh: true, theme: "lavender", baseTheme: "dark", ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: false, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, pbAccStyle: "line", discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85), igPlace: "free", igMargin: 16, igMap: false, igMsd: false, igBpm: false, igDensity: false, replayVault: true,
     };
     return {
       getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),

@@ -31,6 +31,12 @@
     lazerAcc: false,
     lazerSkinPath: "",
     look: "full",
+    autoDeafen: false,
+    deafenAt: 70,
+    deafenPace: "fc",
+    deafenAcc: 98,
+    deafenUndo: "break",
+    deafenMinLen: 30,
     starRating: "stable",
     showCleared: true,
     showMulti: true,
@@ -1034,6 +1040,8 @@
   }
 
   function newPlay() {
+    st.deafen = { broken: false, want: false };
+    if (settings.autoDeafen && IS_MAIN_VIEW && window.desk && desk.deafen) desk.deafen("prep").catch(() => {});
     st.maxLive = 0;
     st.pauses = { count: 0, ms: 0, since: 0 };
     st.paused = false;
@@ -1991,6 +1999,50 @@
     </div>`;
   }
 
+  // ---- auto deafen (Settings → Discord): past a point in the map while you're on pace, the app
+  // presses your Discord Toggle Deafen keybind, and presses it again when the map ends, you fail,
+  // quit or restart, or (if set) as soon as you're off pace. Once off pace, not again that attempt.
+  function onPace(g) {
+    const c = g.counts;
+    if (settings.deafenPace === "ss") return c[2] + c[3] + c[4] + c[5] === 0;
+    if (settings.deafenPace === "fc") return c[5] === 0;
+    if (settings.deafenPace === "acc") return g.acc >= (+settings.deafenAcc || 0);
+    if (settings.deafenPace === "pb") {
+      const b = st.bestFor && st.bestFor.data;
+      return !b || b.acc == null || g.acc > b.acc;
+    }
+    return false;
+  }
+  function autoDeafen(now) {
+    if (!IS_MAIN_VIEW || !window.desk || !desk.deafen) return;
+    if (now - (autoDeafen.last || 0) < 150) return;
+    autoDeafen.last = now;
+    const dz = st.deafen || (st.deafen = { broken: false, want: false });
+    let want = false;
+    const d = st.v2;
+    if (settings.autoDeafen && st.playing && st.stateNum === 2 && st.density && d && !st.playFailed) {
+      const rate = (st.danMods && st.danMods.rate) || 1;
+      const len = (st.density.to - st.density.from) / rate;
+      const g = gameScore(d, true);
+      if (!g) want = dz.want; // a moment without numbers from tosu: nothing changes
+      else if (len >= (+settings.deafenMinLen || 0) * 1000) {
+        const pace = onPace(g);
+        const done = ((songNow() - st.density.from) / (st.density.to - st.density.from)) * 100;
+        if (dz.want) {
+          // deafened: stay until the map ends, or until off pace (then not again this attempt)
+          want = settings.deafenUndo === "end" || pace;
+          if (!want) dz.broken = true;
+        } else want = !dz.broken && pace && done >= (+settings.deafenAt || 0);
+      }
+    }
+    if (want === dz.want) return;
+    dz.want = want;
+    desk.deafen(want).then((on) => {
+      st.deafened = !!on;
+      document.body.classList.toggle("deafened", st.deafened);
+    }).catch(() => {});
+  }
+
   // runs 20 times a second while playing, 4 times a second otherwise (no loop at the screen's refresh rate)
   function frame() {
     setTimeout(frame, st.playing ? 50 : 250);
@@ -2011,6 +2063,7 @@
       frame.lastFit = now;
       fitApp(false);
     }
+    autoDeafen(now);
     sendLnBar(now);
     sendIngame(now);
     sendHover(now);

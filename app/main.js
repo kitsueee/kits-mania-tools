@@ -92,6 +92,14 @@ const DEFAULTS = {
   replayFolder: "",
   osuFolder: "", // the osu! folder picked for importing old plays (tosu tells it otherwise)
   look: "full", // the overlay: everything, or the small card
+  // auto deafen: presses Discord's Toggle Deafen keybind late in a map while you're on pace
+  autoDeafen: false,
+  deafenKey: "Ctrl+Alt+Shift+End", // the same combo as Discord's Settings → Keybinds → Toggle Deafen
+  deafenAt: 70, // % of the map
+  deafenPace: "fc", // ss | fc | pb | acc
+  deafenAcc: 98, // for "acc"
+  deafenUndo: "break", // break: undeafen as soon as you're off pace; end: only when the map ends
+  deafenMinLen: 30, // seconds: shorter maps are left alone
   lazerSkinPath: "", // a skin folder or .osk to use for lazer's long note pictures
   lazerFolder: "", // osu!lazer's folder, when it isn't the usual %APPDATA%\osu
   replaySkin: "", // the skin the Replay renderer uses: one in osu!'s Skins folder, or "" for osu!'s current skin
@@ -1203,6 +1211,78 @@ function refreshOsu() {
   if (settings.toolsRefresh === false) return Promise.resolve("off");
   return osuKeys("{F5}");
 }
+// ---------- auto deafen: presses your Discord Toggle Deafen keybind ----------
+// Discord doesn't let other apps deafen you, but its keybinds react to pressed keys. A PowerShell
+// is kept waiting while auto deafen is on, so pressing is instant and starting one mid-play can't
+// stutter the game. The keys go to whatever is in front (osu!), so the combo must not be one osu!
+// uses: none of your mania keys.
+let keyer = null;
+function keyerStart() {
+  if (process.platform !== "win32") return null;
+  if (keyer && keyer.exitCode == null && !keyer.killed) return keyer;
+  const script = `Add-Type -AssemblyName System.Windows.Forms
+while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }; try { [System.Windows.Forms.SendKeys]::SendWait($l); [Console]::Out.WriteLine('ok') } catch { [Console]::Out.WriteLine('err') } }`;
+  try {
+    keyer = require("child_process").spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    keyer.on("error", () => (keyer = null));
+    keyer.on("exit", () => (keyer = null));
+  } catch {
+    keyer = null;
+  }
+  return keyer;
+}
+function keyerStop() {
+  if (keyer) {
+    try { keyer.stdin.end(); keyer.kill(); } catch {}
+    keyer = null;
+  }
+}
+// "Ctrl+Alt+Shift+End" in SendKeys' spelling: ^%+{END}
+const SENDKEYS = { end: "{END}", home: "{HOME}", insert: "{INSERT}", delete: "{DELETE}", pageup: "{PGUP}", pagedown: "{PGDN}", pause: "{BREAK}", scrolllock: "{SCROLLLOCK}", up: "{UP}", down: "{DOWN}", left: "{LEFT}", right: "{RIGHT}", space: " ", tab: "{TAB}", enter: "{ENTER}", backspace: "{BACKSPACE}", escape: "{ESC}" };
+function sendKeysOf(combo) {
+  const parts = String(combo || "").split("+").map((x) => x.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  let mods = "", key = null;
+  for (const x of parts) {
+    const l = x.toLowerCase();
+    if (l === "ctrl" || l === "control") mods += "^";
+    else if (l === "alt") mods += "%";
+    else if (l === "shift") mods += "+";
+    else if (/^f([1-9]|1[0-6])$/.test(l)) key = `{${l.toUpperCase()}}`;
+    else if (SENDKEYS[l]) key = SENDKEYS[l];
+    else if (/^[a-z0-9]$/.test(l)) key = l;
+    else if (/^num(pad)?\s*([0-9])$/.test(l)) key = `{NUMPAD${l.slice(-1)}}`;
+    else return null;
+  }
+  return key && mods ? mods + key : null; // a plain key alone would land in osu! as a press
+}
+let deafened = false; // only what this app did: it can't see Discord's own state
+function pressDeafen() {
+  const k = sendKeysOf(settings.deafenKey);
+  const p = k && keyerStart();
+  if (!p) return false;
+  try {
+    p.stdin.write(k + "\n");
+    return true;
+  } catch {
+    return false;
+  }
+}
+ipcMain.handle("deafen", (_e, want) => {
+  if (want === "prep") return settings.autoDeafen ? !!keyerStart() : false;
+  if (want === "test") return pressDeafen() ? "ok" : sendKeysOf(settings.deafenKey) ? "failed" : "bad-key";
+  want = !!want;
+  if (want && !settings.autoDeafen) want = false;
+  if (want === deafened) return deafened;
+  if (pressDeafen()) deafened = want;
+  return deafened;
+});
+app.on("will-quit", () => {
+  if (deafened) pressDeafen(); // don't leave you deafened
+  setTimeout(keyerStop, 200);
+});
+ipcMain.handle("deafenKeyOk", (_e, combo) => !!sendKeysOf(combo));
+
 // switches to osu! and presses keys there (SendKeys syntax), in song select only
 function osuKeys(keys) {
   return new Promise((resolve) => {
