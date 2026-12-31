@@ -231,7 +231,6 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    if (b.id === "toLast") return window.top.postMessage({ kmt: "go", page: "analysis", arg: "last" }, "*");
     if (b.dataset.k) (view.keys = +b.dataset.k), buildKeys(), render();
     else if (b.parentElement.id === "range") {
       for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
