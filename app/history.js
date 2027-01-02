@@ -67,7 +67,7 @@ function add(rec, localPrev) {
   checkPartial(rec);
   load();
   // the same play from a second window, or sent twice
-  if (plays.some((p) => sameChart(p, rec) && Math.abs(p.at - rec.at) < 20000 && p.stableAcc === rec.stableAcc)) return { dup: true, pb: pbInfo(rec), session: session() };
+  if (plays.some((p) => sameChart(p, rec) && Math.abs(p.at - rec.at) < 20000 && p.stableAcc === rec.stableAcc)) return { dup: true, pb: pbInfo(rec), session: session(rec.mode) };
   const lazer = rec.lazerAcc != null;
   let prev = bestBefore(rec);
   if (localPrev != null && rec.lazerAcc == null && (prev == null || localPrev > prev)) prev = localPrev;
@@ -79,7 +79,7 @@ function add(rec, localPrev) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, JSON.stringify(rec) + "\n");
   } catch {}
-  return { pb: pbInfo(rec), session: session() };
+  return { pb: pbInfo(rec), session: session(rec.mode) };
 }
 
 // the whole file written again (oldest first), through a temporary file so a crash can't cut it short
@@ -165,8 +165,10 @@ function best(checksum, rate, lazer, local) {
   return b ? { ...b, plays: n } : null;
 }
 
-function session() {
-  const s = load().filter((p) => p.at >= sessionStart);
+// this session's plays of one mode (mania unless given: standard plays don't mix into mania's average)
+function session(mode) {
+  const m = mode || "mania";
+  const s = load().filter((p) => p.at >= sessionStart && (p.mode || "mania") === m);
   if (!s.length) return { plays: 0, since: sessionStart };
   const accs = s.map((p) => p.acc).filter((a) => a != null);
   const top = s.reduce((a, p) => (p.acc != null && (!a || p.acc > a.acc) ? p : a), null);

@@ -200,7 +200,7 @@
     let map=null;try{map=window.StdCore.parse(st.map.text,{hr:!!(mods&16),ez:!!(mods&2),rate});}catch(e){setLog(`Couldn't read the beatmap: ${e.message}`,true);return;}
     if(!map){setLog("This replay is osu!standard, but the beatmap isn't.",true);return;}
     const frames=core.stdFrames(st.replay);let judged=null;
-    try{judged=window.StdCore.judge(map,frames,{rate});}catch(e){setLog(`Couldn't judge the replay: ${e.message}`,true);}
+    try{judged=window.StdCore.judge(map,frames,{rate,mods});}catch(e){setLog(`Couldn't judge the replay: ${e.message}`,true);}
     st.std=window.MFReplayStd.build(map,judged,frames,st.map.text);
     // hitsounds: a sound for each circle or slider head the player hit
     const notes=st.map.notes,noteAt=t=>{let lo=0,hi=notes.length;while(lo<hi){const m=(lo+hi)>>1;if(notes[m].start<t)lo=m+1;else hi=m;}return lo<notes.length&&notes[lo].start===t?lo:-1;};

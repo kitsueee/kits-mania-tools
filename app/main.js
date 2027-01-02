@@ -882,8 +882,45 @@ function onExact(at, patch) {
     }
   }, 1500);
 }
-const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact });
-const wantsReplay = (data) => !data.holds || !(data.exact || data.exactTried) || (settings.replayVault !== false && !data.vaultFile);
+// an osu!standard play's replay judged again (stdcore.js): every click's position and timing, per-key
+// accuracy and aim. null when the map can't be found, or our judging lands more than 2% away from
+// osu!'s own accuracy for the replay (gimmick maps can)
+const StdCore = require("./renderer/js/stdcore.js");
+async function stdMapText(rec, data) {
+  const ok = (bytes) => crypto.createHash("md5").update(bytes).digest("hex") === String(rec.checksum).toLowerCase();
+  const tryFile = async (f) => {
+    if (!f) return null;
+    try {
+      const b = await fs.promises.readFile(f);
+      return ok(b) ? b.toString("utf8") : null;
+    } catch {
+      return null;
+    }
+  };
+  let t = await tryFile(data.mapFile);
+  if (t) return t;
+  try {
+    const idx = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "beatmap-index.json"), "utf8"));
+    t = await tryFile(idx.entries && idx.entries[String(rec.checksum).toLowerCase()]);
+  } catch {}
+  return t;
+}
+async function stdJudge(rec, data, bytes) {
+  const r = StdCore.readOsr(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), holdsMod.replayCore().lzmaDecompress);
+  if (!r || String(r.beatmapHash).toLowerCase() !== String(rec.checksum).toLowerCase()) return null;
+  const text = await stdMapText(rec, data);
+  if (!text) return null;
+  const map = StdCore.parse(text, { hr: !!r.hr, ez: !!r.ez });
+  if (!map) return null;
+  const res = StdCore.judge(map, r.frames, { mods: r.mods });
+  const c = r.counts, n = c[0] + c[1] + c[2] + c[3];
+  const real = n ? ((300 * c[0] + 100 * c[1] + 50 * c[2]) / (300 * n)) * 100 : null;
+  if (real == null || !(Math.abs(res.acc - real) <= 2)) return null;
+  const std = { hits: res.hits, counts: res.counts, acc: res.acc, ur: res.ur, mean: res.mean, keys: res.keys, misses: res.misses, aim: res.aim, maxCombo: res.maxCombo, objects: res.objects.map((o) => ({ i: o.i, j: o.j, hit: o.hit })), radius: map.radius, relax: !!res.relax };
+  return { std, rec: { stdKeys: res.keys, aim: res.aim, ur: rec.ur != null ? rec.ur : res.ur, exact: true } };
+}
+const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact, stdJudge });
+const wantsReplay = (data) => (data.mode === "osu" ? !(data.std || data.stdTried) : !data.holds || !(data.exact || data.exactTried)) || (settings.replayVault !== false && !data.vaultFile);
 // the .osu file of a map from its checksum: the library's list, or the map open in osu! now
 async function mapFileFor(checksum) {
   const cs = String(checksum || "").toLowerCase();
@@ -897,6 +934,12 @@ async function mapFileFor(checksum) {
       if (crypto.createHash("md5").update(await fs.promises.readFile(currentMap.file)).digest("hex") === cs) return currentMap.file;
     } catch {}
   }
+  // every map in Songs (standard ones too, which the Library leaves out), from the beatmap index
+  try {
+    const idx = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "beatmap-index.json"), "utf8"));
+    const f = idx.entries && idx.entries[cs];
+    if (f && fs.existsSync(f)) return f;
+  } catch {}
   return null;
 }
 ipcMain.handle("vaultInfo", () => ({ on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir }));
@@ -918,19 +961,34 @@ ipcMain.handle("vaultPick", async (e) => {
   return { on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir };
 });
 // reads a replay from the vault (the folder now, or one it was in before), and finds its map
+// the map's checksum from an .osr's header (any mode): mode byte, version, then the checksum string
+function osrMapHash(b) {
+  try {
+    let p = 5;
+    if (b[p++] !== 0x0b) return null;
+    let len = 0, shift = 0, x;
+    do {
+      x = b[p++];
+      len |= (x & 0x7f) << shift;
+      shift += 7;
+    } while (x & 0x80);
+    const h = b.slice(p, p + len).toString("latin1").toLowerCase();
+    return /^[0-9a-f]{32}$/.test(h) ? h : null;
+  } catch {
+    return null;
+  }
+}
 ipcMain.handle("readVaultReplay", async (_e, file) => {
   const full = path.resolve(String(file || ""));
   const roots = [vaultRoot(), vaultDefault(), ...(settings.replayVaultOld || [])].map((d) => path.resolve(String(d)));
   if (path.extname(full).toLowerCase() !== ".osr" || !roots.some((d) => full.startsWith(d + path.sep))) throw new Error("That replay isn't in the replay vault.");
   const bytes = await fs.promises.readFile(full);
-  let hash = null;
-  try {
-    hash = holdsMod.parseOsr(bytes).beatmapHash;
-  } catch {}
-  return { bytes: new Uint8Array(bytes), name: path.basename(full), map: await mapFileFor(hash) };
+  return { bytes: new Uint8Array(bytes), name: path.basename(full), map: await mapFileFor(osrMapHash(bytes)) };
 });
 ipcMain.handle("playSave", async (_e, at, data) => {
   if (!isFinite(+at) || !data || typeof data !== "object") return false;
+  // a standard play keeps the map's file, to judge its replay against later
+  if (data.mode === "osu" && !data.mapFile && currentMap && currentMap.file) data.mapFile = currentMap.file;
   await savePlay(at, data);
   if (wantsReplay(data)) holdsJob.watch(at);
   return true;
@@ -941,7 +999,7 @@ ipcMain.handle("playLoad", async (_e, at) => {
   if (rec && rec.partial) return null;
   const data = await loadPlay(at);
   // a play that missed its replay: look again now (an open analysis updates when it's found)
-  if (data && wantsReplay(data) && Array.isArray(data.notes)) holdsJob.fill(at).catch(() => {});
+  if (data && wantsReplay(data) && (Array.isArray(data.notes) || data.mode === "osu")) holdsJob.fill(at).catch(() => {});
   return data;
 });
 ipcMain.handle("historyGet", (_e, at) => history.all().find((p) => p.at === +at) || null);

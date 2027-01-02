@@ -100,9 +100,49 @@ async function vaultCopy(root, rec, file) {
   return to;
 }
 
-function create({ replayDirs, history, load, save, vaultDir, exact, onExact }) {
+function create({ replayDirs, history, load, save, vaultDir, exact, onExact, stdJudge }) {
   const busy = new Set();
   const watching = new Map();
+
+  // an osu!standard play: its replay is judged again (stdcore.js, through stdJudge from main.js) for
+  // where each click landed, per-key accuracy and aim; the replay is also kept in the vault
+  async function fillStd(at, data) {
+    const root = vaultDir ? vaultDir() : null;
+    const needStd = !!stdJudge && !data.std && !data.stdTried;
+    const needVault = !!root && !(data.vaultFile && (await sameFile(data.vaultFile, data.vaultSize)));
+    if (!needStd && !needVault) return "has";
+    const all = history.all();
+    const rec = all.find((p) => p.at === at);
+    if (!rec || !rec.checksum || rec.partial) return "skip";
+    const next = all.filter((p) => p.checksum === rec.checksum && p.at > at).sort((a, b) => a.at - b.at)[0];
+    const found = await findReplay(replayDirs(), rec.checksum, at - 5000, Math.min(next ? next.at - 1000 : Infinity, at + 30 * 60 * 1000));
+    if (!found) return "none";
+    const bytes = await fs.promises.readFile(found.file);
+    data.replay = true;
+    if (needStd) {
+      let x = null;
+      try {
+        x = await stdJudge(rec, data, bytes);
+      } catch (e) {
+        console.warn("standard replay", at, e && e.message);
+      }
+      if (x) {
+        data.std = x.std;
+        data.exact = true;
+        if (onExact) onExact(at, x.rec);
+      } else data.stdTried = true;
+    }
+    if (needVault) {
+      try {
+        data.vaultFile = await vaultCopy(root, rec, found.file);
+        data.vaultSize = bytes.byteLength;
+      } catch (e) {
+        console.warn("replay vault", at, e && e.message);
+      }
+    }
+    await save(at, data);
+    return "ok";
+  }
 
   // returns "ok" (hold times added), "has" (already there), "none" (no replay yet) or "skip"
   async function fill(at) {
@@ -111,6 +151,7 @@ function create({ replayDirs, history, load, save, vaultDir, exact, onExact }) {
     busy.add(at);
     try {
       const data = await load(at);
+      if (data && data.mode === "osu") return await fillStd(at, data);
       if (!data || !Array.isArray(data.notes) || !data.keys) return "skip";
       const root = vaultDir ? vaultDir() : null;
       const needHolds = !(data.holds && data.holds.some((h) => h && h.length));
