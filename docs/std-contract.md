@@ -121,3 +121,16 @@ When the replay's mode byte is 0, the renderer switches to std drawing (playfiel
 circles, sliders, spinners, approach circles, combo numbers, cursor with trail, K1 K2 M1 M2 key
 counter, judgements) using StdCore.parse/judge. A toggle adds the click heatmap panel, which fills in
 live as the replay plays (only hits up to the current time). It exports video the same way mania does.
+
+## 5. The hub's mode switch (mania / standard)
+
+One switch in the hub's sidebar picks the mode every page shows: `settings.hubMode` = `"mania"` (default)
+or `"osu"`. With `settings.hubModeFollow` (default true) the hub switches by itself to the mode of the
+play you just finished (a `historyChanged` after a play of the other mode).
+
+- The hub (`hub.js`) owns it: it saves the setting and tells every page frame with
+  `frame.contentWindow.postMessage({ kmt: "mode", mode }, "*")`. Pages read the starting mode from
+  `desk.getSettings()` (`hubMode`, default "mania") and listen for that message to switch without reloading.
+- A page that has nothing for a mode says so in one line instead of showing the wrong mode's data
+  (Library, Practice planner and Map tools are mania-only).
+- Records: std plays have `mode: "osu"`; mania plays have no `mode` (treat missing as mania).
