@@ -1063,6 +1063,7 @@
     if (!st.map || st.map.mode !== 3 || st.mods.random || st.mods.coop) return;
     if (st.v2 && st.v2.beatmap && st.v2.beatmap.isConvert) return;
     st.matcher = new E.Matcher(st.map, st.mods, st.lastBias);
+    st.matcherFor = st.checksum;
     st.dirty = true;
   }
 
@@ -2311,7 +2312,6 @@
       // say what it is: another ruleset, or a standard map that osu! would convert to mania
       const rs = d.settings && d.settings.mode ? d.settings.mode.number : null, mm = d.beatmap && d.beatmap.mode ? d.beatmap.mode.number : null;
       if (rs === 1 || rs === 2 || mm === 1 || mm === 2) return setHTML(message(`osu!${(rs === 1 || mm === 1) ? "taiko" : "catch"} isn't supported`, "Switch to osu!mania or osu!standard in osu!, with the mode button in song select."));
-      if (mm === 0 && rs === 3) return setHTML(message("A converted osu!standard map", "osu! plays this standard map as mania. Pick osu!standard in osu! to see it here, or a mania map for the finger view."));
       return setHTML(message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
     }
     if (st.v2.beatmap && st.v2.beatmap.isConvert) return setHTML(message("Converted map", "Only maps made for osu!mania are supported."));
@@ -2319,6 +2319,13 @@
     if (!st.map) return setHTML(message("Loading map…", ""));
     if (st.mods.random) return setHTML(message("Random mod is on", "Columns are shuffled, so fingers can't be followed."));
     if (st.mods.coop) return setHTML(message("Co-op mod is on", "Dual stages aren't supported."));
+    // in the menus, a map other than the one last played shows its own columns (its key count),
+    // not the last play's
+    if (st.matcher && !st.playing && st.matcherFor && st.matcherFor !== st.checksum) {
+      if (st.matcher) st.lastBias = st.matcher.bias;
+      st.matcher = null;
+      st.hasData = false;
+    }
     if (!st.matcher) {
       st.relInfo = null;
       const empty = Array.from({ length: keys }, (_, c) => E.summarize([0, 0, 0, 0, 0, 0], null, false, c));
@@ -2694,17 +2701,15 @@
     if (rawState === 2) return num(d.play) === 0;
     if (rawState === 7) return num(d.resultsScreen) != null ? num(d.resultsScreen) === 0 : num(d.play) === 0;
     if (rawState === 14 || rawState === 18) return !!st.S.lastWasStd;
-    // menus: the ruleset picked in osu! (settings.mode) decides; a standard map with standard picked is
-    // standard. With no map read yet, standard picked shows the standard view too
-    const ruleset = num(d.settings);
+    // menus: the map you're on decides. A standard map shows the standard view whatever ruleset is
+    // picked in osu!; with no map read yet, the picked ruleset (settings.mode) decides
     const map = num(d.beatmap);
-    if (ruleset === 0) return map == null || map === 0;
-    if (ruleset == null) return map === 0 && !(d.beatmap && d.beatmap.isConvert);
-    return false;
+    if (map != null) return map === 0;
+    return num(d.settings) === 0;
   }
   function stdNewPlay() {
     const S = st.S;
-    Object.assign(S, { hasData: false, maxLive: 0, failed: false, errs: [], keys: null, lastPlay: null, lastUR: 0 });
+    Object.assign(S, { hasData: false, maxLive: 0, failed: false, errs: [], keys: null, lastPlay: null, lastUR: 0, pk: stdPkEmpty(), pkPrev: null, pkLast: null, exact: null, exactAt: null });
     st.pauses = { count: 0, ms: 0, since: 0 };
     st.paused = false;
     st.playStartLive = null;
@@ -2762,14 +2767,101 @@
     const list = Array.isArray(d.hitErrors) ? d.hitErrors : [];
     if (list.length < S.errs.length - 1 && S.hasData) stdNewPlay(); // the list started over: a retry
     if (list.length !== S.errs.length) st.dirty = true;
-    S.errs = list.slice();
     const k = d.keys;
+    stdPkTrack(k, list.slice(S.errs.length));
+    S.errs = list.slice();
     if (k && typeof k === "object") {
       const sig = ["k1", "k2", "m1", "m2"].map((n) => (k[n] ? `${k[n].count}${k[n].isPressed ? "+" : ""}` : "")).join("|");
       if (sig !== S.keySig) (S.keySig = sig), (st.dirty = true);
       S.keys = k;
     }
   }
+  // ---- per-key accuracy while playing (an estimate) ----
+  // tosu says how many times each key was pressed and sends each hit's timing, but not which key hit
+  // which circle. A new hit goes to the key whose count just went up (the one that was pressed last
+  // when two came in at once). Misses can't be given to a key. The replay's exact numbers replace
+  // this once osu! saves it (stdExactLoad)
+  const STD_KEYS = ["k1", "k2", "m1", "m2"];
+  function stdPkEmpty() {
+    const o = {};
+    for (const n of STD_KEYS) o[n] = { c: [0, 0, 0], sum: 0, n: 0 };
+    return o;
+  }
+  function stdPkTrack(k, fresh) {
+    const S = st.S;
+    if (!S.pk) S.pk = stdPkEmpty();
+    const pressed = [];
+    if (k && typeof k === "object") {
+      for (const n of STD_KEYS) {
+        const now = (k[n] && +k[n].count) || 0, was = S.pkPrev ? S.pkPrev[n] || 0 : now;
+        for (let i = 0; i < Math.min(8, now - was); i++) pressed.push(n);
+      }
+      S.pkPrev = Object.fromEntries(STD_KEYS.map((n) => [n, (k[n] && +k[n].count) || 0]));
+      // a key held down now is the likelier one for a hit that came in with no new press
+      const held = STD_KEYS.filter((n) => k[n] && k[n].isPressed);
+      if (pressed.length) S.pkLast = pressed[pressed.length - 1];
+      else if (held.length === 1) S.pkLast = held[0];
+    }
+    if (!fresh.length) return;
+    const w = stdMapStats(st.v2).windows;
+    fresh.forEach((e, i) => {
+      e = +e;
+      if (!isFinite(e)) return;
+      const key = pressed[pressed.length - fresh.length + i] || S.pkLast;
+      if (!key || !S.pk[key]) return;
+      const a = Math.abs(e), j = a <= w[300] ? 0 : a <= w[100] ? 1 : 2;
+      const b = S.pk[key];
+      b.c[j]++;
+      b.n++;
+      b.sum += e;
+    });
+  }
+  // per key: {label, n (presses), hits, acc, mean, exact}. The replay's numbers when they're in
+  function stdPerKey() {
+    const S = st.S, k = S.keys || {};
+    const ex = S.exact && S.exact.keys;
+    return STD_KEYS.map((n) => {
+      const label = n.toUpperCase(), presses = (k[n] && k[n].count) || 0;
+      if (ex) {
+        const e = ex.find((x) => x.key === label);
+        return { label, n: presses, hits: e ? e.n : 0, acc: e && e.n ? e.acc : null, mean: e ? e.mean : null, exact: true };
+      }
+      const b = S.pk && S.pk[n];
+      const hits = b ? b.n : 0;
+      return { label, n: presses, hits, acc: hits ? ((300 * b.c[0] + 100 * b.c[1] + 50 * b.c[2]) / (300 * hits)) * 100 : null, mean: hits ? b.sum / hits : null, exact: false };
+    });
+  }
+  // the replay was judged (main's stdJudge, after osu! saved it): exact per-key numbers and where
+  // each circle was clicked
+  async function stdExactLoad(at) {
+    if (!window.desk || !desk.playLoad || at !== st.S.savedAt) return;
+    try {
+      const data = await desk.playLoad(at);
+      if (!data || !data.std || at !== st.S.savedAt) return;
+      st.S.exact = { keys: data.std.keys || [], hits: data.std.hits || [], radius: data.std.radius || 0 };
+      st.S.exactAt = at;
+      st.dirty = true;
+    } catch {}
+  }
+  if (window.desk && desk.on) desk.on("playSaved", (at) => stdExactLoad(Math.round(+at)));
+  // the click heatmap: every hit around the circle, where you clicked (the way the cursor was
+  // moving points right), coloured 300 / 100 / 50
+  function stdHeatSVG(size, inline) {
+    const ex = st.S.exact;
+    if (!ex || !ex.hits.length || !ex.radius) return "";
+    const R = size / 2 - 3, c = size / 2;
+    const dots = ex.hits
+      .filter((h) => isFinite(h.dx) && isFinite(h.dy))
+      .map((h) => {
+        const x = Math.max(-1.15, Math.min(1.15, h.dx / ex.radius)), y = Math.max(-1.15, Math.min(1.15, h.dy / ex.radius));
+        const j = h.j || 0;
+        return `<circle cx="${(c + x * R).toFixed(1)}" cy="${(c + y * R).toFixed(1)}" r="${size > 100 ? 1.8 : 1.3}" ${inline ? `fill="${["#f2c14e", "#6fcf7c", "#b18cf5"][j] || "#f2c14e"}" fill-opacity="0.8"` : `class="hx${j}"`}/>`;
+      })
+      .join("");
+    if (inline) return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><circle cx="${c}" cy="${c}" r="${R}" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.5)" stroke-width="1.2"/><circle cx="${c}" cy="${c}" r="${R / 2}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-dasharray="3 4"/><path d="M${c - 6} ${c}H${c + 6}M${c} ${c - 6}V${c + 6}" stroke="rgba(255,255,255,0.55)" stroke-width="1.2"/>${dots}</svg>`;
+    return `<svg class="stdheat" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}"><circle cx="${c}" cy="${c}" r="${R}" class="hring"/><circle cx="${c}" cy="${c}" r="${R / 2}" class="hhalf"/><path d="M${c - 6} ${c}H${c + 6}M${c} ${c - 6}V${c + 6}" class="hcross"/>${dots}</svg>`;
+  }
+
   // what the .osu says (StdCore does the full parse; this only needs the last object and the numbers)
   function stdMapInfo(text) {
     try {
@@ -2857,10 +2949,18 @@
   }
   function stdKeysHTML(cls) {
     const k = st.S.keys || {};
-    return ["k1", "k2", "m1", "m2"].map((n) => {
-      const b = k[n] || { count: 0, isPressed: false };
-      return `<div class="${cls}${b.isPressed ? " on" : ""}"><em>${n.toUpperCase()}</em><b>${b.count || 0}</b></div>`;
-    }).join("");
+    const pk = stdPerKey();
+    const small = cls !== "stdtile key";
+    return pk
+      .filter((p, i) => i < 2 || p.n || p.hits) // the mouse buttons only once they're used
+      .map((p) => {
+        const b = k[p.label.toLowerCase()] || {};
+        const acc = p.acc != null ? `${p.acc.toFixed(2)}%` : null;
+        const title = p.exact ? "from the replay" : "estimated live";
+        if (small) return `<div class="${cls}${b.isPressed ? " on" : ""}" title="${title}"><em>${p.label}</em><b>${acc || p.n}</b>${acc ? `<small>${p.n}</small>` : ""}</div>`;
+        return `<div class="${cls}${b.isPressed ? " on" : ""}" title="${title}"><em>${p.label}${p.exact ? " ✓" : ""}</em><b>${acc || p.n}</b><small>${acc ? `${p.n} presses${p.mean != null ? ` · ${fmtMs(p.mean)}` : ""}` : "presses"}</small></div>`;
+      })
+      .join("");
   }
   function stdSplit(g) {
     return `<div class="split">${g.counts.map((c, i) => `<span class="${STD_CLS[i]}${c ? "" : " zero"}"><em>${STD_NAMES[i]}</em>${c}</span>`).join("")}</div>`;
@@ -2890,7 +2990,7 @@
     const grade = g && g.results && g.grade ? `<div class="stdgrade g-${esc(g.grade.toLowerCase())}">${esc(g.grade)}</div>` : "";
     const mid = `<div class="mid">${songLine(d)}${grade}${stdPPHTML(g, ms)}${stdMapLine(ms)}${pbHTML()}${multiHTML(d)}${pausesHTML()}${sessionHTML()}</div>`;
     const stats = g
-      ? `<div class="stdrow"><div class="stdtile"><em>UR</em><b>${g.ur != null ? g.ur.toFixed(1) : "–"}</b></div><div class="stdtile"><em>MEAN</em><b>${fmtMs(g.mean)}</b><small>${g.mean == null ? "" : g.mean < -0.5 ? "early" : g.mean > 0.5 ? "late" : "on time"}</small></div>${stdKeysHTML("stdtile key")}</div>${stdErrBar(g, ms)}`
+      ? `<div class="stdrow"><div class="stdtile"><em>UR</em><b>${g.ur != null ? g.ur.toFixed(1) : "–"}</b></div><div class="stdtile"><em>MEAN</em><b>${fmtMs(g.mean)}</b><small>${g.mean == null ? "" : g.mean < -0.5 ? "early" : g.mean > 0.5 ? "late" : "on time"}</small></div>${stdKeysHTML("stdtile key")}${g.results && st.S.exact ? `<div class="stdtile heat">${stdHeatSVG(120)}</div>` : ""}</div>${stdErrBar(g, ms)}`
       : "";
     return `<div class="stdview"><div class="hands">${left}${mid}${right}</div>${stats}</div>`;
   }
@@ -2913,7 +3013,7 @@
       <div class="kc-mid"><div class="kc-skill"><div class="kc-stdmap">CS ${f(ms.cs)} · AR ${f(ms.ar)} · OD ${f(ms.od)}</div>${g ? `<div class="kc-stdmap">UR <b>${g.ur != null ? g.ur.toFixed(0) : "–"}</b> · ${fmtMs(g.mean)}</div>` : ""}</div>
         <div class="kc-msd"><b>${ms.stars != null ? ms.stars.toFixed(2) : "–"}</b><small>STARS</small></div>${grade}</div>
       <div class="kc-hands">${hand("ACCURACY", g && g.acc != null ? `${fmtAcc(g.acc)}%` : "–", "left")}${settings.showPP !== false ? hand(g && g.pp.fc != null && !g.results ? `PP · FC ${Math.round(g.pp.fc)}` : "PP", g && g.pp.now != null ? Math.round(g.pp.now).toLocaleString() : "–", "right") : ""}</div>
-      ${g ? `<div class="kc-cols">${cols}<div class="kc-col"><b>${(comboNow || 0).toLocaleString()}x</b><small>${g.results ? "MAX" : `MAX ${g.maxCombo}`}</small></div></div>${stdErrBar(g, ms, true)}<div class="kc-keys">${stdKeysHTML("kc-key")}</div>` : ""}
+      ${g ? `<div class="kc-cols">${cols}<div class="kc-col"><b>${(comboNow || 0).toLocaleString()}x</b><small>${g.results ? "MAX" : `MAX ${g.maxCombo}`}</small></div></div>${stdErrBar(g, ms, true)}<div class="kc-keys">${stdKeysHTML("kc-key")}</div>${g.results && st.S.exact ? `<div class="kc-heat">${stdHeatSVG(96)}</div>` : ""}` : ""}
     </div>`;
   }
   function drawStd(d) {
@@ -2958,6 +3058,12 @@
       st.session = r.session;
       st.bestFor = null;
       st.dirty = true;
+      st.S.savedAt = Math.round(endedAt);
+      // stable: the replay in Data\r, or F2 to save one when osu! didn't keep it. lazer keeps its own
+      if (!r.dup && !st.lazer && desk.stdSaveReplay) {
+        const at = Math.round(endedAt);
+        setTimeout(() => st.S.savedAt === at && st.S.exactAt !== at && desk.stdSaveReplay(at).catch(() => {}), 2500);
+      }
       if (!r.dup && desk.playSave) await desk.playSave(endedAt, { v: 1, mode: "osu", rate: rec.rate, mods: rec.mods, cs: ms.cs, ar: ms.ar, od: ms.od, hitErrors: g.errs.map((e) => Math.round(e * 100) / 100) });
     } catch (e) {
       console.warn("couldn't save the std play", e);
@@ -2987,7 +3093,8 @@
       ur: g ? g.ur : null,
       mean: g ? g.mean : null,
       stats: { cs: ms.cs, ar: ms.ar, od: ms.od, hp: ms.hp },
-      keys: st.S.keys ? ["k1", "k2", "m1", "m2"].map((n) => ({ label: n.toUpperCase(), n: (st.S.keys[n] && st.S.keys[n].count) || 0 })) : null,
+      keys: stdPerKey().filter((p, i) => i < 2 || p.n || p.hits).map((p) => ({ label: p.label, n: p.n, acc: p.acc, hits: p.hits, exact: p.exact })),
+      heat: st.S.exact ? stdHeatSVG(110, true) : null,
       pauses: settings.showPauses !== false ? pauseInfo() : null,
       multi: multiStandings(d),
       pp: settings.showPP !== false ? { now: g ? g.pp.now : null, fc: g ? g.pp.fc : null, stars: ms.stars } : null,
@@ -3060,11 +3167,17 @@
     discordPreview,
     defaultTemplate: DEFAULT_TEMPLATE,
     // for the automatic Discord post: wait (up to 6 s) for the exact lazer accuracy from the replay
+    // main asks before pressing F2: still on this standard play's results screen?
+    onResultsOf(at) {
+      return st.stateNum === 7 && !!st.stdMode && st.S.savedAt === at && st.S.exactAt !== at;
+    },
     async whenResultsReady() {
       const t0 = Date.now();
-      while (Date.now() - t0 < 6000) {
-        const needLazer = settings.lazerAcc && !st.lazerExact;
-        if (!needLazer) return;
+      while (Date.now() - t0 < 9500) {
+        const needLazer = st.lastKind !== "osu" && settings.lazerAcc && !st.lazerExact;
+        // standard on stable: the replay's exact per-key numbers and heatmap, a few seconds after
+        const needStd = st.lastKind === "osu" && !st.lazer && st.S.savedAt && st.S.exactAt !== st.S.savedAt && Date.now() - t0 < 9000;
+        if (!needLazer && !needStd) return;
         await new Promise((r) => setTimeout(r, 250));
       }
     },

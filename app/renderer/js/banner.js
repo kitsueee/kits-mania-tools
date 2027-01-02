@@ -36,11 +36,12 @@
          <div class="judges">${o.counts.map((c, i) => `<span class="${cls[i]}${c ? "" : " zero"}"><em>${d.names[i]}</em>${c}</span>`).join("")}</div>
          <div class="hands">${d.combo ? `<span>Combo <b>${d.combo.max.toLocaleString()}x</b>${d.combo.of ? ` / ${d.combo.of.toLocaleString()}x` : ""}</span>` : ""}${d.ur != null ? `<span>UR <b>${d.ur.toFixed(1)}</b></span>` : ""}</div>${d.pauses && d.pauses.count ? `<div class="pauses">Paused <b>${d.pauses.count}</b>× · <b>${esc(d.pauses.text.split(" · ")[1])}</b></div>` : ""}</div>`
       : "";
-    const hits = [d.mean != null ? `<span class="pp"><em>MEAN</em><b>${d.mean > 0 ? "+" : ""}${d.mean.toFixed(1)}ms</b> ${d.mean < -0.5 ? "early" : d.mean > 0.5 ? "late" : ""}</span>` : "", ...(d.keys || []).map((k) => `<span class="pp"><em>${esc(k.label)}</em><b>${k.n}</b></span>`)].filter(Boolean).join("");
+    const hits = [d.mean != null ? `<span class="pp"><em>MEAN</em><b>${d.mean > 0 ? "+" : ""}${d.mean.toFixed(1)}ms</b> ${d.mean < -0.5 ? "early" : d.mean > 0.5 ? "late" : ""}</span>` : "", ...(d.keys || []).map((k) => `<span class="pp"><em>${esc(k.label)}</em><b>${k.acc != null ? `${k.acc.toFixed(2)}%` : k.n}</b>${k.acc != null ? ` <small>${k.n}</small>` : ""}</span>`)].filter(Boolean).join("");
+    const heat = typeof d.heat === "string" && d.heat.startsWith("<svg") ? `<span class="pp heatpp">${d.heat}</span>` : "";
     return `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
       <div class="inner">
         <div class="top"><div class="map"><div class="title${d.loved ? " is-loved" : ""}">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div><div class="danline"><span class="meta">${meta}</span></div></div>${score}</div>
-        ${hits ? `<div class="patrow"><span class="lt">HITS</span>${hits}</div>` : ""}
+        ${hits ? `<div class="patrow"><span class="lt">HITS</span>${hits}${heat}</div>` : ""}
         ${d.multi ? `<div class="multirow"><div class="mplace"><span class="lt">MULTI</span><b>${ordinal(d.multi.place)}</b> of ${d.multi.of}</div><div class="mothers">${d.multi.others.slice(0, 12).map((p) => `<span class="mo${p.failed ? " failed" : ""}"><em>#${p.place}</em> ${esc(p.name)} <b>${p.score.toLocaleString("en-US")}</b>${p.accuracy != null ? ` · ${p.accuracy.toFixed(2)}%` : ""}</span>`).join("")}</div></div>` : ""}
         <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>
       </div>`;

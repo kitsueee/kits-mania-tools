@@ -94,6 +94,7 @@ const DEFAULTS = {
   look: "full", // the overlay: everything, or the small card
   // auto deafen: presses Discord's Toggle Deafen keybind late in a map while you're on pace
   autoDeafen: false,
+  stdAutoF2: true, // standard on stable: press F2 on the results screen when osu! kept no replay
   deafenKey: "Ctrl+Alt+Shift+End", // the same combo as Discord's Settings → Keybinds → Toggle Deafen
   deafenAt: 70, // % of the map
   deafenPace: "fc", // ss | fc | pb | acc
@@ -834,7 +835,7 @@ async function savePlay(at, data) {
   await fs.promises.mkdir(playsDir(), { recursive: true });
   await fs.promises.writeFile(playFile(at), JSON.stringify(data));
   // an open analysis of this play (or the Plays list) picks it up
-  for (const w of [analysisWins.get(Math.round(+at)), progressWin]) if (w && !w.isDestroyed()) w.webContents.send("playSaved", Math.round(+at));
+  for (const w of [analysisWins.get(Math.round(+at)), progressWin, win]) if (w && !w.isDestroyed()) w.webContents.send("playSaved", Math.round(+at));
   hubSend("playSaved", Math.round(+at));
 }
 async function loadPlay(at) {
@@ -848,6 +849,11 @@ async function loadPlay(at) {
 const replayDataDirs = () => {
   const roots = [osuGame && osuGame.folder, settings.replayFolder && path.dirname(settings.replayFolder), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!")].filter(Boolean);
   return [...new Set(roots.map((r) => path.join(path.resolve(String(r)), "Data", "r")))];
+};
+// osu!'s Replays folder: exported replays (F2 on the results screen)
+const replayExportDirs = () => {
+  const roots = [osuGame && osuGame.folder, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "osu!")].filter(Boolean);
+  return [...new Set(roots.map((r) => path.join(path.resolve(String(r)), "Replays")))];
 };
 // the replay vault: a copy of each play's replay (see holds.js), in a folder you can change
 const vaultDefault = () => path.join(app.getPath("userData"), "Replay vault");
@@ -928,7 +934,7 @@ async function stdJudge(rec, data, bytes) {
   const std = { hits: res.hits, counts: res.counts, acc: res.acc, ur: res.ur, mean: res.mean, keys: res.keys, misses: res.misses, aim: res.aim, maxCombo: res.maxCombo, objects: res.objects.map((o) => ({ i: o.i, j: o.j, hit: o.hit })), radius: map.radius, relax: !!res.relax };
   return { std, rec: { stdKeys: res.keys, aim: res.aim, ur: rec.ur != null ? rec.ur : res.ur, exact: true } };
 }
-const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact, stdJudge });
+const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, exportDirs: replayExportDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact, stdJudge });
 const wantsReplay = (data) => (data.mode === "osu" ? !(data.std || data.stdTried) : !data.holds || !(data.exact || data.exactTried)) || (settings.replayVault !== false && !data.vaultFile);
 // the .osu file of a map from its checksum: the library's list, or the map open in osu! now
 async function mapFileFor(checksum) {
@@ -1375,6 +1381,48 @@ ipcMain.handle("deafen", (_e, want) => {
 app.on("will-quit", () => {
   if (deafened) pressDeafen(); // don't leave you deafened
   setTimeout(keyerStop, 200);
+});
+// a standard play on stable with no replay in Data\r (osu! doesn't always keep one): press F2 on the
+// results screen, which saves it to the Replays folder, then judge it. Only when osu! is the window
+// in front, so the key can't land anywhere else; once per play
+const f2Pressed = new Set();
+function osuFrontNow() {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; fgwatch.unwatch("f2save"); resolve(v); };
+    fgwatch.watch("f2save", (fg) => finish(!!fg && fgwatch.isOsu(fg) && !fg.minimised));
+    setTimeout(() => finish(false), 2500);
+  });
+}
+ipcMain.handle("stdSaveReplay", async (_e, at) => {
+  at = Math.round(+at);
+  if (!isFinite(at)) return "bad";
+  const fill = async () => {
+    for (let i = 0; i < 6; i++) {
+      const r = await holdsJob.fill(at).catch(() => "err");
+      if (r !== "busy") return r;
+      await new Promise((res) => setTimeout(res, 700));
+    }
+    return "busy";
+  };
+  let r = await fill();
+  if (r !== "none") return r;
+  if (settings.stdAutoF2 === false || process.platform !== "win32" || f2Pressed.has(at)) return "none";
+  if (!(await osuFrontNow())) return "not-in-front";
+  // still on this play's results screen (F2 in song select picks a random map)
+  const onResults = await (win && !win.isDestroyed() ? win.webContents.executeJavaScript(`!!(window.MF && MF.onResultsOf && MF.onResultsOf(${at}))`).catch(() => false) : false);
+  if (!onResults) return "left-results";
+  const p = keyerStart();
+  if (!p) return "none";
+  f2Pressed.add(at);
+  try { p.stdin.write("{F2}\n"); } catch { return "none"; }
+  for (const wait of [800, 1500, 2500]) {
+    await new Promise((res) => setTimeout(res, wait));
+    r = await fill();
+    if (r !== "none") return r;
+  }
+  holdsJob.watch(at);
+  return "none";
 });
 ipcMain.handle("deafenKeyOk", (_e, combo) => !!sendKeysOf(combo));
 

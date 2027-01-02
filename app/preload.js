@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld("desk", {
   svByMd5: () => ipcRenderer.invoke("svByMd5"),
   deafen: (want) => ipcRenderer.invoke("deafen", want),
   deafenKeyOk: (combo) => ipcRenderer.invoke("deafenKeyOk", combo),
+  stdSaveReplay: (at) => ipcRenderer.invoke("stdSaveReplay", at),
   lazerSkinInfo: (name) => ipcRenderer.invoke("lazerSkinInfo", name),
   lazerSkinFile: (name, rel) => ipcRenderer.invoke("lazerSkinFile", name, rel),
   lazerSkinStatus: () => ipcRenderer.invoke("lazerSkinStatus"),

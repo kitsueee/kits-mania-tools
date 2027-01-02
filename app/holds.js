@@ -75,6 +75,46 @@ async function findReplay(dirs, checksum, after, before) {
   return best;
 }
 
+// an exported replay (osu!'s Replays folder: F2 on the results screen, or the app pressing it when
+// osu! didn't keep the replay in Data\r). Its name has no map hash and the date inside it can be off,
+// so it's matched on the header: the map, and the same 300 / 100 / 50 / miss counts as the play
+function osrHeader(b) {
+  try {
+    let i = 5;
+    const uleb = () => { let r = 0, s = 0, x; do { x = b[i++]; r |= (x & 127) << s; s += 7; } while (x & 128); return r; };
+    const str = () => { if (b[i++] !== 0x0b) return ""; const n = uleb(); const t = b.slice(i, i + n).toString("utf8"); i += n; return t; };
+    const mode = b[0], hash = str().toLowerCase();
+    str(); str();
+    const c = [0, 1, 2, 3, 4, 5].map((k) => b.readUInt16LE(i + k * 2));
+    return { mode, hash, counts: [c[0], c[1], c[2], c[5]] };
+  } catch {
+    return null;
+  }
+}
+async function findExported(dirs, rec, after, before) {
+  const cs = String(rec.checksum || "").toLowerCase(), want = Array.isArray(rec.counts) ? rec.counts.slice(0, 4).join(",") : null;
+  if (!want) return null;
+  let best = null;
+  for (const dir of dirs) {
+    let names;
+    try { names = await fs.promises.readdir(dir); } catch { continue; }
+    for (const n of names) {
+      if (!n.toLowerCase().endsWith(".osr")) continue;
+      const file = path.join(dir, n);
+      try {
+        const t = (await fs.promises.stat(file)).mtimeMs;
+        if (t < after || t >= before || (best && t >= best.t)) continue;
+        const fh = await fs.promises.open(file, "r");
+        const buf = Buffer.alloc(600);
+        try { await fh.read(buf, 0, 600, 0); } finally { await fh.close(); }
+        const h = osrHeader(buf);
+        if (h && h.hash === cs && h.counts.join(",") === want) best = { file, t };
+      } catch {}
+    }
+  }
+  return best;
+}
+
 // the replay vault: a copy of each play's replay, kept after osu! or you clear Data\r
 //   <vault>/<YYYY-MM>/<Artist - Title [Version]>/<YYYY-MM-DD HH-MM-SS> <acc>%.osr
 const safeName = (s, max = 120) => String(s == null ? "" : s).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").replace(/\s+/g, " ").replace(/[. ]+$/, "").trim().slice(0, max).replace(/[. ]+$/, "") || "Unknown";
@@ -100,7 +140,7 @@ async function vaultCopy(root, rec, file) {
   return to;
 }
 
-function create({ replayDirs, history, load, save, vaultDir, exact, onExact, stdJudge }) {
+function create({ replayDirs, exportDirs, history, load, save, vaultDir, exact, onExact, stdJudge }) {
   const busy = new Set();
   const watching = new Map();
 
@@ -115,7 +155,8 @@ function create({ replayDirs, history, load, save, vaultDir, exact, onExact, std
     const rec = all.find((p) => p.at === at);
     if (!rec || !rec.checksum || rec.partial) return "skip";
     const next = all.filter((p) => p.checksum === rec.checksum && p.at > at).sort((a, b) => a.at - b.at)[0];
-    const found = await findReplay(replayDirs(), rec.checksum, at - 5000, Math.min(next ? next.at - 1000 : Infinity, at + 30 * 60 * 1000));
+    const before = Math.min(next ? next.at - 1000 : Infinity, at + 30 * 60 * 1000);
+    const found = (await findReplay(replayDirs(), rec.checksum, at - 5000, before)) || (exportDirs ? await findExported(exportDirs(), rec, at - 5000, before) : null);
     if (!found) return "none";
     const bytes = await fs.promises.readFile(found.file);
     data.replay = true;

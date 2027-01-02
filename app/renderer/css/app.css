@@ -573,3 +573,16 @@ body.is-std #playbar { display: none; }
 .kc-key em { font-style: normal; color: #9a9aae; font-weight: 700; }
 .kc-key b { color: #e8e8f2; }
 .kc-key.on { background: color-mix(in srgb, var(--accent, #8f93e6) 55%, transparent); }
+
+/* standard: per-key tiles and the click heatmap (from the replay, on the results screen) */
+.stdtile.key b { font-size: 22px; }
+.stdtile.heat { flex: 0 0 auto; padding: 4px; justify-content: center; }
+.stdheat { display: block; }
+.stdheat .hring { fill: rgba(255, 255, 255, 0.04); stroke: rgba(255, 255, 255, 0.45); stroke-width: 1.2; }
+.stdheat .hhalf { fill: none; stroke: rgba(255, 255, 255, 0.12); stroke-dasharray: 3 4; }
+.stdheat .hcross { stroke: rgba(255, 255, 255, 0.5); stroke-width: 1.2; }
+.stdheat .hx0 { fill: var(--j1); opacity: 0.75; }
+.stdheat .hx1 { fill: var(--j2); opacity: 0.85; }
+.stdheat .hx2 { fill: var(--j4); opacity: 0.9; }
+.kc-key small { margin-left: 4px; color: #9a9aae; font-size: 10px; }
+.kc-heat { display: flex; justify-content: center; margin-top: 6px; }
