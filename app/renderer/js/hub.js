@@ -394,7 +394,7 @@
   });
 
   async function loadHistory() {
-    all = ((await desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    all = ((await desk.historyAll()) || []).filter((p) => p.mode !== "osu").sort((a, b) => a.at - b.at); // mania plays only
     lastAt = all.length ? all[all.length - 1].at : null;
   }
   async function refreshHome() {

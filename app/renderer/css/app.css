@@ -520,3 +520,56 @@ body.look-card #app { padding: 0; }
 .kc-sv { font-size: 11.5px; font-weight: 700; color: #7cc4ff; margin-top: 2px; }
 /* auto deafen is holding Discord deafened */
 body.deafened::after { content: "🔇 Deafened by Kits Mania Tools"; position: fixed; right: 10px; bottom: 10px; z-index: 50; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(220, 60, 90, 0.85); pointer-events: none; }
+
+/* osu!standard: the same parts as mania's (hands → accuracy and combo, the middle), plus UR,
+   the mean, key presses and a hit error bar. No density bar. */
+body.is-std #playbar { display: none; }
+.stdview .split .jmax em, body.grad .stdview .split .jmax em { color: var(--dim); background: none; -webkit-text-fill-color: currentColor; }
+.stdgrade { font-size: 46px; font-weight: 900; line-height: 1; letter-spacing: 0.02em; color: #ffd45e; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+.stdgrade.g-ss, .kc-grade.g-ss { color: #fff3a8; }
+.stdgrade.g-a, .kc-grade.g-a { color: #7fe07a; }
+.stdgrade.g-b, .kc-grade.g-b { color: #5fb6ff; }
+.stdgrade.g-c, .kc-grade.g-c { color: #c98cff; }
+.stdgrade.g-d, .kc-grade.g-d { color: #ff6a7d; }
+.stdmap { font-size: 13px; font-weight: 600; color: var(--dim); letter-spacing: 0.04em; }
+.stdmap .v { color: var(--text); font-weight: 700; }
+.stdrow { display: flex; gap: 10px; margin-top: 18px; }
+.stdtile { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 6px 4px 5px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); line-height: 1.1; }
+.stdtile em { font-style: normal; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; color: var(--dim); }
+.stdtile b { font-size: 26px; font-weight: 800; }
+.stdtile small { font-size: 11px; color: var(--dim); font-weight: 600; }
+.stdtile.key { transition: background 0.06s; }
+.stdtile.key.on { background: color-mix(in srgb, var(--accent, #8f93e6) 55%, transparent); }
+.sherr { margin-top: 12px; }
+.sherr-bar { position: relative; height: 18px; }
+.sherr-bar i { position: absolute; top: 6px; height: 6px; border-radius: 3px; }
+.sherr-bar i.z50 { background: color-mix(in srgb, var(--j4) 55%, transparent); }
+.sherr-bar i.z100 { background: color-mix(in srgb, var(--j2) 65%, transparent); }
+.sherr-bar i.z300 { background: color-mix(in srgb, var(--j1) 70%, transparent); }
+.sherr-bar b { position: absolute; left: 50%; top: 0; width: 2px; height: 18px; margin-left: -1px; background: #fff; border-radius: 1px; }
+.sherr-bar u { position: absolute; top: 1px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: #fff; }
+.sherr-bar u.t300 { background: var(--j1); }
+.sherr-bar u.t100 { background: var(--j2); }
+.sherr-bar u.t50 { background: var(--j4); }
+.sherr-bar s { position: absolute; top: -7px; margin-left: -5px; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 7px solid #fff; }
+.sherr-lbl { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--dim); margin-top: 2px; }
+.sherr.small { margin-top: 8px; }
+.sherr.small .sherr-bar { height: 12px; }
+.sherr.small .sherr-bar i { top: 4px; height: 4px; }
+.sherr.small .sherr-bar b, .sherr.small .sherr-bar u { height: 12px; top: 0; }
+.sherr.small .sherr-bar s { top: -6px; }
+.kcard.std .kc-stdmap { font-size: 11.5px; color: #b9b9ca; }
+.kcard.std .kc-stdmap b { color: #fff; }
+.kcard.std .kc-msd small { color: #ffd45e; }
+.kc-grade { font-size: 30px; font-weight: 900; line-height: 1; color: #ffd45e; }
+.kcard.std .kc-col small em { font-style: normal; color: var(--dim); }
+.kcard.std .kc-col small.s-j1 em { color: var(--j1); }
+.kcard.std .kc-col small.s-j2 em { color: var(--j2); }
+.kcard.std .kc-col small.s-j4 em { color: var(--j4); }
+.kcard.std .kc-col small.s-j5 em { color: var(--j5); }
+.kcard.std .kc-col b { font-size: 13px; }
+.kc-keys { display: flex; gap: 6px; margin-top: 6px; }
+.kc-key { flex: 1; display: flex; justify-content: space-between; align-items: baseline; padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, 0.07); font-size: 11px; }
+.kc-key em { font-style: normal; color: #9a9aae; font-weight: 700; }
+.kc-key b { color: #e8e8f2; }
+.kc-key.on { background: color-mix(in srgb, var(--accent, #8f93e6) 55%, transparent); }

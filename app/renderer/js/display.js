@@ -179,6 +179,10 @@
     const isMania = (d.play && d.play.mode && d.play.mode.number === 3) || (d.beatmap && d.beatmap.mode && d.beatmap.mode.number === 3);
     const wasPlaying = st.playing;
     const prevState = st.stateNum;
+    // osu!standard has its own numbers (see stdOnV2); the mania ones below stay idle for it
+    const wasStdPlaying = st.S.playing;
+    st.stdMode = stdNow(d, rawState);
+    stdOnV2(d, stateNum, prevState);
     st.playing = stateNum === 2 && isMania;
     if (prevState === 2 && stateNum === 7 && st.hasData) {
       st.playEndedAt = Date.now();
@@ -210,11 +214,12 @@
       // Only once the song is really going: osu! holds the clock still while a map loads in, and
       // that isn't a pause. So the clock must have run for 1.5s since the play started, and
       // reached the first note (less a second).
-      if (st.playing && st.playStartLive == null) st.playStartLive = liveNow;
+      const anyPlay = st.playing || st.S.playing, anyWas = wasPlaying || wasStdPlaying;
+      if (anyPlay && st.playStartLive == null) st.playStartLive = liveNow;
       if (st.map && st.map.notes && st.map.firstTime === undefined) st.map.firstTime = st.map.notes.length ? st.map.notes.reduce((m, n) => Math.min(m, n.time), Infinity) : null;
       const firstNote = st.map ? st.map.firstTime : null;
-      const running = st.playing && wasPlaying && st.playStartLive != null && liveNow - st.playStartLive > 1500 && (firstNote == null || liveNow > firstNote - 1000);
-      const stalled = running && st.hasData && now - (st.pauseLiveAt || now) > 450;
+      const running = anyPlay && anyWas && st.playStartLive != null && liveNow - st.playStartLive > 1500 && (firstNote == null || liveNow > firstNote - 1000);
+      const stalled = running && (st.hasData || st.S.hasData) && now - (st.pauseLiveAt || now) > 450;
       const pausedNow = running && (!!(d.game && d.game.paused) || stalled);
       const P = st.pauses;
       if (pausedNow && !st.paused) {
@@ -617,7 +622,7 @@
     if (st.history || st.historyLoading || !window.desk || !desk.historyAll) return;
     st.historyLoading = true;
     desk.historyAll().then((h) => {
-      st.history = (h || []).slice();
+      st.history = (h || []).filter((p) => p.mode !== "osu");
       st.historyLoading = false;
       st.dirty = true;
     });
@@ -1062,6 +1067,7 @@
   }
 
   function onPrecise(d) {
+    stdPrecise(d);
     const list = Array.isArray(d.hitErrors) ? d.hitErrors : [];
     if (!st.playing || !st.matcher) {
       st.processed = list.length;
@@ -1930,6 +1936,7 @@
     const R = right.length ? E.combine(right, st.mods.v2 || !!settings.lazerAcc) : null;
     if (!st.relInfo) st.relInfo = st.matcher ? st.matcher.releaseInfo() : null;
     st.lastDrawn = { snap, keys, d: v2Data, rows, L, R };
+    st.lastKind = "mania";
     const cols = rows.map((r) => colHTML(r, snap[r.col], names)).join("");
     if (settings.look === "card") return setHTML(cardHTML(v2Data, keys, rows, snap, L, R));
     const ri = st.relInfo;
@@ -2045,7 +2052,7 @@
 
   // runs 20 times a second while playing, 4 times a second otherwise (no loop at the screen's refresh rate)
   function frame() {
-    setTimeout(frame, st.playing ? 50 : 250);
+    setTimeout(frame, st.playing || st.S.playing ? 50 : 250);
     if (demo) return;
     updatePlaybar();
     colourPlaybar();
@@ -2298,6 +2305,8 @@
     const isMania = d && ((d.play && d.play.mode && d.play.mode.number === 3) || (d.beatmap && d.beatmap.mode && d.beatmap.mode.number === 3));
     const keys = st.map && st.map.mode === 3 ? st.map.keys : null;
     if (!d || !st.connected) return setHTML(tosuMessage());
+    document.body.classList.toggle("is-std", !!st.stdMode);
+    if (st.stdMode) return drawStd(d);
     if (!isMania && !st.hasData) return setHTML(message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
     if (st.v2.beatmap && st.v2.beatmap.isConvert) return setHTML(message("Converted map", "Only maps made for osu!mania are supported."));
     if (st.mapError) return setHTML(message(st.mapError, ""));
@@ -2362,6 +2371,7 @@
 
   // the score as plain text, for the clipboard next to its picture
   function summaryText() {
+    if (st.lastKind === "osu") return stdSummaryText();
     const x = st.lastDrawn;
     if (!x) return "";
     const names = LABELS[settings.labels] || LABELS.etterna;
@@ -2533,6 +2543,7 @@
   }
 
   function discordText() {
+    if (st.lastKind === "osu") return stdDiscordText();
     const x = st.lastDrawn;
     if (!x) return "";
     const f = discordFields(x);
@@ -2550,7 +2561,8 @@
   // the preview in Settings: this play if there is one, else a made-up one
   function discordPreview(template) {
     let f;
-    if (st.lastDrawn) f = discordFields(st.lastDrawn);
+    if (st.lastKind === "osu" && st.lastStd) f = stdDiscordFields();
+    else if (st.lastDrawn) f = discordFields(st.lastDrawn);
     else {
       const at = Math.floor(Date.now() / 1000);
       f = {
@@ -2567,6 +2579,7 @@
 
   // everything the copy banner shows, as plain data
   function bannerData() {
+    if (st.lastKind === "osu") return stdBannerData();
     const x = st.lastDrawn;
     if (!x) return null;
     const names = LABELS[settings.labels] || LABELS.etterna;
@@ -2662,6 +2675,371 @@
     };
   }
 
+  // ---- osu!standard: accuracy, hits, combo, pp, UR, hit errors and key presses, straight from tosu ----
+  // (none of the mania parts: no fingers, MSD, dans, patterns or density bar)
+  st.S = { playing: false, hasData: false, live: 0, maxLive: 0, failed: false, errs: [], keys: null, lastPlay: null, lastUR: 0, map: null, mapFor: null };
+  const STD_NAMES = ["300", "100", "50", "MISS"];
+  const STD_CLS = ["j1", "j2", "j4", "j5"]; // the mania judgement colours: gold, green, purple, red
+  // is what's on screen osu!standard? While playing the play's own mode (a std map converted to mania
+  // is mania), on results the results' mode, in menus the map's mode unless osu! converts it
+  function stdNow(d, rawState) {
+    if (!d) return false;
+    const num = (x) => (x && x.mode && typeof x.mode.number === "number" ? x.mode.number : null);
+    if (rawState === 2) return num(d.play) === 0;
+    if (rawState === 7) return num(d.resultsScreen) != null ? num(d.resultsScreen) === 0 : num(d.play) === 0;
+    if (rawState === 14 || rawState === 18) return !!st.S.lastWasStd;
+    return num(d.beatmap) === 0 && !(d.beatmap && d.beatmap.isConvert);
+  }
+  function stdNewPlay() {
+    const S = st.S;
+    Object.assign(S, { hasData: false, maxLive: 0, failed: false, errs: [], keys: null, lastPlay: null, lastUR: 0 });
+    st.pauses = { count: 0, ms: 0, since: 0 };
+    st.paused = false;
+    st.playStartLive = null;
+    st.lastCompleted = false;
+    st.multiBoard = null;
+    st.dirty = true;
+  }
+  function stdOnV2(d, stateNum, prevState) {
+    const S = st.S;
+    const live = d.beatmap && d.beatmap.time ? d.beatmap.time.live : 0;
+    const playing = !!st.stdMode && stateNum === 2;
+    if (playing && (!S.playing || live < S.live - 1500)) stdNewPlay(); // a new play, or a retry
+    S.playing = playing;
+    S.live = live;
+    if (playing) {
+      S.lastWasStd = true;
+      S.maxLive = Math.max(S.maxLive, live);
+      if (d.play) {
+        S.lastPlay = d.play;
+        if (d.play.failed) S.failed = true;
+        if (d.play.unstableRate > 0) S.lastUR = d.play.unstableRate;
+        const h = d.play.hits || {};
+        if ((h["300"] || 0) + (h["100"] || 0) + (h["50"] || 0) + (h["0"] || 0) > 0) S.hasData = true;
+        // no precise socket data (an old tosu): the hit errors from v2
+        if (!S.preciseAt || performance.now() - S.preciseAt > 2000) S.errs = Array.isArray(d.play.hitErrorArray) ? d.play.hitErrorArray.slice() : S.errs;
+      }
+    } else if (stateNum === 2) S.lastWasStd = false;
+    if (st.stdMode && st.mapText && S.mapFor !== st.checksum) {
+      S.mapFor = st.checksum;
+      S.map = stdMapInfo(st.mapText);
+    }
+    // the play ended on the results screen: saved, as mania plays are, if it was finished and yours
+    if (prevState === 2 && stateNum === 7 && S.hasData && S.lastWasStd) {
+      st.playEndedAt = Date.now();
+      const who = d.resultsScreen && d.resultsScreen.playerName;
+      const me = d.profile && d.profile.name;
+      const mine = !who || !me || who.toLowerCase() === me.toLowerCase();
+      const failed = S.failed || (d.play && d.play.failed);
+      const end = S.map && S.map.last != null ? S.map.last : d.beatmap && d.beatmap.time ? d.beatmap.time.lastObject : null;
+      const completed = !failed && end != null && S.maxLive >= end - 1000;
+      st.lastCompleted = completed;
+      if (mine && completed) {
+        const endedAt = st.playEndedAt;
+        setTimeout(async () => {
+          await recordStdPlay(endedAt);
+          if (window.MFShell && window.MFShell.onPlayEnd) window.MFShell.onPlayEnd();
+        }, 1500);
+      }
+    }
+  }
+  function stdPrecise(d) {
+    const S = st.S;
+    if (!S.playing) return;
+    S.preciseAt = performance.now();
+    const list = Array.isArray(d.hitErrors) ? d.hitErrors : [];
+    if (list.length < S.errs.length - 1 && S.hasData) stdNewPlay(); // the list started over: a retry
+    if (list.length !== S.errs.length) st.dirty = true;
+    S.errs = list.slice();
+    const k = d.keys;
+    if (k && typeof k === "object") {
+      const sig = ["k1", "k2", "m1", "m2"].map((n) => (k[n] ? `${k[n].count}${k[n].isPressed ? "+" : ""}` : "")).join("|");
+      if (sig !== S.keySig) (S.keySig = sig), (st.dirty = true);
+      S.keys = k;
+    }
+  }
+  // what the .osu says (StdCore does the full parse; this only needs the last object and the numbers)
+  function stdMapInfo(text) {
+    try {
+      const part = text.split(/\[HitObjects\]/)[1] || "";
+      let first = null, last = null, n = 0;
+      for (const line of part.split(/\r?\n/)) {
+        if (/^\s*\[/.test(line)) break;
+        const f = line.split(",");
+        if (f.length < 4) continue;
+        const t = +f[2], type = +f[3];
+        if (!isFinite(t)) continue;
+        const end = type & 8 && isFinite(+f[5]) ? +f[5] : t;
+        first = first == null ? t : Math.min(first, t);
+        last = last == null ? end : Math.max(last, end);
+        n++;
+      }
+      if (window.StdCore && StdCore.parse) {
+        try {
+          const m = StdCore.parse(text);
+          if (m && m.objects && m.objects.length) last = Math.max(last || 0, ...m.objects.map((o) => o.end != null ? o.end : o.t));
+        } catch {}
+      }
+      return { first, last, objects: n };
+    } catch {
+      return null;
+    }
+  }
+  const stdMean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  function stdUR(a) {
+    if (a.length < 2) return null;
+    const m = stdMean(a);
+    return 10 * Math.sqrt(a.reduce((x, y) => x + (y - m) * (y - m), 0) / a.length);
+  }
+  const stdGrade = (r) => (r ? String(r).replace(/^XH$/, "SS").replace(/^X$/, "SS").replace(/^SH$/, "S") : null);
+  // the play's numbers, as osu! has them (tosu v2): live while playing, the results on the results screen
+  function stdScore(d) {
+    if (!d || (st.stateNum !== 2 && st.stateNum !== 7)) return null;
+    const S = st.S, res = st.stateNum === 7;
+    const rs = d.resultsScreen;
+    const rsOk = rs && rs.hits && (rs.hits["300"] || rs.hits["100"] || rs.hits["50"] || rs.hits["0"]);
+    const src = res ? (!st.multiResults && rsOk ? rs : S.lastPlay || d.play) : d.play;
+    if (!src || !src.hits) return null;
+    const h = src.hits;
+    const counts = [h["300"] || 0, h["100"] || 0, h["50"] || 0, h["0"] || 0];
+    const total = counts.reduce((a, b) => a + b, 0);
+    const acc = typeof src.accuracy === "number" ? src.accuracy : total ? ((300 * counts[0] + 100 * counts[1] + 50 * counts[2]) / (300 * total)) * 100 : null;
+    const fromResults = src === rs;
+    const maxCombo = fromResults ? src.maxCombo || 0 : src.combo ? src.combo.max || 0 : 0;
+    const combo = !res && src.combo ? src.combo.current || 0 : null;
+    const pp = src.pp || {};
+    const errs = S.errs || [];
+    const ur = !res && d.play && d.play.unstableRate > 0 ? d.play.unstableRate : S.lastUR > 0 ? S.lastUR : stdUR(errs);
+    const rank = typeof src.rank === "string" ? src.rank : src.rank && src.rank.current;
+    return {
+      counts, total, acc, combo, maxCombo, ur, mean: stdMean(errs), errs,
+      pp: { now: typeof pp.current === "number" ? pp.current : null, fc: typeof pp.fc === "number" ? pp.fc : null },
+      grade: stdGrade(rank), failed: !!(S.failed || (src.failed)), results: res,
+    };
+  }
+  // the map's own numbers from tosu (after mods)
+  function stdMapStats(d) {
+    const s = (d && d.beatmap && d.beatmap.stats) || {};
+    const v = (x) => (x && typeof x.converted === "number" ? x.converted : x && typeof x.original === "number" ? x.original : null);
+    const od = v(s.od);
+    const hw = s.hitWindow || {};
+    const win = hw.great > 0 && hw.ok > 0 && hw.meh > 0 ? { 300: hw.great, 100: hw.ok, 50: hw.meh } : od != null ? { 300: 80 - 6 * od, 100: 140 - 8 * od, 50: 200 - 10 * od } : { 300: 50, 100: 100, 50: 150 };
+    const stars = s.stars || {};
+    return { cs: v(s.cs), ar: v(s.ar), od, hp: v(s.hp), stars: typeof stars.total === "number" ? stars.total : null, liveStars: typeof stars.live === "number" ? stars.live : null, maxCombo: s.maxCombo || null, windows: win, bpm: s.bpm && s.bpm.common ? s.bpm.common : null };
+  }
+  const fmtMs = (m) => (m == null ? "–" : `${m > 0 ? "+" : m < 0 ? "−" : ""}${Math.abs(m).toFixed(1)}ms`);
+  // recent hit errors over the 300 / 100 / 50 windows, newest brightest, and the mean as an arrow
+  function stdErrBar(g, ms, small) {
+    const w = ms.windows, span = w[50];
+    const x = (e) => (50 + (Math.max(-span, Math.min(span, e)) / span) * 50).toFixed(2);
+    const zone = (ww, cls) => `<i class="${cls}" style="left:${x(-ww)}%;width:${((ww / span) * 100).toFixed(2)}%"></i>`;
+    const recent = g ? g.errs.slice(-(small ? 24 : 40)) : [];
+    const ticks = recent.map((e, i) => {
+      const a = Math.abs(e), cls = a <= w[300] ? "t300" : a <= w[100] ? "t100" : "t50";
+      return `<u class="${cls}" style="left:${x(e)}%;opacity:${(0.25 + (0.75 * (i + 1)) / recent.length).toFixed(2)}"></u>`;
+    }).join("");
+    const mean = g && g.mean != null ? `<s style="left:${x(g.mean)}%"></s>` : "";
+    return `<div class="sherr${small ? " small" : ""}"><div class="sherr-bar">${zone(w[50], "z50")}${zone(w[100], "z100")}${zone(w[300], "z300")}<b></b>${ticks}${mean}</div>${
+      small ? "" : `<div class="sherr-lbl"><span>EARLY</span><span>±${Math.round(w[300])} / ${Math.round(w[100])} / ${Math.round(w[50])}ms</span><span>LATE</span></div>`
+    }</div>`;
+  }
+  function stdKeysHTML(cls) {
+    const k = st.S.keys || {};
+    return ["k1", "k2", "m1", "m2"].map((n) => {
+      const b = k[n] || { count: 0, isPressed: false };
+      return `<div class="${cls}${b.isPressed ? " on" : ""}"><em>${n.toUpperCase()}</em><b>${b.count || 0}</b></div>`;
+    }).join("");
+  }
+  function stdSplit(g) {
+    return `<div class="split">${g.counts.map((c, i) => `<span class="${STD_CLS[i]}${c ? "" : " zero"}"><em>${STD_NAMES[i]}</em>${c}</span>`).join("")}</div>`;
+  }
+  function stdPPHTML(g, ms) {
+    if (settings.showPP === false) return "";
+    const n = (v) => Math.round(v).toLocaleString();
+    const parts = [];
+    if (g && g.pp.now != null) parts.push(`<span class="ppnow">${n(g.pp.now)}<small>pp</small></span>`);
+    const rest = [];
+    if (g && g.pp.fc != null) rest.push(`FC <span class="v">${n(g.pp.fc)}</span>`);
+    if (ms.stars != null) rest.push(`★ <span class="v">${ms.stars.toFixed(2)}</span>`);
+    if (!parts.length && !rest.length) return "";
+    return `<div class="pp">${parts.join("")}<span class="pprest">${rest.join(" · ")}</span></div>`;
+  }
+  function stdMapLine(ms) {
+    const f = (v) => (v == null ? "–" : +v.toFixed(1));
+    const bits = [`CS <span class="v">${f(ms.cs)}</span>`, `AR <span class="v">${f(ms.ar)}</span>`, `OD <span class="v">${f(ms.od)}</span>`, `HP <span class="v">${f(ms.hp)}</span>`];
+    if (ms.bpm) bits.push(`<span class="v">${Math.round(ms.bpm)}</span> BPM`);
+    return `<div class="stdmap">${bits.join(" · ")}</div>`;
+  }
+  function stdFullHTML(d, g, ms) {
+    const acc = g && g.acc != null ? `${fmtAcc(g.acc)}%` : "–";
+    const left = `<div class="hand left"><span class="label">ACCURACY</span><b>${acc}</b>${g && settings.judgements !== false ? stdSplit(g) : ""}</div>`;
+    const comboNow = g ? (g.combo != null ? g.combo : g.maxCombo) : null;
+    const right = `<div class="hand right"><span class="label">${g && g.results ? "MAX COMBO" : "COMBO"}</span><b>${comboNow != null ? `${comboNow.toLocaleString()}x` : "–"}</b>${g ? `<div class="split"><span class="jmax"><em>MAX</em>${g.maxCombo.toLocaleString()}${ms.maxCombo ? ` / ${ms.maxCombo.toLocaleString()}` : ""}x</span></div>` : ms.maxCombo ? `<div class="split"><span class="jmax"><em>MAP</em>${ms.maxCombo.toLocaleString()}x</span></div>` : ""}</div>`;
+    const grade = g && g.results && g.grade ? `<div class="stdgrade g-${esc(g.grade.toLowerCase())}">${esc(g.grade)}</div>` : "";
+    const mid = `<div class="mid">${songLine(d)}${grade}${stdPPHTML(g, ms)}${stdMapLine(ms)}${pbHTML()}${multiHTML(d)}${pausesHTML()}${sessionHTML()}</div>`;
+    const stats = g
+      ? `<div class="stdrow"><div class="stdtile"><em>UR</em><b>${g.ur != null ? g.ur.toFixed(1) : "–"}</b></div><div class="stdtile"><em>MEAN</em><b>${fmtMs(g.mean)}</b><small>${g.mean == null ? "" : g.mean < -0.5 ? "early" : g.mean > 0.5 ? "late" : "on time"}</small></div>${stdKeysHTML("stdtile key")}</div>${stdErrBar(g, ms)}`
+      : "";
+    return `<div class="stdview"><div class="hands">${left}${mid}${right}</div>${stats}</div>`;
+  }
+  function stdCardHTML(d, g, ms) {
+    const bm = (d && d.beatmap) || {};
+    const who = playerName(d);
+    const state = st.stateNum === 7 ? "Results" : st.stateNum === 2 ? "Playing" : st.stateNum === 5 ? "Song select" : "";
+    const client = st.lazer ? "osu!lazer" : "osu!";
+    const m = st.danMods || {};
+    const sub = [bm.artist, bm.version, m.list && m.list.length ? `+${m.list.join(" ")}` : ""].filter(Boolean).map(esc).join(" · ");
+    const f = (v) => (v == null ? "–" : +v.toFixed(1));
+    const grade = g && g.results && g.grade ? `<div class="kc-dan"><span class="kc-grade g-${esc(g.grade.toLowerCase())}">${esc(g.grade)}</span><small>GRADE</small></div>` : "";
+    const hand = (label, val, side) => `<div class="kc-hand ${side}"><small>${label}</small><b>${val}</b></div>`;
+    const comboNow = g ? (g.combo != null ? g.combo : g.maxCombo) : null;
+    const cols = g ? g.counts.map((c, i) => `<div class="kc-col"><b>${c}</b><small class="s-${STD_CLS[i]}"><em>${STD_NAMES[i]}</em></small></div>`).join("") : "";
+    return `<div class="kcard std">
+      <div class="kc-top"><span class="kc-client">${client}</span>${state ? `<span class="kc-state">${state}${who ? ` as <b>${esc(who)}</b>` : ""}</span>` : ""}</div>
+      ${settings.title && bm.title ? `<div class="kc-title">${esc(bm.title)}</div>` : ""}
+      ${sub ? `<div class="kc-sub">${sub}</div>` : ""}
+      <div class="kc-mid"><div class="kc-skill"><div class="kc-stdmap">CS ${f(ms.cs)} · AR ${f(ms.ar)} · OD ${f(ms.od)}</div>${g ? `<div class="kc-stdmap">UR <b>${g.ur != null ? g.ur.toFixed(0) : "–"}</b> · ${fmtMs(g.mean)}</div>` : ""}</div>
+        <div class="kc-msd"><b>${ms.stars != null ? ms.stars.toFixed(2) : "–"}</b><small>STARS</small></div>${grade}</div>
+      <div class="kc-hands">${hand("ACCURACY", g && g.acc != null ? `${fmtAcc(g.acc)}%` : "–", "left")}${settings.showPP !== false ? hand(g && g.pp.fc != null && !g.results ? `PP · FC ${Math.round(g.pp.fc)}` : "PP", g && g.pp.now != null ? Math.round(g.pp.now).toLocaleString() : "–", "right") : ""}</div>
+      ${g ? `<div class="kc-cols">${cols}<div class="kc-col"><b>${(comboNow || 0).toLocaleString()}x</b><small>${g.results ? "MAX" : `MAX ${g.maxCombo}`}</small></div></div>${stdErrBar(g, ms, true)}<div class="kc-keys">${stdKeysHTML("kc-key")}</div>` : ""}
+    </div>`;
+  }
+  function drawStd(d) {
+    const g = stdScore(d), ms = stdMapStats(d);
+    st.lastKind = "osu";
+    st.lastStd = { d, g, ms };
+    return setHTML(settings.look === "card" ? stdCardHTML(d, g, ms) : stdFullHTML(d, g, ms));
+  }
+  async function recordStdPlay(endedAt) {
+    if (!IS_MAIN_VIEW || !window.desk || !desk.historyAdd) return;
+    try {
+      if (st.playEndedAt !== endedAt || st.stateNum !== 7 || !st.stdMode) return;
+      const d = st.v2, g = stdScore(d), ms = stdMapStats(d);
+      if (!g || !g.total) return;
+      const bm = (d && d.beatmap) || {};
+      const m = st.danMods || {};
+      const rec = {
+        at: endedAt,
+        mode: "osu",
+        checksum: st.checksum,
+        id: +bm.id || null,
+        set: +bm.set || null,
+        title: bm.title || "",
+        artist: bm.artist || "",
+        version: bm.version || "",
+        creator: bm.mapper || "",
+        mods: (m.list || []).join(" "),
+        rate: m.rate || 1,
+        acc: g.acc,
+        stableAcc: g.acc, // personal bests are judged on this (history.js)
+        counts: g.counts,
+        maxCombo: g.maxCombo,
+        pp: g.pp.now,
+        stars: ms.stars,
+        ur: g.ur != null ? Math.round(g.ur * 100) / 100 : null,
+        grade: g.grade,
+        failed: false,
+        pauses: st.pauses ? st.pauses.count : 0,
+      };
+      const r = await desk.historyAdd(rec);
+      st.pbResult = { at: endedAt, info: r.pb };
+      st.session = r.session;
+      st.bestFor = null;
+      st.dirty = true;
+      if (!r.dup && desk.playSave) await desk.playSave(endedAt, { v: 1, mode: "osu", rate: rec.rate, mods: rec.mods, cs: ms.cs, ar: ms.ar, od: ms.od, hitErrors: g.errs.map((e) => Math.round(e * 100) / 100) });
+    } catch (e) {
+      console.warn("couldn't save the std play", e);
+    }
+  }
+  function stdBannerData() {
+    const x = st.lastStd;
+    if (!x) return null;
+    const { d, g, ms } = x;
+    const bm = (d && d.beatmap) || {};
+    const m = st.danMods || {};
+    return {
+      mode: "osu",
+      names: STD_NAMES,
+      title: bm.title || "osu!",
+      artist: bm.artist || "",
+      mapper: bm.mapper || "",
+      version: bm.version || "",
+      loved: mapStatus(d) === "loved",
+      newPB: (() => { const p = st.stateNum === 7 && pbNow(); const r = p && p.result; return r && r.isNew && !r.first ? r.delta : null; })(),
+      mods: (m.list || []).join(" "),
+      rate: m.rate || 1,
+      bg: st.checksum && st.checksum !== "demo" ? `http://${HOST}/files/beatmap/background?cs=${encodeURIComponent(st.checksum)}` : null,
+      overall: g ? { acc: g.acc, counts: g.counts } : null,
+      grade: g ? g.grade : null,
+      combo: g ? { max: g.maxCombo, of: ms.maxCombo } : null,
+      ur: g ? g.ur : null,
+      mean: g ? g.mean : null,
+      stats: { cs: ms.cs, ar: ms.ar, od: ms.od, hp: ms.hp },
+      keys: st.S.keys ? ["k1", "k2", "m1", "m2"].map((n) => ({ label: n.toUpperCase(), n: (st.S.keys[n] && st.S.keys[n].count) || 0 })) : null,
+      pauses: settings.showPauses !== false ? pauseInfo() : null,
+      multi: multiStandings(d),
+      pp: settings.showPP !== false ? { now: g ? g.pp.now : null, fc: g ? g.pp.fc : null, stars: ms.stars } : null,
+      player: playerName(d),
+      hands: [],
+      fingers: [],
+      date: new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }),
+    };
+  }
+  function stdDiscordFields() {
+    const x = st.lastStd;
+    const { d, g, ms } = x;
+    const bm = (d && d.beatmap) || {};
+    const m = st.danMods || {};
+    const modList = (m.list || []).join(" ");
+    const at = Math.floor((st.playEndedAt || Date.now()) / 1000);
+    const id = +bm.id, set = +bm.set;
+    const url = id > 0 ? (set > 0 ? `https://osu.ppy.sh/beatmapsets/${set}#osu/${id}` : `https://osu.ppy.sh/b/${id}`) : "";
+    const f = {
+      title: url && settings.discordLink !== false ? `[${md(bm.title || "")}](<${url}>)` : md(bm.title || ""),
+      url, artist: md(bm.artist || ""), diff: md(bm.version || ""), status: mapStatus(d), loved: mapStatus(d) === "loved" ? "♥ Loved" : "", cleared: "",
+      pb: (() => { const p = st.stateNum === 7 && pbNow(); const r = p && p.result; return r && r.isNew && !r.first ? `🏆 New PB (+${r.delta.toFixed(2)}%)` : ""; })(),
+      mapper: md(bm.mapper || ""), keys: "", mods: modList ? `+${modList}` : "", rate: m.rate && m.rate !== 1 ? `${m.rate}x` : "",
+      player: md(playerName(d)), acc: g ? `${fmtAcc(g.acc)}%` : "", grade: g && g.grade ? g.grade : "",
+      pp: g && g.pp.now != null ? `${Math.round(g.pp.now)}pp` : "", fc: g && g.pp.fc != null ? `${Math.round(g.pp.fc)}pp` : "", ss: "",
+      stars: ms.stars != null ? `${ms.stars.toFixed(2)}★` : "", dan: "", msd: "", lns: "", lnratio: "", patterns: "", lnrelease: "", lnleft: "", lnright: "", lnfingers: "", ratio: "", left: "", right: "",
+      pauses: settings.showPauses !== false && pauseInfo() ? pauseInfo().text : "",
+      multi: (() => { const mm = multiStandings(d); return mm ? `${mm.text} — ${mm.others.slice(0, 10).map((p) => `${p.place}. ${md(p.name)} ${p.score.toLocaleString("en-US")}${p.accuracy != null ? ` (${p.accuracy.toFixed(2)}%)` : ""}`).join(" · ")}` : ""; })(),
+      combo: g ? `${g.maxCombo}x${ms.maxCombo ? `/${ms.maxCombo}x` : ""}` : "",
+      ur: g && g.ur != null ? `UR ${g.ur.toFixed(1)}` : "",
+      ping: pingText(), datetime: `<t:${at}:F>`, date: `<t:${at}:D>`, time: `<t:${at}:t>`, ago: `<t:${at}:R>`,
+    };
+    ["marv", "perf", "great", "good", "bad"].forEach((n) => (f[n] = ""));
+    f.miss = g ? String(g.counts[3]) : "";
+    f.judgements = g ? g.counts.map((c, i) => `${STD_NAMES[i]} ${c}`).join(" / ") : "";
+    return f;
+  }
+  function stdDiscordText() {
+    if (!st.lastStd) return "";
+    const f = stdDiscordFields();
+    let tpl = userTemplate();
+    if (!/\{stars\}/.test(tpl)) tpl = tpl.replace(/\{pp\}/, "{pp} · {stars}");
+    if (!/\{combo\}/.test(tpl)) tpl = /\{acc\}[^\n]*/.test(tpl) ? tpl.replace(/(\{acc\}[^\n]*)/, "$1\n{judgements} · {combo} · {ur}") : tpl + "\n{judgements} · {combo} · {ur}";
+    if (settings.showPauses !== false && !/\{pauses\}/.test(tpl)) tpl += "\nPaused: {pauses}";
+    if (f.loved && !/\{(loved|status)\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {loved}");
+    if (f.multi && !/\{multi\}/.test(tpl)) tpl += "\nMulti: {multi}";
+    if (f.pb && !/\{pb\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {pb}");
+    return fillTemplate(tpl, f);
+  }
+  function stdSummaryText() {
+    const x = st.lastStd;
+    if (!x) return "";
+    const { d, g, ms } = x;
+    const bm = (d && d.beatmap) || {};
+    const mods = ((st.danMods && st.danMods.list) || []).join(" ");
+    const lines = [`${bm.artist ? bm.artist + " - " : ""}${bm.title || "osu!"}${bm.version ? ` [${bm.version}]` : ""}${mods ? ` +${mods}` : ""}`];
+    if (g) {
+      lines.push(`${g.grade ? g.grade + " · " : ""}${fmtAcc(g.acc)}% · ${g.counts.map((c, i) => `${STD_NAMES[i]} ${c}`).join(" / ")} · ${g.maxCombo}x${ms.maxCombo ? `/${ms.maxCombo}x` : ""}`);
+      lines.push([g.pp.now != null ? `${Math.round(g.pp.now)}pp` : "", g.pp.fc != null ? `FC ${Math.round(g.pp.fc)}pp` : "", ms.stars != null ? `${ms.stars.toFixed(2)}★` : "", g.ur != null ? `UR ${g.ur.toFixed(1)}` : "", g.mean != null ? `mean ${fmtMs(g.mean)}` : ""].filter(Boolean).join(" · "));
+    }
+    lines.push("Kits Mania Tools");
+    return lines.join("\n");
+  }
+
   // ---- start ----
   window.MF = {
     summaryText,
@@ -2679,6 +3057,10 @@
       }
     },
     lastAcc() {
+      if (st.lastKind === "osu") {
+        const g = st.lastStd && st.lastStd.g;
+        return g ? g.acc : null;
+      }
       const x = st.lastDrawn;
       const g = x && gameScore(x.d);
       return g ? g.acc : null;

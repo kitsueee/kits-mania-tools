@@ -260,9 +260,9 @@
     rz = setTimeout(render, 150);
   });
   (async () => {
-    history = (await desk.historyAll()) || [];
+    history = ((await desk.historyAll()) || []).filter((p) => p.mode !== "osu");
     buildKeys();
     render();
   })();
-  if (desk.on) desk.on("historyChanged", async () => ((history = (await desk.historyAll()) || []), render()));
+  if (desk.on) desk.on("historyChanged", async () => ((history = ((await desk.historyAll()) || []).filter((p) => p.mode !== "osu")), render()));
 })();

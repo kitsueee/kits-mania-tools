@@ -284,7 +284,7 @@
   }
   async function load() {
     [maps, history, settings] = await Promise.all([desk.libraryList(), desk.historyAll(), desk.getSettings()]);
-    history = history || [];
+    history = (history || []).filter((p) => p.mode !== "osu");
     settings = settings || {};
     models = {};
     preds = new WeakMap();

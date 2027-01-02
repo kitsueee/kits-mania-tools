@@ -22,8 +22,39 @@
   }
 
   const ordinal = (n) => { const v = n % 100; return n + (v >= 11 && v <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
+  // osu!standard: the map, the score (grade, accuracy, pp, 300/100/50/miss), combo, UR and key presses
+  function stdBanner(d) {
+    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`].filter(Boolean).join("");
+    const s = d.stats || {};
+    const f1 = (v) => (v == null ? "–" : +(+v).toFixed(1));
+    const meta = [d.pp && d.pp.stars != null ? `<b>${d.pp.stars.toFixed(2)}★</b>` : "", `CS <b>${f1(s.cs)}</b>`, `AR <b>${f1(s.ar)}</b>`, `OD <b>${f1(s.od)}</b>`, `HP <b>${f1(s.hp)}</b>`].filter(Boolean).join(" · ");
+    const o = d.overall;
+    const cls = ["j1", "j2", "j4", "j5"];
+    const score = o
+      ? `<div class="score"><div class="label">OSU!STANDARD</div><div class="accrow">${d.grade ? `<span class="grade">${esc(d.grade)}</span>` : ""}<span class="acc">${fmt(o.acc)}%</span></div>
+         ${d.pp && (d.pp.now != null || d.pp.fc != null) ? `<div class="ppline">${d.pp.now != null ? `<b>${Math.round(d.pp.now).toLocaleString()}pp</b>` : ""}${d.pp.fc != null ? `<span>FC ${Math.round(d.pp.fc).toLocaleString()}</span>` : ""}</div>` : ""}
+         <div class="judges">${o.counts.map((c, i) => `<span class="${cls[i]}${c ? "" : " zero"}"><em>${d.names[i]}</em>${c}</span>`).join("")}</div>
+         <div class="hands">${d.combo ? `<span>Combo <b>${d.combo.max.toLocaleString()}x</b>${d.combo.of ? ` / ${d.combo.of.toLocaleString()}x` : ""}</span>` : ""}${d.ur != null ? `<span>UR <b>${d.ur.toFixed(1)}</b></span>` : ""}</div>${d.pauses && d.pauses.count ? `<div class="pauses">Paused <b>${d.pauses.count}</b>× · <b>${esc(d.pauses.text.split(" · ")[1])}</b></div>` : ""}</div>`
+      : "";
+    const hits = [d.mean != null ? `<span class="pp"><em>MEAN</em><b>${d.mean > 0 ? "+" : ""}${d.mean.toFixed(1)}ms</b> ${d.mean < -0.5 ? "early" : d.mean > 0.5 ? "late" : ""}</span>` : "", ...(d.keys || []).map((k) => `<span class="pp"><em>${esc(k.label)}</em><b>${k.n}</b></span>`)].filter(Boolean).join("");
+    return `${d.bg ? `<div class="bg" data-bg="${esc(d.bg)}" style="background-image:url('${esc(d.bg)}')"></div>` : ""}<div class="tint"></div>
+      <div class="inner">
+        <div class="top"><div class="map"><div class="title${d.loved ? " is-loved" : ""}">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div><div class="danline"><span class="meta">${meta}</span></div></div>${score}</div>
+        ${hits ? `<div class="patrow"><span class="lt">HITS</span>${hits}</div>` : ""}
+        ${d.multi ? `<div class="multirow"><div class="mplace"><span class="lt">MULTI</span><b>${ordinal(d.multi.place)}</b> of ${d.multi.of}</div><div class="mothers">${d.multi.others.slice(0, 12).map((p) => `<span class="mo${p.failed ? " failed" : ""}"><em>#${p.place}</em> ${esc(p.name)} <b>${p.score.toLocaleString("en-US")}</b>${p.accuracy != null ? ` · ${p.accuracy.toFixed(2)}%` : ""}</span>`).join("")}</div></div>` : ""}
+        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>
+      </div>`;
+  }
   window.renderBanner = async (d) => {
     const root = document.getElementById("banner");
+    if (d && d.mode === "osu") {
+      root.innerHTML = stdBanner(d);
+      await document.fonts.ready;
+      await waitImages(root);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const b = root.getBoundingClientRect();
+      return { width: Math.ceil(b.width), height: Math.ceil(b.height) };
+    }
     const names = d.names;
     const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, !d.dan && d.sv && `<span class="chip" style="color:#7cc4ff">${esc(d.sv)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`]
       .filter(Boolean)

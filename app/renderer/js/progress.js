@@ -639,7 +639,8 @@
 
   let firstLoad = true;
   async function load() {
-    all = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    // osu!standard plays (mode "osu", no key count) aren't part of these mania views
+    all = ((await window.desk.historyAll()) || []).filter((p) => p.mode !== "osu").sort((a, b) => a.at - b.at);
     // never picked a range yet, and most of your plays are older than 30 days (imported ones):
     // start on all of them
     if (firstLoad && !savedView && all.length && all.filter((p) => p.at < Date.now() - 30 * DAY).length > all.length / 2) view.range = 0;
