@@ -2307,7 +2307,13 @@
     if (!d || !st.connected) return setHTML(tosuMessage());
     document.body.classList.toggle("is-std", !!st.stdMode);
     if (st.stdMode) return drawStd(d);
-    if (!isMania && !st.hasData) return setHTML(message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
+    if (!isMania && !st.hasData) {
+      // say what it is: another ruleset, or a standard map that osu! would convert to mania
+      const rs = d.settings && d.settings.mode ? d.settings.mode.number : null, mm = d.beatmap && d.beatmap.mode ? d.beatmap.mode.number : null;
+      if (rs === 1 || rs === 2 || mm === 1 || mm === 2) return setHTML(message(`osu!${(rs === 1 || mm === 1) ? "taiko" : "catch"} isn't supported`, "Switch to osu!mania or osu!standard in osu!, with the mode button in song select."));
+      if (mm === 0 && rs === 3) return setHTML(message("A converted osu!standard map", "osu! plays this standard map as mania. Pick osu!standard in osu! to see it here, or a mania map for the finger view."));
+      return setHTML(message("Not an osu!mania map", "Play a mania map and each finger shows up here."));
+    }
     if (st.v2.beatmap && st.v2.beatmap.isConvert) return setHTML(message("Converted map", "Only maps made for osu!mania are supported."));
     if (st.mapError) return setHTML(message(st.mapError, ""));
     if (!st.map) return setHTML(message("Loading map…", ""));
@@ -2688,7 +2694,13 @@
     if (rawState === 2) return num(d.play) === 0;
     if (rawState === 7) return num(d.resultsScreen) != null ? num(d.resultsScreen) === 0 : num(d.play) === 0;
     if (rawState === 14 || rawState === 18) return !!st.S.lastWasStd;
-    return num(d.beatmap) === 0 && !(d.beatmap && d.beatmap.isConvert);
+    // menus: the ruleset picked in osu! (settings.mode) decides; a standard map with standard picked is
+    // standard. With no map read yet, standard picked shows the standard view too
+    const ruleset = num(d.settings);
+    const map = num(d.beatmap);
+    if (ruleset === 0) return map == null || map === 0;
+    if (ruleset == null) return map === 0 && !(d.beatmap && d.beatmap.isConvert);
+    return false;
   }
   function stdNewPlay() {
     const S = st.S;
