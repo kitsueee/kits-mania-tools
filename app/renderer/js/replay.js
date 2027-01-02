@@ -93,10 +93,19 @@
     st.skin.comboDigits=await Promise.all([...Array(10).keys()].map(d=>skinImage(`${prefix}-${d}`,localFiles)));
     if(st.skin.comboDigits.some(x=>!x))st.skin.comboDigits=null;
     st.skin.comboOverlap=Number((st.skin.fonts||{}).ComboOverlap)||0;
+    if(st.std)await loadStdSkin(localFiles);
     prepareHitsounds().catch(()=>{});
     st.skin.upsideDown=ini.UpsideDown==="1"; st.up=!!st.gameUp||st.skin.upsideDown; $("#upscroll").checked=st.up; render();
   }
 
+  // osu!standard pictures from the skin (when it has them; otherwise replay-std.js draws its own)
+  async function loadStdSkin(files){
+    const fonts=st.skin.fonts||{},general=st.skin.general||{},prefix=String(fonts.HitCirclePrefix||"default").replace(/\\/g,"/");
+    const get=async b=>{try{return files?await localSkinImage(b,files):await remoteSkinImage(b);}catch{return null;}};
+    const [hitcircle,overlay,approach,cursor]=await Promise.all(["hitcircle","hitcircleoverlay","approachcircle","cursor"].map(get));
+    const digits=await Promise.all([...Array(10).keys()].map(d=>get(`${prefix}-${d}`)));
+    st.skin.std={hitcircle,overlay:hitcircle?overlay:null,approach,cursor,digits:digits.every(Boolean)?digits:null,digitOverlap:Number(fonts.HitCircleOverlap)||0,overlayAbove:general.HitCircleOverlayAboveNumber!=="0"&&general.HitCircleOverlayAboveNumer!=="0"};
+  }
   async function useActiveSkin() {
     if (!st.map) return setLog("Load a replay and beatmap first.",true);
     try {
@@ -106,7 +115,7 @@
       if(!name) throw new Error("tosu has not reported an active skin yet");
       st.gameUp=!!(data.settings&&data.settings.mania&&data.settings.mania.scrollDirection&&/up/i.test(data.settings.mania.scrollDirection.name||""));
       st.remoteSkin=name; const iniBytes=await window.desk.readTosuSkinAsset("skin.ini");
-      const iniText=new TextDecoder().decode(iniBytes);st.skin={name,ini:maniaIni(iniText,st.map.keys),fonts:iniSections(iniText).fonts||{},cols:[],keys:[]};
+      const iniText=new TextDecoder().decode(iniBytes);st.skin={name,ini:maniaIni(iniText,st.map.keys),fonts:iniSections(iniText).fonts||{},general:iniSections(iniText).general||{},cols:[],keys:[]};
       $("#skinStatus").textContent=`Loading ${name} from osu!…`; $("#skinSlot").classList.add("ready");
       await loadSkinTextures(); $("#skinStatus").textContent=`${name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
       const notes=st.skin.cols.filter(x=>x.head||x.body||x.tail).length, keyArt=st.skin.cols.filter(x=>x.keyUp||x.keyDown).length, stageArt=Object.values(st.skin.stage).filter(Boolean).length;
@@ -118,7 +127,7 @@
     $("#skinStatus").textContent="Loading selected skin…";
     await new Promise(requestAnimationFrame);
     const list=[...files], iniFile=list.find(f=>f.name.toLowerCase()==="skin.ini");
-    st.remoteSkin=""; const iniText=iniFile?await iniFile.text():"";st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniText?maniaIni(iniText,st.map.keys):{},fonts:iniSections(iniText).fonts||{},cols:[],keys:[]};
+    st.remoteSkin=""; const iniText=iniFile?await iniFile.text():"";st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniText?maniaIni(iniText,st.map.keys):{},fonts:iniSections(iniText).fonts||{},general:iniSections(iniText).general||{},cols:[],keys:[]};
     await loadSkinTextures(list); $("#skinStatus").textContent=`${st.skin.name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
     $("#skinSlot").classList.add("ready");
     const notes=st.skin.cols.filter(x=>x.head||x.body||x.tail).length, keyArt=st.skin.cols.filter(x=>x.keyUp||x.keyDown).length, stageArt=Object.values(st.skin.stage).filter(Boolean).length;
@@ -129,11 +138,12 @@
     $("#mapStatus").textContent="Loading beatmap…";
     await new Promise(requestAnimationFrame);
     const bytes=sourceBytes?new Uint8Array(sourceBytes):new Uint8Array(await file.arrayBuffer()), map=core.parseMap(bytes);
+    map.text=new TextDecoder().decode(bytes);
     st.mapFiles=files||[file]; st.selectedMapFile=file; st.map=map;
     buildReplayHits();
-    $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
-    $("#mapSlot").classList.add("ready"); $("#title").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
-    st.bg=null;
+    $("#mapStatus").textContent=mapLabel(map);
+    $("#mapSlot").classList.add("ready"); $("#title").textContent=mapLabel(map);
+    st.bg=null;if(st.std)loadStdBackground();
     st.end=st.replay?Math.max(map.length,st.replay.frames[st.replay.frames.length-1].time)+1800:map.length+1800;
     $("#seek").max=String(Math.ceil(st.end));
     const audioFile=assetFile(map.audio); st.music=null;
@@ -147,10 +157,17 @@
         $("#audioStatus").textContent=`Audio ready · ${map.audio}`;
       }catch(e){st.music=null;$("#audioStatus").textContent=`Audio unavailable · ${e.message}`;setLog("Beatmap loaded, but its audio could not be decoded.",true);}
     }else $("#audioStatus").textContent=map.audio?`Audio file not found · ${map.audio}`:"This beatmap has no audio file.";
-    $("#mapStatus").textContent=`${map.artist} — ${map.title} [${map.version}] · ${map.keys}K`;
+    $("#mapStatus").textContent=mapLabel(map);
     await useDefaultSkin(); updateReady(); render();
   }
 
+  // "Artist — Title [Diff] · 4K" (mania) or "· osu!" (a standard replay's map)
+  function mapLabel(map){return `${map.artist} — ${map.title} [${map.version}] · ${st.std?"osu!":`${map.keys}K`}`;}
+  async function loadStdBackground(){
+    const name=st.map&&st.map.background;if(!name)return;
+    try{const f=assetFile(name);const bytes=f?await f.arrayBuffer():st.autoBeatmapPath?await window.desk.readBeatmapAsset(st.autoBeatmapPath,name):null;if(!bytes)return;
+      const im=await imageFromFile(new Blob([bytes]));if(im&&st.std){st.bg=im;render();}}catch{}
+  }
   async function matchSongs(files) {
     st.mapFiles=[...files]; const candidates=st.mapFiles.filter(f=>/\.osu$/i.test(f.name));
     if(!candidates.length) throw new Error("No .osu beatmaps were found in that folder.");
@@ -174,8 +191,26 @@
     while(lo<=hi){const m=(lo+hi)>>1;if(frames[m].time<=t){found=m;lo=m+1;}else hi=m-1;}
     return found<0?0:frames[found].keys;
   }
+  // ---------- osu!standard ----------
+  // A standard replay (mode byte 0) is drawn by replay-std.js from StdCore.parse / StdCore.judge.
+  function buildStd(){
+    st.std=null;
+    if(!window.StdCore||!window.MFReplayStd){setLog("osu!standard replays need stdcore.js, which isn't loaded.",true);return;}
+    const mods=st.replay.mods>>>0,rate=st.replay.rate||1;
+    let map=null;try{map=window.StdCore.parse(st.map.text,{hr:!!(mods&16),ez:!!(mods&2),rate});}catch(e){setLog(`Couldn't read the beatmap: ${e.message}`,true);return;}
+    if(!map){setLog("This replay is osu!standard, but the beatmap isn't.",true);return;}
+    const frames=core.stdFrames(st.replay);let judged=null;
+    try{judged=window.StdCore.judge(map,frames,{rate});}catch(e){setLog(`Couldn't judge the replay: ${e.message}`,true);}
+    st.std=window.MFReplayStd.build(map,judged,frames,st.map.text);
+    // hitsounds: a sound for each circle or slider head the player hit
+    const notes=st.map.notes,noteAt=t=>{let lo=0,hi=notes.length;while(lo<hi){const m=(lo+hi)>>1;if(notes[m].start<t)lo=m+1;else hi=m;}return lo<notes.length&&notes[lo].start===t?lo:-1;};
+    st.hitEvents=((judged&&judged.hits)||[]).map(h=>({time:h.t,index:noteAt((map.objects[h.i]||{}).t),hit:true})).filter(e=>e.index>=0).sort((a,b)=>a.time-b.time);
+    st.noteHits=[];
+  }
   function buildReplayHits(){
+    st.std=null;
     if(!st.map||!st.replay){st.noteHits=[];return;}
+    if(st.replay.mode===0){buildStd();st.hitsounds=null;prepareHitsounds().catch(()=>{});return;}
     const notes=st.map.notes, rate=st.replay.rate||1, lanes=Array.from({length:st.map.keys},()=>[]), hits=notes.map(()=>({hitAt:null,releaseAt:null,judgement:null}));
     notes.forEach((note,index)=>lanes[note.lane].push({index,start:note.start,end:note.end,note}));
     const active=Array(st.map.keys).fill(null);let previous=0;
@@ -254,8 +289,9 @@
     const plan=[];
     for(const ev of st.hitEvents){
       if(!ev.hit)continue;
-      const n=map.notes[ev.index],f=String(n.raw||"").split(","),bits=Number(f[4])||0;
-      let ex=String(f[5]||"").split(":");if(n.hold)ex=ex.slice(1);
+      const n=map.notes[ev.index],f=String(n.raw||"").split(","),stdSlider=!!st.std&&!!(Number(f[3])&2);
+      const bits=stdSlider?(Number(String(f[8]||"").split("|")[0])||Number(f[4])||0):Number(f[4])||0;
+      let ex=String((stdSlider?f[10]:f[5])||"").split(":");if(n.hold)ex=ex.slice(1);
       const normalSet=Number(ex[0])||0,addSet=Number(ex[1])||0,idx=Number(ex[2])||0,vol=Number(ex[3])||0,file=ex[4]||"";
       let tp=null;for(let lo=0,hi=timing.length-1;lo<=hi;){const mid=(lo+hi)>>1;if(timing[mid].time<=n.start+5){tp=timing[mid];lo=mid+1;}else hi=mid-1;}
       const set=SETS[normalSet||(tp&&tp.set)||defSet]||"normal",aset=SETS[addSet||normalSet||(tp&&tp.set)||defSet]||set;
@@ -346,6 +382,8 @@
   function render() {
     const W=canvas.width,FH=canvas.height; ctx.clearRect(0,0,W,FH); ctx.fillStyle="#090b12";ctx.fillRect(0,0,W,FH);
     if(!st.map||!st.replay)return;
+    if(st.std)return renderStd(W,FH);
+    if(st.replay.mode===0){ctx.fillStyle="#c5cad7";ctx.font="600 28px Segoe UI, sans-serif";ctx.textAlign="center";ctx.fillText("This osu!standard replay can't be drawn (its map didn't read as osu!standard).",W/2,FH/2);ctx.textAlign="left";return;}
     // a tall (portrait) video: the HUD in a band above the stage, the keys in a band below it, and
     // the stage in between, as tall as it can be (so it comes out bigger than in a wide video)
     const portrait=FH>W,u=W/720,topBand=portrait?Math.round(FH*.13):0,botBand=portrait?Math.round(FH*.12):0,H=FH-topBand-botBand;
@@ -469,6 +507,12 @@
     ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,FH-7,W*clamp(st.t/st.end,0,1),7);
   }
 
+  function renderStd(W,FH){
+    const map=st.map,r=st.replay;
+    window.MFReplayStd.draw(ctx,W,FH,st.t,st.std,{skin:(st.skin&&st.skin.std)||{},bg:st.bg,showHud:$("#showHud").checked,showCombo:$("#showCombo").checked,showKeys:$("#showKeys").checked,showHeat:$("#showHeat").checked,
+      info:{line1:`${map.artist} — ${map.title}`,line2:`${r.player}  ·  ${map.version}  ·  ${modText(r.mods)}  ·  ${r.score.toLocaleString()}  ·  ${r.maxCombo}x`}});
+    ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,FH-7,W*clamp(st.t/st.end,0,1),7);
+  }
   function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;$("#rebuildMapIndex").disabled=!st.replay;}
 
   async function loadReplayBuffer(buffer,name){
@@ -477,15 +521,15 @@
       $("#mapStatus").textContent="Waiting for replay data…";
       setLog("Loading replay…");
       await new Promise(requestAnimationFrame);
-      st.replay=core.parseOsr(buffer);
+      st.replay=core.parseOsr(buffer,{std:true});
       buildReplayHits();
       if(st.map&&st.map.hash.toLowerCase()!==st.replay.beatmapHash.toLowerCase()){st.map=null;st.autoBeatmapPath="";st.mapFiles=[];st.selectedMapFile=null;st.music=null;$("#title").textContent="Finding this replay’s beatmap…";}
-      $("#replayStatus").textContent=`${st.replay.player} · ${st.replay.rate===1?"NM":st.replay.rate+"x"} · ${name}`;
+      $("#replayStatus").textContent=`${st.replay.player} · ${st.replay.mode===0?`osu! ${modText(st.replay.mods)}`:st.replay.rate===1?"NM":st.replay.rate+"x"} · ${name}`;
       $("#replayStatus").classList.add("ready");
       st.end=st.map?Math.max(st.map.length,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;
       setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);
       updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();
-      if(st.map)$("#mapStatus").textContent=`${st.map.artist} — ${st.map.title} [${st.map.version}] · ${st.map.keys}K`;
+      if(st.map)$("#mapStatus").textContent=mapLabel(st.map);
       else if(st.settings.replayFolder) await findBeatmapForReplay();
       return true;
     }catch(err){setLog(err.message,true);return false;}
@@ -667,6 +711,7 @@
 
   $("#previewHovered").addEventListener("click",async()=>{const i=await window.desk.toolsInfo();previewFile(i&&i.map&&i.map.file);});
   $("#showKeys").addEventListener("change",render);
+  $("#showHeat").addEventListener("change",e=>{st.settings.replayHeatmap=e.target.checked;try{window.desk.setSettings({replayHeatmap:e.target.checked});}catch{}render();});
   $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file)await loadReplayBuffer(await file.arrayBuffer(),file.name);});
   $("#pickReplayFolder").addEventListener("click",async()=>{setLog("Choose your osu! replay folder…");try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;$("#replayFolderPath").textContent="Scanning replay folder…";await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
   $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
@@ -718,7 +763,7 @@
   $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";$("#showHeat").checked=!!s.replayHeatmap;const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
@@ -751,7 +796,7 @@
         const bytes=await window.desk.readOsuFile(r.map);
         st.autoBeatmapPath=r.map;
         const pseudoFile={name:r.map.split(/[\\/]/).pop(),webkitRelativePath:r.map,arrayBuffer:async()=>bytes.buffer};
-        const replay=core.parseOsr(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength));
+        const replay=core.parseOsr(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength),{std:true});
         st.replay=replay;await loadMapFile(pseudoFile,[],bytes);
       }
       const ok=await loadReplayBuffer(r.bytes.buffer.slice(r.bytes.byteOffset,r.bytes.byteOffset+r.bytes.byteLength),r.name);
