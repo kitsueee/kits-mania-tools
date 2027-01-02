@@ -586,7 +586,7 @@
   // Video export: draws every frame off screen as fast as the PC can and encodes it with WebCodecs,
   // so it doesn't play in real time and nothing shows on screen while it works.
   async function pickVideoCodecs(width,height,fps){
-    const bitrate=Math.round(width*height*fps*0.11);
+    const bitrate=st.autoVideo?st.autoVideo.bitrate:Math.round(width*height*fps*0.11);
     const avcLevel=width*height>2_200_000?"34":(width*height>1_000_000||fps>30?"2A":"1F");
     const tries=[
       {container:"mp4",codec:`avc1.6400${avcLevel}`,muxCodec:"avc"},
@@ -605,7 +605,7 @@
   async function pickAudioCodec(container,sampleRate,numberOfChannels){
     const tries=container==="mp4"?[["mp4a.40.2","aac"],["opus","opus"]]:[["opus","A_OPUS"]];
     for(const [codec,muxCodec] of tries){
-      const config={codec,sampleRate,numberOfChannels,bitrate:192_000};
+      const config={codec,sampleRate,numberOfChannels,bitrate:st.autoVideo?st.autoVideo.audioBitrate:192_000};
       try{const r=await AudioEncoder.isConfigSupported(config);if(r.supported)return {config:r.config,muxCodec};}catch{}
     }
     return null;
@@ -697,7 +697,7 @@
       muxer.finalize();
       const name=`${cleanName(st.replay.player)} - ${cleanName(st.map.title)}.${vid.container}`;
       setExportProgress(1,"Choose where to save…");
-      const saved=await window.desk.saveReplayVideo(target.buffer,name);
+      const saved=st.autoVideo?st.autoVideo.done(target.buffer,vid.container,width,height,fps,duration):await window.desk.saveReplayVideo(target.buffer,name);
       setExportProgress(-1,saved?"Video saved.":"Save cancelled.");
     }catch(e){
       setExportProgress(-1,e&&e.message==="cancelled"?"Export cancelled.":"Could not export the video.");
@@ -805,4 +805,58 @@
     }catch(e){setLog(e.message,true);}
   }
   {const rp=new URLSearchParams(location.search).get("replay");if(rp)setTimeout(()=>vaultReplay(rp),300);}
+
+  // ?auto=1: a hidden window that renders a great play's replay for Discord (main.js renderAutoVideo).
+  // The replay, its map and the skin load like ?replay=, then exportVideo() runs at a bitrate that
+  // fits the upload limit, and hands the video to main instead of asking where to save it
+  // sizes and frame rates, best first; a try that comes out too big goes down this list
+  const AUTO_LADDER=[[1080,60],[1080,30],[720,60],[720,30],[480,30],[360,30],[360,24],[270,24],[240,20]];
+  const ladderWidth=side=>Math.round(side*16/9/2)*2;
+  async function autoVideoRender(job,plan){
+    const rate=st.replay.rate||1,dur=Math.max(1,(st.end+1500)/1000/rate),scale=plan.scale||1;
+    // bits: 92% of the limit (room for the container), less ~8% as the encoder goes over its bitrate a bit
+    const budget=job.maxMB*8e6*0.85*scale;
+    const audioBitrate=budget/dur>1_500_000?128_000:budget/dur>600_000?96_000:budget/dur>300_000?64_000:48_000;
+    const bitrate=Math.floor((budget-audioBitrate*dur)/dur);
+    const pixels=i=>ladderWidth(AUTO_LADDER[i][0])*AUTO_LADDER[i][0]*AUTO_LADDER[i][1];
+    // the biggest size and frame rate (up to the ones set) that still gets enough bits per pixel; a
+    // retry goes further down by how much the last try was over (encoders keep a minimum quality, so a
+    // lower bitrate alone often isn't smaller)
+    let rung=AUTO_LADDER.findIndex(([side,fps])=>side<=job.res&&fps<=job.fps);
+    if(rung<0)rung=AUTO_LADDER.length-1;
+    if(plan.rung!=null)rung=Math.max(rung,plan.rung+Math.max(1,Math.ceil(Math.log((plan.over||1)*1.1)/Math.log(1.7))));
+    while(rung<AUTO_LADDER.length-1&&bitrate<pixels(rung)*0.018)rung++;
+    if(rung>=AUTO_LADDER.length||bitrate<Math.max(40_000,pixels(AUTO_LADDER.length-1)*0.018))return {ok:false,tooBig:true};
+    const [side,fps]=AUTO_LADDER[rung];
+    const sel=$("#resolution");if(![...sel.options].some(o=>o.value===String(side)))sel.add(new Option(`${side}p`,String(side)));
+    sel.value=String(side);
+    const fpsSel=$("#fps");if(![...fpsSel.options].some(o=>o.value===String(fps)))fpsSel.add(new Option(String(fps)));
+    fpsSel.value=String(fps);$("#speed").value="1";
+    const vbr=Math.round(Math.min(bitrate,8_000_000,pixels(rung)*0.11));
+    let out=null;
+    st.autoVideo={bitrate:vbr,audioBitrate,done:(buffer,container,width,height,fps,duration)=>{out={ok:true,buffer,container,width,height,fps,duration,bitrate:vbr,scale,rung};return true;}};
+    try{await exportVideo();}finally{st.autoVideo=null;}
+    return out||{ok:false,error:$("#log").textContent||$("#exportStatus").textContent||"render failed"};
+  }
+  async function autoVideo(){
+    const job=await window.desk.autoVideoJob();
+    if(!job)return;
+    try{
+      st.settings=(await window.desk.getSettings())||{};
+      const bytes=await window.desk.readOsuFile(job.map);
+      const buf=job.bytes.buffer.slice(job.bytes.byteOffset,job.bytes.byteOffset+job.bytes.byteLength);
+      st.autoBeatmapPath=job.map;
+      st.replay=core.parseOsr(buf,{std:true});
+      await loadMapFile({name:job.map.split(/[\\/]/).pop(),webkitRelativePath:job.map,arrayBuffer:async()=>bytes.buffer},[],bytes);
+      if(!(await loadReplayBuffer(buf,job.name))||!st.map)throw new Error($("#log").textContent||"the replay didn't load");
+      if(!st.hitsounds)await prepareHitsounds().catch(()=>{});
+      let plan={scale:1};
+      for(let i=0;i<4;i++){
+        const next=await window.desk.autoVideoResult(await autoVideoRender(job,plan));
+        if(!next||!next.retry)return;
+        plan=next.retry;
+      }
+    }catch(e){window.desk.autoVideoResult({ok:false,error:(e&&e.message)||String(e)});}
+  }
+  if(new URLSearchParams(location.search).has("auto"))setTimeout(autoVideo,300);
 })();

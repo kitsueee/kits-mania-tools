@@ -140,7 +140,9 @@ async function vaultCopy(root, rec, file) {
   return to;
 }
 
-function create({ replayDirs, exportDirs, history, load, save, vaultDir, exact, onExact, stdJudge }) {
+// onReplay(at, file, rec): called once a play's replay has been found and saved (main.js sends a
+// video of great plays to Discord then); file is the vault copy when there is one
+function create({ replayDirs, exportDirs, history, load, save, vaultDir, exact, onExact, stdJudge, onReplay }) {
   const busy = new Set();
   const watching = new Map();
 
@@ -182,6 +184,7 @@ function create({ replayDirs, exportDirs, history, load, save, vaultDir, exact, 
       }
     }
     await save(at, data);
+    if (onReplay) onReplay(at, data.vaultFile || found.file, rec);
     return "ok";
   }
 
@@ -233,6 +236,7 @@ function create({ replayDirs, exportDirs, history, load, save, vaultDir, exact, 
         }
       }
       await save(at, data);
+      if (onReplay) onReplay(at, data.vaultFile || found.file, rec);
       return "ok";
     } catch (e) {
       console.warn("hold times", at, e && e.message);

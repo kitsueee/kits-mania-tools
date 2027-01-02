@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("desk", {
   skillTimeline: (req) => ipcRenderer.invoke("skillTimeline", req),
   copyScore: (text, banner) => ipcRenderer.invoke("copyScore", text, banner),
   saveReplayVideo: (data, filename) => ipcRenderer.invoke("saveReplayVideo", data, filename),
+  autoVideoJob: () => ipcRenderer.invoke("autoVideoJob"),
+  autoVideoResult: (r) => ipcRenderer.invoke("autoVideoResult", r),
   pickReplayFolder: () => ipcRenderer.invoke("pickReplayFolder"),
   getReplayFolderFiles: (folder) => ipcRenderer.invoke("getReplayFolderFiles", folder),
   readReplayFile: (file) => ipcRenderer.invoke("readReplayFile", file),

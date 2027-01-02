@@ -174,6 +174,13 @@
       return tplPreview();
     }
     if (el.dataset && el.dataset.key === "discordMinAcc") return set({ discordMinAcc: Math.max(0, Math.min(100, +el.value || 0)) });
+    if (el.dataset && el.dataset.key === "discordVideoAcc") return set({ discordVideoAcc: Math.max(0, Math.min(100, +el.value || 0)) });
+    if (el.dataset && (el.dataset.key === "discordVideoPP" || el.dataset.key === "discordVideoCombo")) return set({ [el.dataset.key]: Math.max(0, Math.round(+el.value || 0)) });
+    if (el.dataset && el.dataset.key === "discordVideoMaxMB") {
+      const mb = Math.max(1, Math.min(500, Math.round(+el.value || 10)));
+      el.value = mb;
+      return set({ discordVideoMaxMB: mb });
+    }
     if (el.dataset && el.dataset.key === "deafenAcc") return set({ deafenAcc: Math.max(0, Math.min(100, +el.value || 0)) });
     if (el.dataset && el.dataset.key === "deafenAt") return set({ deafenAt: Math.max(0, Math.min(100, Math.round(+el.value || 0))) });
     if (el.dataset && el.dataset.key === "deafenMinLen") return set({ deafenMinLen: Math.max(0, Math.min(3600, Math.round(+el.value || 0))) });
@@ -536,7 +543,7 @@
     const s = {
       tosuHost: q.get("host") || "127.0.0.1:24050", tosuPath: "C:\\Games\\tosu\\tosu.exe", startTosu: true, closeTosuOnQuit: true,
       mode: q.get("mode") || "window", labels: "etterna", breakdown: q.get("breakdown") || "count", middle: "thumb", names: "fingers",
-      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, look: "full", autoDeafen: false, deafenKey: "Ctrl+Alt+Shift+End", deafenAt: 70, deafenPace: "fc", deafenAcc: 98, deafenUndo: "break", deafenMinLen: 30, starRating: "stable", showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, hubOnStart: true, hubMode: "mania", hubModeFollow: true, toolsRefresh: true, theme: "lavender", baseTheme: "dark", ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: false, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, pbAccStyle: "line", discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85), igPlace: "free", igMargin: 16, igMap: false, igMsd: false, igBpm: false, igDensity: false, replayVault: true, stdAutoF2: true,
+      judgements: true, offsets: false, showDan: true, showReleases: true, releaseArt: true, playbar: true, earlyLate: true, overall: true, showPP: true, showPauses: true, showMods: true, lazerAcc: false, look: "full", autoDeafen: false, deafenKey: "Ctrl+Alt+Shift+End", deafenAt: 70, deafenPace: "fc", deafenAcc: 98, deafenUndo: "break", deafenMinLen: 30, starRating: "stable", showCleared: true, showMulti: true, showPatterns: true, showPB: true, showPrediction: true, hubOnStart: true, hubMode: "mania", hubModeFollow: true, toolsRefresh: true, theme: "lavender", baseTheme: "dark", ingame: false, ingameMenus: false, ingameOpacity: 80, igAcc: true, igPP: true, igCombo: true, igUR: true, igJudgements: true, igHands: false, igPB: true, igPred: false, igDan: false, showSession: true, sessionDiscord: false, sectionColours: true, pbAccStyle: "line", discordLink: true, lnBar: false, lnBarStyle: "colour", updateChannel: "stable", openHashi: false, discordWebhook: "", discordAuto: false, discordTemplate: "", discordPing: "", discordImage: true, discordMinAcc: 0, discordVideo: false, discordVideoAcc: 98, discordVideoPP: 0, discordVideoCombo: 0, discordVideoMaxMB: 10, discordVideoRes: "720", discordVideoFps: "60", danBadges: true, gradients: true, lnScroll: q.get("lnScroll") || "auto", title: true, fillFrom: 90, scale: +(q.get("scale") || 100), bgShow: true, bgDim: 55, bgBlur: 10, overlayOpacity: +(q.get("opacity") || 85), igPlace: "free", igMargin: 16, igMap: false, igMsd: false, igBpm: false, igDensity: false, replayVault: true, stdAutoF2: true,
     };
     return {
       getSettings: async () => s, setSettings: () => {}, getTosuState: async () => ({ code: q.get("tosu") || "running", label: "tosu: running" }),

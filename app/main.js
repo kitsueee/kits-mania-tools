@@ -195,6 +195,14 @@ const DEFAULTS = {
   discordTemplate: "",
   discordPing: "",
   discordImage: true,
+  // a video of great plays (the replay rendered in a hidden Replay renderer window), sent to the webhook
+  discordVideo: false,
+  discordVideoAcc: 98, // a play over any of these that are set (0 = not used) gets a video
+  discordVideoPP: 0,
+  discordVideoCombo: 0,
+  discordVideoMaxMB: 10, // Discord's upload limit for the server: 10 MB, 50 MB at boost level 2, 100 MB at 3
+  discordVideoRes: "720",
+  discordVideoFps: "60",
   danBadges: true,
   gradients: true,
   lnScroll: "auto",
@@ -731,6 +739,7 @@ ipcMain.handle("historyAdd", (_e, rec) => {
   // osu! has usually written this play to scores.db already: only scores from before it count
   const lb = rec && rec.checksum ? localBest(rec.checksum, rec.rate || 1, (rec.at || Date.now()) - 60000) : null;
   const r = history.add(rec, lb ? lb.acc : null);
+  if (!r.dup && rec && rec.at && !rec.partial && !rec.failed) autoVideoFresh(rec.at);
   if (!r.dup && progressWin && !progressWin.isDestroyed()) progressWin.webContents.send("historyChanged");
   if (!r.dup) hubSend("historyChanged");
   return r;
@@ -934,7 +943,7 @@ async function stdJudge(rec, data, bytes) {
   const std = { hits: res.hits, counts: res.counts, acc: res.acc, ur: res.ur, mean: res.mean, keys: res.keys, misses: res.misses, aim: res.aim, maxCombo: res.maxCombo, objects: res.objects.map((o) => ({ i: o.i, j: o.j, hit: o.hit })), radius: map.radius, relax: !!res.relax };
   return { std, rec: { stdKeys: res.keys, aim: res.aim, ur: rec.ur != null ? rec.ur : res.ur, exact: true } };
 }
-const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, exportDirs: replayExportDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact, stdJudge });
+const holdsJob = holdsMod.create({ replayDirs: replayDataDirs, exportDirs: replayExportDirs, history, load: loadPlay, save: savePlay, vaultDir, exact: exactFromReplay, onExact, stdJudge, onReplay: (at, file, rec) => autoVideoReplay(at, file, rec) });
 const wantsReplay = (data) => (data.mode === "osu" ? !(data.std || data.stdTried) : !data.holds || !(data.exact || data.exactTried)) || (settings.replayVault !== false && !data.vaultFile);
 // the .osu file of a map from its checksum: the library's list, or the map open in osu! now
 async function mapFileFor(checksum) {
@@ -2248,7 +2257,7 @@ function bugDetails() {
     `${os.type()} ${os.release()} ${os.arch()}, Electron ${process.versions.electron}`,
     `Mode: ${settings.mode}${settings.mode === "overlay" ? `, click-through ${yes(settings.clickThrough)}` : ""}; hub on start ${yes(settings.hubOnStart !== false)}; layout ${settings.layoutName || "Default"}`,
     `${tosuState.label}; osu! folder ${osuGame && osuGame.folder ? "found" : "not found yet"}; Hashi ${yes(settings.openHashi)}`,
-    `Settings: lazer accuracy ${yes(settings.lazerAcc)}, dan calculator ${yes(settings.showDan !== false)}, prediction ${yes(settings.showPrediction !== false)}, in-game overlay ${yes(settings.ingame)}, LN window ${yes(settings.lnBar)}, Discord webhook ${settings.discordWebhook ? "set" : "not set"} (auto ${yes(settings.discordAuto)}), osu! refresh ${yes(settings.toolsRefresh !== false)}, theme ${settings.theme || "lavender"}`,
+    `Settings: lazer accuracy ${yes(settings.lazerAcc)}, dan calculator ${yes(settings.showDan !== false)}, prediction ${yes(settings.showPrediction !== false)}, in-game overlay ${yes(settings.ingame)}, LN window ${yes(settings.lnBar)}, Discord webhook ${settings.discordWebhook ? "set" : "not set"} (auto ${yes(settings.discordAuto)}, videos ${yes(settings.discordVideo)}), osu! refresh ${yes(settings.toolsRefresh !== false)}, theme ${settings.theme || "lavender"}`,
     `Saved plays: ${history.all().length}; library: ${maps} maps`,
     hv ? `Hovered map: ${hv.title || ""} [${hv.version || ""}] ${hv.keys || "?"}K (osu! state ${hoverInfo.state})` : `Hovered map: none`,
     "",
@@ -3202,6 +3211,12 @@ async function renderBanner(data) {
 
 // ---------- Discord: post the banner to a channel through its webhook ----------
 const WEBHOOK = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/;
+// pings only for the people and roles written into the message itself (<@id>, <@&id>):
+// never @everyone or @here, and nothing a song title could slip in
+function allowedMentions(text) {
+  const ids = (re) => [...new Set([...String(text).matchAll(re)].map((m) => m[1]))].slice(0, 100);
+  return { parse: [], users: ids(/(?<!\\)<@!?(\d{5,25})>/g), roles: ids(/(?<!\\)<@&(\d{5,25})>/g) };
+}
 ipcMain.handle("postDiscord", async (_e, banner, content) => {
   const url = String(settings.discordWebhook || "").trim();
   if (!url) return { ok: false, error: "no-webhook" };
@@ -3215,12 +3230,8 @@ ipcMain.handle("postDiscord", async (_e, banner, content) => {
   if (!png && !String(content || "").trim()) return { ok: false, error: "The message is empty and the picture is off, so there's nothing to send." };
   try {
     const form = new FormData();
-    // pings only for the people and roles written into the message itself (<@id>, <@&id>):
-    // never @everyone or @here, and nothing a song title could slip in
     const text = String(content || "").slice(0, 1900);
-    const ids = (re) => [...new Set([...text.matchAll(re)].map((m) => m[1]))].slice(0, 100);
-    const allowed = { parse: [], users: ids(/(?<!\\)<@!?(\d{5,25})>/g), roles: ids(/(?<!\\)<@&(\d{5,25})>/g) };
-    form.append("payload_json", JSON.stringify({ content: text, allowed_mentions: allowed }));
+    form.append("payload_json", JSON.stringify({ content: text, allowed_mentions: allowedMentions(text) }));
     if (png) form.append("files[0]", new Blob([png], { type: "image/png" }), "score.png");
     const res = await fetch(`${url}?wait=true`, { method: "POST", body: form });
     if (res.ok) return { ok: true };
@@ -3232,6 +3243,183 @@ ipcMain.handle("postDiscord", async (_e, banner, content) => {
     return { ok: false, error: "Couldn't reach Discord." };
   }
 });
+
+// ---------- Discord: a video of great plays ----------
+// A play over any of the thresholds set in Settings → Discord → Replay videos: once its replay is
+// found (holds.js), it's rendered to a video in a hidden Replay renderer window (replay.js, ?auto=1)
+// at a bitrate that fits the upload limit you set, and sent to the same webhook. One at a time, and
+// only while you aren't playing a map. Only plays finished while the app ran (not old ones filled in).
+const autoVideo = { fresh: new Map(), queue: [], running: false, job: null };
+function autoVideoFresh(at) {
+  const now = Date.now();
+  for (const [k, t] of autoVideo.fresh) if (now - t > 40 * 60 * 1000) autoVideo.fresh.delete(k);
+  autoVideo.fresh.set(Math.round(+at), now);
+}
+// the .osr header: mode, map, player, judgement counts, score and max combo
+function osrInfo(b) {
+  try {
+    let i = 5;
+    const uleb = () => { let r = 0, sh = 0, x; do { x = b[i++]; r |= (x & 127) << sh; sh += 7; } while (x & 128); return r; };
+    const str = () => { if (b[i++] !== 0x0b) return ""; const n = uleb(); const t = b.slice(i, i + n).toString("utf8"); i += n; return t; };
+    const mode = b[0], hash = str().toLowerCase(), player = str();
+    str();
+    const c = [0, 1, 2, 3, 4, 5].map((k) => b.readUInt16LE(i + k * 2));
+    i += 12;
+    const score = b.readInt32LE(i), maxCombo = b.readUInt16LE(i + 4);
+    return { mode, hash, player, counts: c, score, maxCombo };
+  } catch {
+    return null;
+  }
+}
+const videoNum = (v) => (isFinite(+v) && +v > 0 ? +v : 0);
+const videoMaxMB = () => Math.max(1, Math.min(500, videoNum(settings.discordVideoMaxMB) || 10));
+// over any threshold that's set; with none set, every finished play
+function videoQualifies(rec, combo) {
+  const acc = videoNum(settings.discordVideoAcc), pp = videoNum(settings.discordVideoPP), cb = videoNum(settings.discordVideoCombo);
+  if (!acc && !pp && !cb) return true;
+  return (!!acc && rec.acc != null && +rec.acc >= acc) || (!!pp && rec.pp != null && +rec.pp >= pp) || (!!cb && combo != null && combo >= cb);
+}
+async function autoVideoReplay(at, file, rec) {
+  try {
+    at = Math.round(+at);
+    if (!autoVideo.fresh.has(at)) return;
+    autoVideo.fresh.delete(at);
+    const url = String(settings.discordWebhook || "").trim();
+    if (!settings.discordVideo || !WEBHOOK.test(url) || !rec || rec.partial || rec.failed) return;
+    const bytes = await fs.promises.readFile(file);
+    const h = osrInfo(bytes);
+    if (!h || h.hash !== String(rec.checksum || "").toLowerCase()) return;
+    // your own play: the replay's player is you (when osu! told tosu who you are)
+    const me = osuGame && osuGame.player;
+    if (me && h.player && h.player.toLowerCase() !== String(me).toLowerCase()) return;
+    const combo = rec.maxCombo != null ? rec.maxCombo : h.maxCombo;
+    if (!videoQualifies(rec, combo)) return;
+    if (autoVideo.queue.length >= 5) return; // a backlog that long: skip, rather than hours of rendering
+    autoVideo.queue.push({ at, file, rec, combo, bytes, added: Date.now() });
+    runAutoVideos();
+  } catch (e) {
+    console.warn("replay video", at, e && e.message);
+  }
+}
+async function runAutoVideos() {
+  if (autoVideo.running) return;
+  autoVideo.running = true;
+  try {
+    while (autoVideo.queue.length) {
+      // never while you're playing a map: the game gets the PC
+      while (hoverInfo && hoverInfo.state === 2) await new Promise((r) => setTimeout(r, 5000));
+      const job = autoVideo.queue.shift();
+      if (Date.now() - job.added > 2 * 3600 * 1000 || !settings.discordVideo) continue;
+      const r = await renderAutoVideo(job).catch((e) => ({ ok: false, error: e && e.message }));
+      console.log(`replay video ${job.at}: ${r.ok ? "sent" : "not sent"}${r.note ? ` (${r.note})` : ""}${r.error ? ` (${r.error})` : ""}`);
+    }
+  } finally {
+    autoVideo.running = false;
+  }
+}
+function videoText(rec, combo) {
+  const md = (t) => String(t == null ? "" : t).replace(/([\\*_~`|])/g, "\\$1");
+  const parts = [`**${md(rec.artist)} - ${md(rec.title)} [${md(rec.version)}]**`];
+  if (rec.mods) parts.push(md(rec.mods));
+  if (rec.acc != null && isFinite(rec.acc)) parts.push(`${(+rec.acc).toFixed(2)}%`);
+  if (rec.pp != null && isFinite(rec.pp)) parts.push(`${Math.round(rec.pp)}pp`);
+  if (combo) parts.push(`${combo}x`);
+  return `🎬 ${parts.join(" · ")}`;
+}
+async function postVideoToWebhook(buf, name, text) {
+  const url = String(settings.discordWebhook || "").trim();
+  if (!WEBHOOK.test(url)) return { ok: false, status: 0 };
+  const form = new FormData();
+  form.append("payload_json", JSON.stringify({ content: text.slice(0, 1900), allowed_mentions: allowedMentions(text) }));
+  if (buf) form.append("files[0]", new Blob([buf], { type: /\.webm$/i.test(name) ? "video/webm" : "video/mp4" }), name);
+  try {
+    const res = await fetch(`${url}?wait=true`, { method: "POST", body: form });
+    await res.text().catch(() => "");
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+// renders one play in a hidden window; replay.js asks for the job (autoVideoJob) and hands back each
+// try (autoVideoResult), which is answered with another, smaller try or the end
+function renderAutoVideo(job) {
+  return new Promise((resolve) => {
+    const maxMB = videoMaxMB(), limit = maxMB * 1000 * 1000; // MB as Discord counts them, or a little under
+    const res = ["360", "480", "720", "1080"].includes(String(settings.discordVideoRes)) ? +settings.discordVideoRes : 720;
+    const fps = String(settings.discordVideoFps) === "30" ? 30 : 60;
+    let w = null, done = false, tries = 0;
+    const text = videoText(job.rec, job.combo);
+    const finish = (r) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      autoVideo.job = null;
+      if (w && !w.isDestroyed()) w.destroy();
+      resolve(r);
+    };
+    const skipNote = async (why) => {
+      await postVideoToWebhook(null, "", `Replay video skipped for ${videoText(job.rec, job.combo).replace(/^🎬 /, "")}: ${why}`);
+    };
+    const timer = setTimeout(() => finish({ ok: false, error: "timed out" }), 30 * 60 * 1000);
+    w = new BrowserWindow({
+      show: false,
+      width: 1280,
+      height: 800,
+      webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
+    });
+    autoVideo.job = {
+      wc: w.webContents,
+      info: { bytes: new Uint8Array(job.bytes), name: path.basename(job.file), maxMB, res, fps },
+      map: null,
+      async result(r) {
+        tries++;
+        if (!r || !r.ok) {
+          if (r && r.tooBig) {
+            await skipNote(`it would be over ${maxMB} MB`);
+            finish({ ok: false, note: "too long for the size limit" });
+          } else finish({ ok: false, error: (r && r.error) || "render failed" });
+          return null;
+        }
+        const buf = Buffer.from(r.buffer);
+        const info = `${(buf.length / 1048576).toFixed(2)} MB, ${r.width}x${r.height} ${r.fps}fps, ${Math.round(r.bitrate / 1000)} kbps video, ${Math.round(r.duration)}s`;
+        const again = (k, over) => ({ retry: { scale: (r.scale || 1) * k, over, rung: r.rung } });
+        console.log(`replay video ${job.at}: try ${tries}: ${info}`);
+        if (buf.length > limit) {
+          if (tries < 3) return again(Math.min(0.9, (limit / buf.length) * 0.95), buf.length / limit);
+          await skipNote(`it would be over ${maxMB} MB`);
+          finish({ ok: false, note: `still over ${maxMB} MB: ${info}` });
+          return null;
+        }
+        const name = `${holdsMod.safeName(`${job.rec.title || "replay"} [${job.rec.version || "?"}]`, 90)}.${r.container === "webm" ? "webm" : "mp4"}`;
+        const p = await postVideoToWebhook(buf, name, text);
+        if (p.ok) {
+          finish({ ok: true, note: info });
+          return null;
+        }
+        if (p.status === 413 && tries < 3) return again(0.6, 1.7);
+        if (p.status === 413) await skipNote(`Discord says it's too big for this server`);
+        finish({ ok: false, error: `Discord answered ${p.status || "nothing"} (${info})` });
+        return null;
+      },
+    };
+    w.webContents.on("render-process-gone", () => finish({ ok: false, error: "the renderer stopped" }));
+    w.on("closed", () => finish({ ok: false, error: "window closed" }));
+    mapFileFor(job.rec.checksum)
+      .then(async (m) => {
+        if (!m) {
+          const data = await loadPlay(job.at);
+          if (data && data.mapFile && fs.existsSync(data.mapFile)) m = data.mapFile;
+        }
+        if (!m) return finish({ ok: false, error: "the map's .osu file wasn't found" });
+        if (done) return;
+        autoVideo.job.info.map = m;
+        w.loadFile(path.join(__dirname, "renderer", "replay.html"), { query: { auto: "1" } });
+      })
+      .catch((e) => finish({ ok: false, error: e && e.message }));
+  });
+}
+ipcMain.handle("autoVideoJob", (e) => (autoVideo.job && e.sender === autoVideo.job.wc ? autoVideo.job.info : null));
+ipcMain.handle("autoVideoResult", (e, r) => (autoVideo.job && e.sender === autoVideo.job.wc ? autoVideo.job.result(r) : null));
 
 ipcMain.handle("copyScore", async (_e, text, banner) => {
   if (!win) return "failed";
