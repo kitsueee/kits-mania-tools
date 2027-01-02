@@ -36,7 +36,7 @@
       </div>
       <section id="overview" class="tab on">
         <div class="tiles" id="tiles"></div>
-        <div class="grid">
+        <div class="grid" id="maniaGrid">
           <figure class="card wide"><figcaption>Accuracy <span class="sub">each play, and the day's average</span></figcaption><div class="chart" id="cAcc"></div></figure>
           <figure class="card"><figcaption>Hands <span class="sub">day's average</span></figcaption><div class="chart" id="cHands"></div></figure>
           <figure class="card"><figcaption>Patterns <span class="sub">day's average</span></figcaption><div class="chart" id="cPat"></div></figure>
@@ -44,13 +44,23 @@
           <figure class="card"><figcaption>Rates <span class="sub">average accuracy at each rate</span></figcaption><div class="chart" id="cRate"></div></figure>
           <figure class="card"><figcaption>LN release <span class="sub">how far off on average, ms (lower is better)</span></figcaption><div class="chart" id="cRel"></div></figure>
         </div>
+        <div class="grid" id="stdGrid" hidden>
+          <figure class="card wide"><figcaption>Accuracy <span class="sub">each play, and the day's average</span></figcaption><div class="chart" id="sAcc"></div></figure>
+          <figure class="card"><figcaption>pp <span class="sub">day's best and average</span></figcaption><div class="chart" id="sPp"></div></figure>
+          <figure class="card"><figcaption>Unstable rate <span class="sub">day's average (lower is steadier)</span></figcaption><div class="chart" id="sUr"></div></figure>
+          <figure class="card"><figcaption>Accuracy by star rating <span class="sub">average at each 0.5★</span></figcaption><div class="chart" id="sStars"></div></figure>
+          <figure class="card"><figcaption>Star rating <span class="sub">day's average and hardest</span></figcaption><div class="chart" id="sStarT"></div></figure>
+          <figure class="card"><figcaption>Keys <span class="sub">day's accuracy per key, plays with the replay read</span></figcaption><div class="chart" id="sKeys"></div></figure>
+          <figure class="card"><figcaption>Aim <span class="sub">share of the circle's radius, plays with the replay read</span></figcaption><div class="chart" id="sAim"></div></figure>
+          <figure class="card wide"><figcaption>Misses <span class="sub">day's average</span></figcaption><div class="chart" id="sMiss"></div></figure>
+        </div>
       </section>
       <section id="plays" class="tab">
         <div class="tablewrap"><table id="playTable">
           <thead><tr><th>When</th><th>Map</th><th>Keys</th><th>Rate</th><th>Accuracy</th><th class="wide-only">Predicted</th><th></th></tr></thead>
           <tbody></tbody>
         </table></div>
-        <p class="hint">Open a play for its accuracy curve, accuracy lost per pattern, judgements per key and hold times (Ctrl+Alt+A opens your last play). Plays from before 2.0 only have their summary.</p>
+        <p class="hint" id="playHint">Open a play for its accuracy curve, accuracy lost per pattern, judgements per key and hold times (Ctrl+Alt+A opens your last play). Plays from before 2.0 only have their summary.</p>
       </section>
       <section id="maps" class="tab">
         <div class="bar"><input id="q" type="search" placeholder="Search maps" /></div>
@@ -67,7 +77,7 @@
         </table></div>
         <p class="hint">Dan course maps are found by their name (dan, course, a dan level). A clear is the course finished with no pauses at 96% or more.</p>
       </section>
-      <div id="empty" hidden>No finished plays saved yet. Play something and it shows up here, or import your old plays from osu! above.</div>
+      <div id="empty" hidden data-mania="No finished plays saved yet. Play something and it shows up here, or import your old plays from osu! above." data-osu="No osu!standard plays saved yet. Play a standard map with the overlay running.">No finished plays saved yet. Play something and it shows up here, or import your old plays from osu! above.</div>
     </main>
     <div id="tip" hidden></div>
     <script src="js/theme.js"></script>

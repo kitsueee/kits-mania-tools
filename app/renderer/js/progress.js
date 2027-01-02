@@ -29,7 +29,10 @@
   let mapRates = {};
   const playRate = (p) => Math.round((p.rate || 1) * (mapRates[p.checksum] || nameRate(p.version)) * 1000) / 1000;
 
-  let all = [];
+  let all = [], raw = [];
+  // which game the page shows: "mania" (the default) or "osu" (standard), picked by the hub's switch
+  let mode = "mania", modePicked = false; // modePicked: the hub already told us, before the settings came
+  const isStd = () => mode === "osu";
   const view = { tab: "overview", keys: "all", range: 30, sort: "last", up: false, q: "" };
   // the date range and key mode you picked are kept between starts of the app
   let savedView = null;
@@ -50,7 +53,7 @@
   // ---------- filters ----------
   function filtered() {
     const from = view.range ? Date.now() - view.range * DAY : 0;
-    return all.filter((p) => p.at >= from && (view.keys === "all" || p.keys === +view.keys));
+    return all.filter((p) => p.at >= from && (isStd() || view.keys === "all" || p.keys === +view.keys));
   }
   function buildKeys() {
     const ks = [...new Set(all.map((p) => p.keys).filter(Boolean))].sort((a, b) => a - b);
@@ -78,13 +81,14 @@
     view.q = e.target.value.trim().toLowerCase();
     renderMaps();
   });
-  document.querySelectorAll("#mapTable th").forEach((th) =>
-    th.addEventListener("click", () => {
-      if (view.sort === th.dataset.s) view.up = !view.up;
-      else (view.sort = th.dataset.s), (view.up = th.dataset.s === "title");
-      renderMaps();
-    })
-  );
+  // the map table's header is rebuilt when the mode changes, so the sort clicks are caught on the table
+  $("#mapTable thead").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-s]");
+    if (!th) return;
+    if (view.sort === th.dataset.s) view.up = !view.up;
+    else (view.sort = th.dataset.s), (view.up = th.dataset.s === "title" || th.dataset.s === "mods");
+    renderMaps();
+  });
 
   // ---------- tooltip ----------
   const tip = $("#tip");
@@ -303,7 +307,7 @@
     return d.getTime();
   }
   const periodLen = () => (period === "month" ? 30.4 * DAY : period === "week" ? 7 * DAY : DAY);
-  function byDay(plays, get) {
+  function byDay(plays, get, agg = avg) {
     const m = new Map();
     for (const p of plays) {
       const v = get(p);
@@ -312,7 +316,7 @@
       if (!m.has(k)) m.set(k, []);
       m.get(k).push(v);
     }
-    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + periodLen() / 2, y: avg(vs), n: vs.length, k }));
+    return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + periodLen() / 2, y: agg(vs), n: vs.length, k }));
   }
   const periodWord = () => (period === "month" ? "month's" : period === "week" ? "week's" : "day's");
   const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
@@ -398,6 +402,7 @@
 
   // ---------- maps and personal bests ----------
   function renderMaps() {
+    if (isStd()) return renderStdMaps();
     const lazerOf = (p) => (p.lazerAcc != null ? p.lazerAcc : p.stableAcc);
     const m = new Map();
     for (const p of filtered()) {
@@ -412,7 +417,7 @@
     let rows = [...m.values()];
     if (view.q) rows = rows.filter((r) => `${r.title} ${r.artist}`.toLowerCase().includes(view.q));
     const k = view.sort, dir = view.up ? 1 : -1;
-    rows.sort((a, b) => (k === "title" ? a.title.localeCompare(b.title) : (a[k] || 0) - (b[k] || 0)) * dir);
+    rows.sort((a, b) => (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : (a[k] || 0) - (b[k] || 0)) * dir);
     document.querySelectorAll("#mapTable th").forEach((th) => {
       th.classList.toggle("sort", th.dataset.s === k);
       th.classList.toggle("up", th.dataset.s === k && view.up);
@@ -427,6 +432,7 @@
   // ---------- plays ----------
   let detailed = new Set();
   function renderPlays() {
+    if (isStd()) return renderStdPlays();
     const ps = filtered().slice().reverse().slice(0, 300);
     $("#playTable tbody").innerHTML =
       ps
@@ -518,7 +524,7 @@
   function renderImport() {
     const card = $("#importCard");
     if (!card) return;
-    card.hidden = !(view.tab === "plays" || !all.length);
+    card.hidden = isStd() || !(view.tab === "plays" || !all.length);
     const i = imp.info;
     $("#imNote").innerHTML = importNote();
     const prog = $("#imProg");
@@ -623,15 +629,234 @@
     if (b) b.click();
   });
 
+  // ---------- osu!standard ----------
+  // std plays have mode "osu"; mania plays have no mode
+  const stdBest = new Set(); // plays that set a new best pp on their map and mods
+  function pickMode() {
+    all = raw.filter((p) => (isStd() ? p.mode === "osu" : p.mode !== "osu"));
+    stdBest.clear();
+    if (isStd()) {
+      const best = new Map();
+      for (const p of all) {
+        if (p.failed || p.pp == null) continue;
+        const k = `${p.checksum}|${modsOf(p)}`;
+        if (best.has(k) && p.pp > best.get(k)) stdBest.add(p.at);
+        if (!best.has(k) || p.pp > best.get(k)) best.set(k, p.pp);
+      }
+    }
+  }
+  const modsOf = (p) => String(p.mods || "").replace(/^\+/, "").toUpperCase();
+  const modsTag = (p) => modsOf(p) || "NM";
+  const num = (v, d = 0) => (v == null || !isFinite(v) ? "–" : v.toFixed(d));
+  const ppTag = (v) => (v == null || !isFinite(v) ? "–" : `${Math.round(v)}pp`);
+  const starTag = (v) => (v == null || !isFinite(v) ? "–" : `${v.toFixed(2)}★`);
+  const objectsOf = (p) => (Array.isArray(p.counts) ? p.counts.slice(0, 4).reduce((a, b) => a + (b || 0), 0) : 0);
+  const missesOf = (p) => (Array.isArray(p.counts) && p.counts[3] != null ? p.counts[3] : null);
+  const stdName = (p) => `${mapName(p)}${modsOf(p) ? ` +${modsOf(p)}` : ""}`;
+  const MANIA_PLAYS_HEAD = $("#playTable thead").innerHTML, MANIA_MAPS_HEAD = $("#mapTable thead").innerHTML, MANIA_HINT = $("#playHint").textContent;
+  const STD_PLAYS_HEAD = `<tr><th>When</th><th>Map</th><th>Mods</th><th>Stars</th><th>Accuracy</th><th>pp</th><th>Misses</th><th class="wide-only">UR</th><th></th></tr>`;
+  const STD_MAPS_HEAD = `<tr><th data-s="title">Map</th><th data-s="mods">Mods</th><th data-s="stars">Stars</th><th data-s="plays">Plays</th><th data-s="best">Best</th><th data-s="pp">Best pp</th><th data-s="last">Last played</th></tr>`;
+  let shownMode = null;
+  function applyMode() {
+    if (shownMode === mode) return;
+    shownMode = mode;
+    const std = isStd();
+    $("#keys").hidden = std;
+    $("#maniaGrid").hidden = std;
+    $("#stdGrid").hidden = !std;
+    const dans = document.querySelector('#tabs [data-tab="dans"]');
+    dans.hidden = std;
+    if (std && view.tab === "dans") {
+      view.tab = "overview";
+      for (const x of document.querySelectorAll("#tabs button")) x.classList.toggle("on", x.dataset.tab === "overview");
+      for (const s of document.querySelectorAll(".tab")) s.classList.toggle("on", s.id === "overview");
+    }
+    $("#playTable thead").innerHTML = std ? STD_PLAYS_HEAD : MANIA_PLAYS_HEAD;
+    $("#mapTable thead").innerHTML = std ? STD_MAPS_HEAD : MANIA_MAPS_HEAD;
+    $("#playHint").textContent = std ? "Open a play for where your clicks landed, accuracy per key and its hit errors. Plays whose replay wasn't read only have their summary." : MANIA_HINT;
+    $("#empty").textContent = $("#empty").dataset[std ? "osu" : "mania"];
+    $("#q").value = "";
+    view.q = "";
+  }
+
+  function renderStdOverview(ps) {
+    const s1 = css("--s1"), s2 = css("--s2"), s3 = css("--s3"), s4 = css("--s4");
+    const done = ps.filter((p) => !p.failed);
+    const accs = ps.map((p) => p.acc).filter((a) => a != null && isFinite(a));
+    const urs = ps.map((p) => p.ur).filter((a) => a != null && isFinite(a));
+    const topAcc = ps.reduce((a, p) => (p.acc != null && (!a || p.acc > a.acc) ? p : a), null);
+    const topPp = done.reduce((a, p) => (p.pp != null && (!a || p.pp > a.pp) ? p : a), null);
+    // like the profile's pp: the best play on each map, the best counting most (x 0.95 each step down)
+    const best = new Map();
+    for (const p of done) if (p.pp != null && isFinite(p.pp) && (!best.has(p.checksum) || p.pp > best.get(p.checksum))) best.set(p.checksum, p.pp);
+    const weighted = [...best.values()].sort((a, b) => b - a).reduce((a, v, i) => a + v * 0.95 ** i, 0);
+    // the star range you play most (1★ wide)
+    const sc = new Map();
+    for (const p of ps) if (p.stars != null && isFinite(p.stars)) sc.set(Math.floor(p.stars), (sc.get(Math.floor(p.stars)) || 0) + 1);
+    const most = [...sc.entries()].sort((a, b) => b[1] - a[1])[0];
+    const miss = ps.map(missesOf).filter((m) => m != null);
+    $("#tiles").innerHTML = [
+      tile("Plays", ps.length, `${new Set(ps.map((p) => p.checksum)).size} maps`),
+      tile("Average", pct(avg(accs)), topAcc ? `best ${pct(topAcc.acc)}` : ""),
+      tile("Average UR", num(avg(urs)), urs.length ? `steadiest ${num(Math.min(...urs))}` : ""),
+      tile("Top pp", ppTag(topPp && topPp.pp), topPp ? esc(stdName(topPp)) : ""),
+      tile("Weighted pp", best.size ? `${Math.round(weighted)}` : "–", best.size ? `${best.size} map${best.size === 1 ? "" : "s"}, as on your profile` : ""),
+      tile("Most played", most ? `${most[0]}–${most[0] + 1}★` : "–", most ? `${most[1]} play${most[1] === 1 ? "" : "s"}` : ""),
+      tile("Misses", miss.length ? num(avg(miss), 1) : "–", "per play"),
+    ].join("");
+
+    period = periodFor(ps);
+    const W = periodWord(), Wc = `${W[0].toUpperCase()}${W.slice(1)}`;
+    const sub = (id, text) => {
+      const el = $(id) && $(id).closest(".card").querySelector(".sub");
+      if (el) el.textContent = text;
+    };
+    sub("#sAcc", `each play, and the ${W} average`);
+    sub("#sPp", `${W} best and average`);
+    sub("#sUr", `each play, and the ${W} average (lower is steadier)`);
+    sub("#sStarT", `${W} average and hardest`);
+    sub("#sKeys", `${W} accuracy per key, plays with the replay read`);
+    sub("#sAim", `${W} average, share of the circle's radius, plays with the replay read`);
+    sub("#sMiss", `${W} average`);
+    const playTip = (p, extra) => `<div style="color:var(--dim)">${fmtWhen(p.at)}</div><div>${esc(stdName(p))}${p.stars != null ? ` · ${starTag(p.stars)}` : ""}</div>${extra}`;
+    const dotTip = (extra) => (best, series) => (best.p ? playTip(best.p, extra(best.p)) : defaultTip(best, series.filter((s) => !s.dots), pct));
+    timeChart(
+      $("#sAcc"),
+      [
+        { name: "Each play", color: s1, dots: true, points: ps.filter((p) => p.acc != null).map((p) => ({ x: p.at, y: p.acc, p })) },
+        { name: `${Wc} average`, color: s1, points: byDay(ps, (p) => p.acc) },
+      ],
+      { tipFor: dotTip((p) => `<b>${pct(p.acc)}</b>${p.pp != null ? ` · ${ppTag(p.pp)}` : ""}${stdBest.has(p.at) ? ` <span style="color:var(--gold)">NEW BEST</span>` : ""}`) }
+    );
+    const ppFmt = (v) => `${Math.round(v)}`;
+    timeChart(
+      $("#sPp"),
+      [
+        { name: `${Wc} best`, color: css("--gold") || s4, points: byDay(done, (p) => p.pp, (vs) => Math.max(...vs)) },
+        { name: `${Wc} average`, color: s1, points: byDay(done, (p) => p.pp) },
+      ].filter((s) => s.points.length),
+      { fmt: ppFmt, minPad: 5, tipFor: (b, series) => defaultTip(b, series, (v) => `${Math.round(v)}pp`) }
+    );
+    const urFmt = (v) => v.toFixed(0);
+    timeChart(
+      $("#sUr"),
+      [
+        { name: "Each play", color: s3, dots: true, points: ps.filter((p) => p.ur != null && isFinite(p.ur)).map((p) => ({ x: p.at, y: p.ur, p })) },
+        { name: `${Wc} average`, color: s3, points: byDay(ps, (p) => p.ur) },
+      ],
+      { fmt: urFmt, minPad: 2, tipFor: (b, series) => (b.p ? playTip(b.p, `UR <b>${num(b.p.ur, 1)}</b> · ${pct(b.p.acc)}`) : defaultTip(b, series.slice(1), (v) => v.toFixed(1))) }
+    );
+    // what stars you're comfortable at: the average accuracy in each half star
+    const bm = new Map();
+    for (const p of ps) {
+      if (p.acc == null || p.stars == null || !isFinite(p.stars)) continue;
+      const k = Math.floor(p.stars * 2) / 2;
+      if (!bm.has(k)) bm.set(k, []);
+      bm.get(k).push(p.acc);
+    }
+    const brows = [...bm.entries()].sort((a, b) => a[0] - b[0]);
+    const starEl = $("#sStars");
+    starEl.style.height = `${Math.max(220, brows.length * 24 + 8)}px`;
+    barChart(starEl, brows.map(([k, vs]) => ({ label: `${k.toFixed(1)}–${(k + 0.5).toFixed(1)}★`, value: avg(vs), n: vs.length })), (v) => pct(v), { counts: true });
+    const stFmt = (v) => `${v.toFixed(1)}★`;
+    timeChart(
+      $("#sStarT"),
+      [
+        { name: "Hardest", color: s2, points: byDay(ps, (p) => p.stars, (vs) => Math.max(...vs)) },
+        { name: "Average", color: s1, points: byDay(ps, (p) => p.stars) },
+      ].filter((s) => s.points.length),
+      { fmt: stFmt, minPad: 0.2, tipFor: (b, series) => defaultTip(b, series, (v) => `${v.toFixed(2)}★`) }
+    );
+    // per key, from the replay (K1, K2, and mouse buttons when used)
+    const withKeys = ps.filter((p) => Array.isArray(p.stdKeys) && p.stdKeys.length);
+    const keyNames = ["K1", "K2", "M1", "M2"].filter((k) => withKeys.some((p) => p.stdKeys.some((x) => x.key === k && x.n >= 20)));
+    const KC = [s1, s2, s3, s4];
+    timeChart(
+      $("#sKeys"),
+      keyNames
+        .map((k, i) => ({ name: k, color: KC[i], points: byDay(withKeys, (p) => { const x = p.stdKeys.find((y) => y.key === k); return x && x.n >= 20 ? x.acc : null; }) }))
+        .filter((s) => s.points.length)
+    );
+    // aim: how far from the centre, and overshoot (+) / undershoot (−) along the path
+    const withAim = ps.filter((p) => p.aim && p.aim.r);
+    const aFmt = (v) => `${Math.abs(v) < 10 && v % 1 ? v.toFixed(1) : v.toFixed(0)}%`;
+    timeChart(
+      $("#sAim"),
+      [
+        { name: "From the centre", color: s1, points: byDay(withAim, (p) => p.aim.r.dist * 100) },
+        { name: "Overshoot (+) / undershoot (−)", color: s2, points: byDay(withAim, (p) => p.aim.r.along * 100) },
+      ].filter((s) => s.points.length),
+      { fmt: aFmt, minPad: 1, tipFor: (b, series) => defaultTip(b, series, (v) => `${v.toFixed(1)}%`) }
+    );
+    timeChart(
+      $("#sMiss"),
+      [
+        { name: "Per play", color: css("--s5") || s2, points: byDay(ps, missesOf) },
+        { name: "Per 1000 objects", color: s3, points: byDay(ps, (p) => { const m = missesOf(p), o = objectsOf(p); return m != null && o ? (m / o) * 1000 : null; }) },
+      ].filter((s) => s.points.length),
+      { fmt: (v) => v.toFixed(v % 1 ? 1 : 0), minPad: 0.5, tipFor: (b, series) => defaultTip(b, series, (v) => v.toFixed(1)) }
+    );
+  }
+
+  function renderStdPlays() {
+    const ps = filtered().slice().reverse().slice(0, 300);
+    $("#playTable tbody").innerHTML =
+      ps
+        .map((p) => {
+          const pb = stdBest.has(p.at);
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.failed ? ` <span class="imp">failed</span>` : ""}</div></td><td>${esc(modsTag(p))}</td><td>${starTag(p.stars)}</td><td>${pct(p.acc)}${p.grade ? ` <span class="notyet">${esc(p.grade)}</span>` : ""}</td><td class="${pb ? "pbv" : ""}">${ppTag(p.pp)}${pb ? " · PB" : ""}</td><td>${missesOf(p) == null ? "–" : `${missesOf(p)}×`}</td><td class="wide-only">${num(p.ur, 1)}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+        })
+        .join("") || `<tr><td colspan="9" class="notyet">No plays in this range.</td></tr>`;
+  }
+
+  function renderStdMaps() {
+    const m = new Map();
+    for (const p of filtered()) {
+      const k = `${p.checksum}|${modsOf(p)}`;
+      let r = m.get(k);
+      if (!r) m.set(k, (r = { title: mapName(p), artist: p.artist, mods: modsTag(p), stars: p.stars, plays: 0, best: null, pp: null, last: 0 }));
+      r.plays++;
+      if (p.acc != null && (r.best == null || p.acc > r.best)) r.best = p.acc;
+      if (!p.failed && p.pp != null && (r.pp == null || p.pp > r.pp)) r.pp = p.pp;
+      if (p.stars != null) r.stars = p.stars;
+      r.last = Math.max(r.last, p.at);
+    }
+    let rows = [...m.values()];
+    if (view.q) rows = rows.filter((r) => `${r.title} ${r.artist}`.toLowerCase().includes(view.q));
+    const k = ["title", "mods", "stars", "plays", "best", "pp", "last"].includes(view.sort) ? view.sort : "last", dir = view.up ? 1 : -1;
+    rows.sort((a, b) => (typeof a[k] === "string" ? a[k].localeCompare(b[k]) : (a[k] || 0) - (b[k] || 0)) * dir);
+    document.querySelectorAll("#mapTable th").forEach((th) => {
+      th.classList.toggle("sort", th.dataset.s === k);
+      th.classList.toggle("up", th.dataset.s === k && view.up);
+    });
+    $("#mapTable tbody").innerHTML =
+      rows
+        .slice(0, 500)
+        .map((r) => `<tr><td class="map">${esc(r.title)}<div class="a">${esc(r.artist)}</div></td><td>${esc(r.mods)}</td><td>${starTag(r.stars)}</td><td>${r.plays}</td><td>${pct(r.best)}</td><td class="pbv">${ppTag(r.pp)}</td><td>${fmtWhen(r.last)}</td></tr>`)
+        .join("") || `<tr><td colspan="7" class="notyet">No maps match.</td></tr>`;
+  }
+
+  // the hub's mode switch: switch without reloading
+  window.addEventListener("message", (e) => {
+    if (!e.data || e.data.kmt !== "mode") return;
+    const m = e.data.mode === "osu" ? "osu" : "mania";
+    modePicked = true;
+    if (m === mode) return;
+    mode = m;
+    pickMode();
+    render();
+  });
+
   function render() {
     hideTip();
-    buildKeys();
+    applyMode();
+    if (!isStd()) buildKeys();
     renderImport();
     $("#empty").hidden = all.length > 0;
     document.querySelector("main").classList.toggle("blank", !all.length);
     if (!all.length) return document.querySelectorAll(".tab").forEach((s) => (s.style.display = "none"));
     document.querySelectorAll(".tab").forEach((s) => (s.style.display = ""));
-    if (view.tab === "overview") renderOverview(filtered());
+    if (view.tab === "overview") (isStd() ? renderStdOverview : renderOverview)(filtered());
     else if (view.tab === "maps") renderMaps();
     else if (view.tab === "plays") renderPlays();
     else renderDans();
@@ -640,7 +865,14 @@
   let firstLoad = true;
   async function load() {
     // osu!standard plays (mode "osu", no key count) aren't part of these mania views
-    all = ((await window.desk.historyAll()) || []).filter((p) => p.mode !== "osu").sort((a, b) => a.at - b.at);
+    if (firstLoad) {
+      try {
+        const st = (await window.desk.getSettings()) || {};
+        if (!modePicked && st.hubMode === "osu") mode = "osu";
+      } catch {}
+    }
+    raw = ((await window.desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    pickMode();
     // never picked a range yet, and most of your plays are older than 30 days (imported ones):
     // start on all of them
     if (firstLoad && !savedView && all.length && all.filter((p) => p.at < Date.now() - 30 * DAY).length > all.length / 2) view.range = 0;
