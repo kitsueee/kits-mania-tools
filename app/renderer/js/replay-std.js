@@ -11,23 +11,24 @@
   const lower = (arr, v, get) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (get(arr[m]) < v) lo = m + 1; else hi = m; } return lo; };
   const upper = (arr, v, get) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (get(arr[m]) <= v) lo = m + 1; else hi = m; } return lo; };
 
-  // [Colours] Combo1..8 of the .osu text (the skin's colours aren't used)
-  function comboColours(text) {
+  // [Colours] Combo1..8 of the .osu text; null when the map has none (the skin's, or osu!'s, are used)
+  function mapColours(text) {
     const out = []; let inSec = false;
     for (const raw of String(text || "").split(/\r?\n/)) {
       const line = raw.trim(); if (/^\[.+]$/.test(line)) { inSec = /^\[colours]$/i.test(line); continue; }
       const m = inSec && /^Combo(\d+)\s*:\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(line);
       if (m) out[Number(m[1]) - 1] = [Number(m[2]), Number(m[3]), Number(m[4])];
     }
-    const list = out.filter(Boolean); return list.length ? list : DEFAULT_COLOURS;
+    const list = out.filter(Boolean); return list.length ? list : null;
   }
+  function comboColours(text) { return mapColours(text) || DEFAULT_COLOURS; }
 
   // key state from a frame's bits (K1 also sets M1, K2 also sets M2: count them as K1 / K2)
   function held(k) { return [!!(k & 4), !!(k & 8), !!(k & 1) && !(k & 4), !!(k & 2) && !(k & 8)]; }
 
   // everything that doesn't change while the replay plays, worked out once
   function build(map, judged, frames, osuText) {
-    const S = { map, judged, frames, colours: comboColours(osuText), hitAt: [], events: [], presses: [[], [], [], []], hits: [] };
+    const S = { map, judged, frames, mapColours: mapColours(osuText), hitAt: [], events: [], presses: [[], [], [], []], hits: [], misses: [], missHeat: [] };
     const objs = map.objects || [], W = map.windows || { 50: 150 }, res = (judged && judged.objects) || [], hits = (judged && judged.hits) || [];
     let heat = null;
     try { heat = window.StdCore && window.StdCore.heat ? window.StdCore.heat(hits, map.radius) : null; } catch { heat = null; }
@@ -47,11 +48,45 @@
       S.events.push({ t, n, j: r.j, x, y, kind: o.kind });
     });
     S.maxLen = maxLen;
+    // the last object of each combo: geki (hit300g) when the whole combo was 300s, katu (hit300k /
+    // hit100k) when it had no 50s or misses
+    { let from = 0; for (let n = 0; n < objs.length; n++) {
+      if (n + 1 < objs.length && !objs[n + 1].newCombo) continue;
+      const js = []; for (let k = from; k <= n; k++) js.push((res[k] || { j: 3 }).j);
+      const e = S.events.find(x => x.n === n), j = js[js.length - 1];
+      if (e && objs[n].kind !== "spinner") { if (js.every(x => x === 0)) e.special = "300g"; else if (js.every(x => x < 2)) e.special = j === 0 ? "300k" : "100k"; }
+      from = n + 1;
+    } }
     S.events.sort((a, b) => a.t - b.t);
     let combo = 0, c = [0, 0, 0, 0];
     for (const e of S.events) { combo = e.j < 3 ? combo + 1 : 0; c[e.j]++; e.combo = combo; e.counts = c.slice(); }
-    let prev = 0;
-    for (const f of frames) { const now = held(f.keys), was = held(prev); for (let k = 0; k < 4; k++) if (now[k] && !was[k]) S.presses[k].push(f.t); prev = f.keys; }
+    let prev = 0; const pressAll = [];
+    for (const f of frames) { const now = held(f.keys), was = held(prev); let any = false; for (let k = 0; k < 4; k++) if (now[k] && !was[k]) { S.presses[k].push(f.t); any = true; } if (any) pressAll.push(f); prev = f.keys; }
+    // misses: where the cursor was when a circle (or a slider's head) was missed. The press that
+    // missed it (early, or off the circle inside its window), else the cursor when its 50 window shut.
+    objs.forEach((o, n) => {
+      if (o.kind === "spinner") return;
+      const r = res[n]; if (!r) return;
+      const headJ = o.kind === "slider" ? (r.headJ != null ? r.headJ : (r.hit === null || r.hit === undefined ? 3 : 0)) : r.j;
+      if (headJ !== 3) return;
+      let at = null;
+      if (r.headAt != null && r.headAt < o.t - 1e-6) at = r.headAt;
+      else {
+        const lo = lower(pressAll, o.t - W[50], f => f.t), hi = upper(pressAll, o.t + W[50], f => f.t);
+        for (let i = lo; i < hi; i++) if (at === null || Math.abs(pressAll[i].t - o.t) < Math.abs(at - o.t)) at = pressAll[i].t;
+      }
+      const pressed = at !== null; if (!pressed) at = o.t + W[50];
+      const cp = cursorAt(frames, at);
+      S.misses.push({ t: at, n, x: cp.x, y: cp.y, ox: o.x, oy: o.y, pressed });
+      // for the heatmap: turned like the hits, so +x runs from the previous object toward this one
+      let ang = 0;
+      for (let k = n - 1; k >= 0; k--) { const q = objs[k], e = q.kind === "slider" && q.endXY ? q.endXY : [q.x, q.y], vx = o.x - e[0], vy = o.y - e[1]; if (Math.hypot(vx, vy) > .5) { ang = Math.atan2(vy, vx); break; } }
+      const cx = cp.x - o.x, cy = cp.y - o.y, ca = Math.cos(-ang), sa = Math.sin(-ang);
+      let hx = (cx * ca - cy * sa) / map.radius, hy = (cx * sa + cy * ca) / map.radius; const d = Math.hypot(hx, hy);
+      if (d > 1.3) { hx *= 1.3 / d; hy *= 1.3 / d; }
+      S.missHeat.push({ t: at, hx, hy });
+    });
+    S.misses.sort((a, b) => a.t - b.t); S.missHeat.sort((a, b) => a.t - b.t);
     S.first = objs.length ? objs[0].t : 0; S.last = objs.length ? Math.max(...objs.map(o => o.end || o.t)) : 1;
     return S;
   }
@@ -83,6 +118,10 @@
     x.globalCompositeOperation = "destination-in"; x.drawImage(img, 0, 0); m.set(key, cv); return cv;
   }
   const ok = img => img && (img.naturalWidth || img.width) > 1;
+  // a skin picture that's there but empty (1x1, osu!'s way to hide something): draw nothing for it
+  const has = img => !!(img && (img.naturalWidth || img.width) > 0);
+  const frameOf = (arr, i) => arr && arr.length ? arr[clamp(i, 0, arr.length - 1)] : null;
+  const lerp = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
   const imgW = img => (img.naturalWidth || img.width) / (img.hd ? 2 : 1), imgH = img => (img.naturalHeight || img.height) / (img.hd ? 2 : 1);
 
   let scratch = null;
@@ -98,7 +137,10 @@
     const ox = (W - 512 * s) / 2, oy = (H - 384 * s) / 2 + (portrait ? 0 : 8 * s);
     const X = x => ox + x * s, Y = y => oy + y * s, r = map.radius * s;
     ctx.save(); ctx.strokeStyle = "rgba(255,255,255,.05)"; ctx.lineWidth = 1; ctx.strokeRect(ox - r, oy - r, 512 * s + 2 * r, 384 * s + 2 * r); ctx.restore();
-    const colour = ob => S.colours[((ob.comboColour || 0) % S.colours.length + S.colours.length) % S.colours.length];
+    // the map's combo colours, else the skin's, else osu!'s (like stable with beatmap skins allowed)
+    const palette = S.mapColours || skin.combos || DEFAULT_COLOURS;
+    const colour = ob => { const i = ob.colourIndex != null ? ob.colourIndex : (ob.comboColour || 0); return palette[((i % palette.length) + palette.length) % palette.length]; };
+    const k64 = map.radius / 64 * s; // skin pictures: 128 px (at 1x) is a circle's diameter
     const cur = cursorAt(S.frames, t), keysNow = held(cur.keys), anyDown = (cur.keys & 15) !== 0;
     const numFont = Math.round(r * .78);
 
@@ -113,13 +155,16 @@
       ctx.fillStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,.7)"; ctx.shadowBlur = r * .12; ctx.fillText(String(n), x, y + r * .04); ctx.restore();
     }
     function circle(ob, x, y, a, scale = 1, withNumber = true) {
-      const c = colour(ob), rr = r * scale;
+      const c = colour(ob), rr = r * scale, isSlider = ob.kind === "slider";
+      // a slider's head: sliderstartcircle / sliderstartcircleoverlay, each falling back to hitcircle's
+      const base = isSlider && has(skin.startCircle) ? skin.startCircle : skin.hitcircle;
+      const over = isSlider && has(skin.startOverlay) ? skin.startOverlay : skin.overlay;
       ctx.save(); ctx.globalAlpha = a;
-      if (ok(skin.hitcircle)) {
-        const k = map.radius / 64 * s * scale, w = imgW(skin.hitcircle) * k, h = imgH(skin.hitcircle) * k;
-        ctx.drawImage(tinted(skin.hitcircle, c), x - w / 2, y - h / 2, w, h);
+      if (ok(skin.hitcircle) || has(base)) {
+        const k = k64 * scale, w = imgW(base) * k, h = imgH(base) * k;
+        if (ok(base)) ctx.drawImage(tinted(base, c), x - w / 2, y - h / 2, w, h);
         if (withNumber && !skin.overlayAbove) number(ob.combo, x, y, a);
-        if (ok(skin.overlay)) { const w2 = imgW(skin.overlay) * k, h2 = imgH(skin.overlay) * k; ctx.drawImage(skin.overlay, x - w2 / 2, y - h2 / 2, w2, h2); }
+        if (ok(over)) { const w2 = imgW(over) * k, h2 = imgH(over) * k; ctx.drawImage(over, x - w2 / 2, y - h2 / 2, w2, h2); }
         if (withNumber && skin.overlayAbove) number(ob.combo, x, y, a);
       } else {
         const g = ctx.createRadialGradient(x, y - rr * .3, rr * .1, x, y, rr);
@@ -162,26 +207,44 @@
         x2.clearRect(bx, by, bw, bh);
         x2.lineJoin = "round"; x2.lineCap = "round";
         const stroke = (w, style) => { x2.beginPath(); p.forEach((q, i) => i ? x2.lineTo(X(q[0]), Y(q[1])) : x2.moveTo(X(q[0]), Y(q[1]))); if (p.length === 1) x2.lineTo(X(p[0][0]) + .01, Y(p[0][1])); x2.lineWidth = w; x2.strokeStyle = style; x2.stroke(); };
-        stroke(r * 2, "#ffffff");
-        stroke(r * 1.76, rgb(c, .3));
-        stroke(r * 1.3, rgb(c, .4));
-        stroke(r * .8, rgb(c, .52));
-        stroke(r * .3, rgb(c, .64));
-        ctx.save(); ctx.globalAlpha = a * .88; ctx.drawImage(sc, bx, by, bw, bh, bx, by, bw, bh); ctx.restore();
+        // like stable: a border in SliderBorder, then the track in SliderTrackOverride (or the combo
+        // colour), darker at its edge and lighter in the middle, and a bit see-through
+        const border = skin.sliderBorder || [255, 255, 255], track = skin.sliderTrack || c;
+        const outer = track.map(v => v / 1.1), inner = track.map(v => Math.min(255, v * 1.125 + 63.75)), tw = r * 2 * (1 - .128);
+        stroke(r * 2, rgb(border));
+        for (let i = 0; i < 7; i++) { const k = i / 6; stroke(tw * (1 - k * .86), rgb(lerp(outer, inner, k))); }
+        x2.globalCompositeOperation = "destination-out"; stroke(tw, "rgba(0,0,0,.3)"); x2.globalCompositeOperation = "source-over";
+        ctx.save(); ctx.globalAlpha = a; ctx.drawImage(sc, bx, by, bw, bh, bx, by, bw, bh); ctx.restore();
       }
       const dur = ob.duration || Math.max(1, (ob.end - ob.t) / (ob.slides || 1)), slides = ob.slides || 1;
       const slideNow = clamp(Math.floor((t - ob.t) / dur), 0, slides - 1), slideStart = ob.t + slideNow * dur;
       // ticks still to come on this slide
       ctx.save(); ctx.globalAlpha = a;
-      for (const k of ob.ticks || []) { if (k.t <= t || k.t <= slideStart || k.t > slideStart + dur) continue; ctx.beginPath(); ctx.arc(X(k.x), Y(k.y), Math.max(2, r * .11), 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill(); }
-      // reverse arrows at the ends still to turn at (the next two repeats)
+      const sp = skin.scorePoint;
+      for (const k of ob.ticks || []) {
+        if (k.t <= t || k.t <= slideStart || k.t > slideStart + dur) continue;
+        if (has(sp)) { if (ok(sp)) { const w = imgW(sp) * k64, h = imgH(sp) * k64; ctx.drawImage(sp, X(k.x) - w / 2, Y(k.y) - h / 2, w, h); } continue; }
+        ctx.beginPath(); ctx.arc(X(k.x), Y(k.y), Math.max(2, r * .11), 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+      }
+      // sliderendcircle (and its overlay) at the far end, when the skin has one
       const head = p[0], tail = p[p.length - 1];
+      if (has(skin.endCircle) && t < ob.end) {
+        const ex = X(tail[0]), ey = Y(tail[1]);
+        if (ok(skin.endCircle)) { const w = imgW(skin.endCircle) * k64, h = imgH(skin.endCircle) * k64; ctx.drawImage(tinted(skin.endCircle, c), ex - w / 2, ey - h / 2, w, h); }
+        if (ok(skin.endOverlay)) { const w = imgW(skin.endOverlay) * k64, h = imgH(skin.endOverlay) * k64; ctx.drawImage(skin.endOverlay, ex - w / 2, ey - h / 2, w, h); }
+      }
+      // reverse arrows at the ends still to turn at (the next two repeats), pulsing like stable's
       let shown = 0;
       for (const rp of ob.repeats || []) {
         if (rp.t <= t || shown >= 2) continue; shown++;
         const atTail = Math.hypot(rp.x - tail[0], rp.y - tail[1]) <= Math.hypot(rp.x - head[0], rp.y - head[1]);
         const from = atTail ? tail : head, to = atTail ? (p[Math.max(0, p.length - 4)] || head) : (p[Math.min(p.length - 1, 3)] || tail);
         const ang = Math.atan2(to[1] - from[1], to[0] - from[0]), x = X(from[0]), y = Y(from[1]);
+        if (has(skin.reverse)) {
+          if (!ok(skin.reverse)) continue;
+          const pulse = 1 + .3 * Math.pow(1 - ((((t - ob.t) % 300) + 300) % 300) / 300, 2), w = imgW(skin.reverse) * k64 * pulse, h = imgH(skin.reverse) * k64 * pulse;
+          ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.drawImage(skin.reverse, -w / 2, -h / 2, w, h); ctx.restore(); continue;
+        }
         ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.beginPath();
         ctx.moveTo(r * .5, 0); ctx.lineTo(-r * .2, -r * .45); ctx.moveTo(r * .5, 0); ctx.lineTo(-r * .2, r * .45); ctx.moveTo(r * .5, 0); ctx.lineTo(-r * .45, 0);
         ctx.lineWidth = r * .16; ctx.lineCap = "round"; ctx.strokeStyle = "#fff"; ctx.stroke(); ctx.restore();
@@ -193,12 +256,30 @@
       else if (hd.done) hitBurst(ob, hx, hy, hd.since);
       // the ball, and the follow circle while a key is held
       if (t >= ob.t && t <= ob.end) {
-        const e = (t - ob.t) / dur, sl = Math.min(slides - 1, Math.floor(e)), f = e - sl, q = along(ob, sl % 2 ? 1 - f : f), x = X(q[0]), y = Y(q[1]);
+        const e = (t - ob.t) / dur, sl = Math.min(slides - 1, Math.floor(e)), f = e - sl, back = sl % 2 === 1, fp = back ? 1 - f : f, q = along(ob, fp), x = X(q[0]), y = Y(q[1]);
+        // following the ball: a key down with the cursor inside the follow circle
+        const tracking = anyDown && Math.hypot(cur.x - q[0], cur.y - q[1]) <= map.radius * 2.4;
         ctx.save();
-        if (ok(skin.sliderb)) { const k = map.radius / 64 * s, w = imgW(skin.sliderb) * k, h = imgH(skin.sliderb) * k; ctx.drawImage(skin.sliderb, x - w / 2, y - h / 2, w, h); }
-        else { ctx.beginPath(); ctx.arc(x, y, r * .86, 0, Math.PI * 2); ctx.fillStyle = rgb(c, 1.2, .95); ctx.fill(); ctx.lineWidth = r * .12; ctx.strokeStyle = "#fff"; ctx.stroke(); }
-        if (anyDown) { ctx.beginPath(); ctx.arc(x, y, r * 2.1, 0, Math.PI * 2); ctx.lineWidth = Math.max(2, r * .1); ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.stroke(); }
+        if (skin.ball && skin.ball.length) {
+          // the ball faces the way it's going; SliderBallFlip mirrors it on the way back
+          const ahead = along(ob, clamp(fp + (back ? -.01 : .01), 0, 1)), ang = Math.hypot(ahead[0] - q[0], ahead[1] - q[1]) > 1e-6 ? Math.atan2(ahead[1] - q[1], ahead[0] - q[0]) : 0;
+          const img = frameOf(skin.ball, Math.floor((t - ob.t) / (1000 / 60)) % skin.ball.length), tint = skin.ballTint ? c : skin.sliderBall;
+          ctx.translate(x, y);
+          if (skin.ballFlip && back) { ctx.rotate(ang + Math.PI); ctx.scale(-1, 1); } else ctx.rotate(ang);
+          const bw2 = w0 => imgW(w0) * k64, bh2 = w0 => imgH(w0) * k64;
+          if (ok(skin.ballNd)) ctx.drawImage(tinted(skin.ballNd, [5, 5, 5]), -bw2(skin.ballNd) / 2, -bh2(skin.ballNd) / 2, bw2(skin.ballNd), bh2(skin.ballNd));
+          if (ok(img)) ctx.drawImage(tint ? tinted(img, tint) : img, -bw2(img) / 2, -bh2(img) / 2, bw2(img), bh2(img));
+          if (ok(skin.ballSpec)) { ctx.globalCompositeOperation = "lighter"; ctx.drawImage(skin.ballSpec, -bw2(skin.ballSpec) / 2, -bh2(skin.ballSpec) / 2, bw2(skin.ballSpec), bh2(skin.ballSpec)); }
+        } else { ctx.beginPath(); ctx.arc(x, y, r * .86, 0, Math.PI * 2); ctx.fillStyle = rgb(c, 1.2, .95); ctx.fill(); ctx.lineWidth = r * .12; ctx.strokeStyle = "#fff"; ctx.stroke(); }
         ctx.restore();
+        if (tracking) {
+          ctx.save();
+          if (skin.follow && skin.follow.length) {
+            const fps = skin.frameRate || skin.follow.length, img = frameOf(skin.follow, Math.floor((t - ob.t) / 1000 * fps) % skin.follow.length);
+            if (ok(img)) { const w = imgW(img) * k64, h = imgH(img) * k64; ctx.drawImage(img, x - w / 2, y - h / 2, w, h); }
+          } else { ctx.beginPath(); ctx.arc(x, y, r * 2.1, 0, Math.PI * 2); ctx.lineWidth = Math.max(2, r * .1); ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.stroke(); }
+          ctx.restore();
+        }
       }
     }
     function spinner(ob) {
@@ -227,13 +308,28 @@
       circle(ob, x, y, hd.a); approach(ob, x, y, hd.a);
     }
 
-    // judgements where the object was hit (300s stay hidden)
-    const evLo = lower(S.events, t - 700, e => e.t), evHi = upper(S.events, t, e => e.t);
+    // judgements: the skin's hit300 / hit100 / hit50 / hit0 (animated when it has frames; an empty
+    // picture shows nothing), timed like stable; without pictures, drawn here (300s stay hidden)
+    const evLo = lower(S.events, t - 1100, e => e.t), evHi = upper(S.events, t, e => e.t), hitImgs = skin.hits || {};
     ctx.save(); ctx.textAlign = "center"; ctx.textBaseline = "middle";
     for (let i = evLo; i < evHi; i++) {
-      const e = S.events[i]; if (e.j === 0 || e.kind === "spinner" && e.j === 0) continue;
-      const age = t - e.t, a = age < 500 ? 1 : 1 - (age - 500) / 200, pop = age < 80 ? .7 + .3 * age / 80 : 1;
-      const x = e.kind === "spinner" ? X(256) : X(e.x), y = (e.kind === "spinner" ? Y(192) : Y(e.y)) - (e.j === 3 ? -age / 700 * r * .5 : 0);
+      const e = S.events[i], age = t - e.t;
+      const x = e.kind === "spinner" ? X(256) : X(e.x), y0 = e.kind === "spinner" ? Y(192) : Y(e.y);
+      const arr = (e.special && hitImgs[e.special] && hitImgs[e.special].length ? hitImgs[e.special] : null) || hitImgs[e.j];
+      if (arr && arr.length) {
+        const fps = skin.frameRate || arr.length, img = frameOf(arr, Math.floor(age / 1000 * fps)), animated = arr.length > 1;
+        if (!ok(img)) continue;
+        let a = age < 120 ? age / 120 : age < 500 ? 1 : 1 - (age - 500) / 600, sc = 1, dy = 0, rot = 0;
+        if (e.j === 3) { sc = age < 100 ? 1.6 - .6 * Math.pow(age / 100, 2) : 1; dy = (-5 + 80 * Math.pow(clamp(age / 1100, 0, 1), 2)) * s; rot = (((e.n * 2654435761) >>> 0) % 1000 / 1000 - .5) * .3; }
+        else if (!animated) sc = age < 96 ? .6 + .5 * age / 96 : age < 120 ? 1.1 - .2 * (age - 96) / 24 : .9 + .1 * clamp((age - 120) / 980, 0, 1);
+        const w = imgW(img) * k64 * sc, h = imgH(img) * k64 * sc;
+        ctx.globalAlpha = clamp(a, 0, 1);
+        ctx.save(); ctx.translate(x, y0 + dy); if (rot) ctx.rotate(rot); ctx.drawImage(img, -w / 2, -h / 2, w, h); ctx.restore();
+        continue;
+      }
+      if (e.j === 0 || age >= 700) continue;
+      const a = age < 500 ? 1 : 1 - (age - 500) / 200, pop = age < 80 ? .7 + .3 * age / 80 : 1;
+      const y = y0 - (e.j === 3 ? -age / 700 * r * .5 : 0);
       ctx.globalAlpha = clamp(a, 0, 1);
       if (e.j === 3) {
         const k = r * .42 * pop; ctx.beginPath(); ctx.moveTo(x - k, y - k); ctx.lineTo(x + k, y + k); ctx.moveTo(x + k, y - k); ctx.lineTo(x - k, y + k);
@@ -244,6 +340,23 @@
       }
     }
     ctx.restore();
+
+    // miss indicator: where the cursor was when a circle was missed, with a line from the circle's centre
+    if (o.showMisses !== false) {
+      const mLo = lower(S.misses, t - 1100, m => m.t), mHi = upper(S.misses, t, m => m.t);
+      ctx.save(); ctx.lineCap = "round";
+      for (let i = mLo; i < mHi; i++) {
+        const m = S.misses[i], age = t - m.t, a = clamp(age < 80 ? age / 80 : age < 500 ? 1 : 1 - (age - 500) / 600, 0, 1);
+        const cx = X(m.ox), cy = Y(m.oy), mx = X(m.x), my = Y(m.y), k = Math.max(4, r * .26);
+        ctx.globalAlpha = a;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = Math.max(1, 1.5 * u); ctx.strokeStyle = "rgba(255,59,59,.55)"; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(mx, my); ctx.lineWidth = Math.max(1, 1.5 * u); ctx.strokeStyle = "rgba(255,80,80,.85)"; ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.5, 2.5 * u), 0, Math.PI * 2); ctx.fillStyle = "rgba(255,80,80,.9)"; ctx.fill();
+        ctx.beginPath(); ctx.moveTo(mx - k, my - k); ctx.lineTo(mx + k, my + k); ctx.moveTo(mx + k, my - k); ctx.lineTo(mx - k, my + k);
+        ctx.lineWidth = Math.max(2, r * .1); ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.stroke(); ctx.lineWidth = Math.max(1.5, r * .065); ctx.strokeStyle = JCOL[3]; ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // cursor with a short trail
     {
@@ -327,7 +440,7 @@
     ctx.lineWidth = 2 * u; ctx.strokeStyle = "rgba(143,212,255,.8)"; ctx.stroke();
     ctx.font = font(600, Math.max(9, P * .05)); ctx.fillStyle = "rgba(197,202,215,.9)"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
     ctx.fillText("Click heatmap", x0 + 10 * u, y0 + P * .07);
-    ctx.textAlign = "right"; ctx.fillText(`${n} hits`, x0 + P - 10 * u, y0 + P * .07);
+    ctx.textAlign = "right"; ctx.fillText(`${n} hits${S.missHeat.length ? ` · ${upper(S.missHeat, t, h => h.t)} ✕` : ""}`, x0 + P - 10 * u, y0 + P * .07);
     ctx.textAlign = "left"; ctx.fillText("move", ax1 + 6 * u, ay);
     // the dots (the newest are brighter)
     const dot = Math.max(1.6, P * .011); let mx = 0, my = 0;
@@ -336,6 +449,13 @@
       const h = S.hits[i], px = cx + h.hx * R, py = cy + h.hy * R; mx += h.hx; my += h.hy;
       ctx.globalAlpha = i >= n - 12 ? .95 : .55; ctx.fillStyle = JCOL[h.j] || JCOL[0];
       ctx.beginPath(); ctx.arc(px, py, dot, 0, Math.PI * 2); ctx.fill();
+    }
+    // misses, in red, where the cursor was
+    const nm = upper(S.missHeat, t, h => h.t);
+    ctx.lineWidth = Math.max(1.2, P * .006); ctx.strokeStyle = JCOL[3];
+    for (let i = 0; i < nm; i++) {
+      const h = S.missHeat[i], px = cx + h.hx * R, py = cy + h.hy * R, k = dot * 1.3;
+      ctx.globalAlpha = i >= nm - 5 ? .95 : .7; ctx.beginPath(); ctx.moveTo(px - k, py - k); ctx.lineTo(px + k, py + k); ctx.moveTo(px + k, py - k); ctx.lineTo(px - k, py + k); ctx.stroke();
     }
     ctx.globalAlpha = 1;
     if (n) {
@@ -363,5 +483,5 @@
     ctx.restore();
   }
 
-  window.MFReplayStd = { build, draw, comboColours };
+  window.MFReplayStd = { build, draw, comboColours, mapColours };
 })();
