@@ -84,6 +84,21 @@ rotations from OD) else 100/50/miss; just report them, they don't go into the he
 ### `StdCore.heat(hits, radius) → [{ x, y }]`
 Points for the heatmap, each (dx, dy) divided by radius (so the circle is -1..1).
 
+### Additions (std-core branch; nothing above changed)
+- `judge(map, frames, { rate, mods })`: `mods` is the replay's mod bitmask. Relax (128) and
+  Autopilot (8192) change how presses work (Relax: osu! clicks when the cursor is over the next
+  circle inside its 300 window; Autopilot: a press inside the 50 window counts wherever the
+  recorded cursor is). `opts.relax` / `opts.autopilot` override the bits. HR/EZ are handled by
+  `parse` (the replay cursor is already in the flipped space under HR: don't flip frames).
+- Spinner entries in `result.objects` also carry `spins` (rotations counted).
+- Extra map fields: `formatVersion`, `colours` ([[r,g,b]] from [Colours]), `hr`; sliders also have
+  `endXY` (where the ball finishes). Under HR, stacks go up-left on screen like without HR.
+- `StdCore.readOsr(arrayBuffer, lzma?)` → `{ mode, beatmapHash, player, counts: [n300,n100,n50,nMiss],
+  maxCombo, mods, rate, hr, ez, frames: [{t,x,y,keys}], ... }` for osu!standard replays (replay-core's
+  `parseOsr` only accepts mania). `lzma` defaults to `window.MFReplayCore.lzmaDecompress`.
+- `StdCore.framesFromText(text)`: the decoded `w|x|y|z` text → absolute-time frames.
+- `StdCore.ballAt(sliderObject, t)` → [x, y] of the slider ball; `StdCore.summary(result)` → one line.
+
 ## 2. History record for a std play (history.jsonl)
 
 Same as mania records, plus `mode: "osu"`. No `keys` field (so every mania view, which filters on
