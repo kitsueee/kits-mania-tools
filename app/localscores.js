@@ -44,9 +44,16 @@ function maniaAcc(c) {
   const n = c.geki + c.n300 + c.katu + c.n100 + c.n50 + c.miss;
   return n ? ((300 * (c.geki + c.n300) + 200 * c.katu + 100 * c.n100 + 50 * c.n50) / (300 * n)) * 100 : null;
 }
+// osu!standard accuracy
+function stdAcc(c) {
+  const n = c.n300 + c.n100 + c.n50 + c.miss;
+  return n ? ((300 * c.n300 + 100 * c.n100 + 50 * c.n50) / (300 * n)) * 100 : null;
+}
 const rateOf = (mods) => (mods & (64 | 512) ? 1.5 : mods & 256 ? 0.75 : 1);
 
-function parse(buf) {
+// opts.std: osu!standard scores too (mode 0, counts [300, 100, 50, miss]); mania only otherwise
+function parse(buf, opts) {
+  const std = !!(opts && opts.std);
   const r = reader(buf);
   r.i32(); // version
   const maps = r.i32();
@@ -71,9 +78,14 @@ function parse(buf) {
       r.i32(); // -1
       r.i64(); // online score id
       if (mods & (1 << 23)) r.f64(); // Target Practice
+      const at = Number((ticks - TICKS_EPOCH) / 10000n);
+      if (mode === 0 && std) {
+        list.push({ mode: 0, player, acc: stdAcc(c), score, mods, rate: rateOf(mods), at, counts: [c.n300, c.n100, c.n50, c.miss], md5: md5.toLowerCase(), replayMd5, combo, perfect, ticks: ticks.toString() });
+        continue;
+      }
       if (mode !== 3) continue;
       // (ticks: osu!'s own time stamp, which also names the score's replay in Data\r)
-      list.push({ player, acc: maniaAcc(c), score, mods, rate: rateOf(mods), at: Number((ticks - TICKS_EPOCH) / 10000n), counts: [c.geki, c.n300, c.katu, c.n100, c.n50, c.miss], md5: md5.toLowerCase(), replayMd5, combo, perfect, ticks: ticks.toString() });
+      list.push({ mode: 3, player, acc: maniaAcc(c), score, mods, rate: rateOf(mods), at, counts: [c.geki, c.n300, c.katu, c.n100, c.n50, c.miss], md5: md5.toLowerCase(), replayMd5, combo, perfect, ticks: ticks.toString() });
     }
     if (list.length) byMd5.set(md5.toLowerCase(), list);
   }
@@ -113,4 +125,4 @@ function bestLocal(gameFolder, md5, rate, player, before) {
   return best;
 }
 
-module.exports = { parse, scoresFor, bestLocal, maniaAcc };
+module.exports = { parse, scoresFor, bestLocal, maniaAcc, stdAcc };

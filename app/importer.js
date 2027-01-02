@@ -135,7 +135,7 @@ function readScores(folder) {
   const file = path.join(folder, "scores.db");
   const mtime = fs.statSync(file).mtimeMs;
   if (scoresCache && scoresCache.file === file && scoresCache.mtime === mtime) return scoresCache.list;
-  const byMd5 = localscores.parse(fs.readFileSync(file));
+  const byMd5 = localscores.parse(fs.readFileSync(file), { std: true });
   const list = [];
   for (const l of byMd5.values()) list.push(...l);
   scoresCache = { file, mtime, list };
@@ -153,22 +153,32 @@ function info(folder, history, player, skipped) {
   } catch (e) {
     return { ok: false, reason: fs.existsSync(path.join(folder, "scores.db")) ? "read" : "noscores", folder };
   }
+  // per player: all their scores, and how many are osu!mania and osu!standard
   const names = new Map();
-  for (const s of scores) names.set(s.player, (names.get(s.player) || 0) + 1);
-  const players = [...names].map(([name, n]) => ({ name, n })).sort((a, b) => b.n - a.n);
+  for (const s of scores) {
+    const p = names.get(s.player) || { name: s.player, n: 0, mania: 0, std: 0 };
+    p.n++;
+    if (s.mode === 0) p.std++;
+    else p.mania++;
+    names.set(s.player, p);
+  }
+  const players = [...names.values()].sort((a, b) => b.n - a.n);
   const pick = (player && players.find((p) => p.name.toLowerCase() === String(player).toLowerCase())) || players[0] || null;
   const imported = history.all().filter((p) => p.imported).length;
-  let fresh = 0;
+  let fresh = 0, freshMania = 0, freshStd = 0;
   const index = dupIndex(history.all());
   let skippedHere = 0;
   if (pick)
     for (const s of scores) {
-      if (s.player !== pick.name || !s.counts.slice(0, 5).some((x) => x) || isDup(index, s)) continue;
+      if (s.player !== pick.name || !hitSome(s) || isDup(index, s)) continue;
       if (skipped && skipped.has(`${s.md5}|${s.ticks}`)) skippedHere++;
-      else fresh++;
+      else (fresh++, s.mode === 0 ? freshStd++ : freshMania++);
     }
-  return { ok: true, folder, players, player: pick ? pick.name : null, total: scores.length, fresh, skipped: skippedHere, imported, replays: fs.existsSync(path.join(folder, "Data", "r")) };
+  return { ok: true, folder, players, player: pick ? pick.name : null, total: scores.length, fresh, freshMania, freshStd, skipped: skippedHere, imported, replays: fs.existsSync(path.join(folder, "Data", "r")) };
 }
+
+// anything hit at all (not a quit at the start): std counts are [300, 100, 50, miss], mania's [MAX … 50, miss]
+const hitSome = (s) => (s.mode === 0 ? s.counts.slice(0, 3) : s.counts.slice(0, 5)).some((x) => x);
 
 // already saved: the same map within a minute, or the same map, rate and judgements (or the same
 // judgements within a minute, for a map edited since). dupIndex(plays) once, then isDup per score.
@@ -285,7 +295,7 @@ function findReplay(files, s) {
       const n = fs.readSync(fd, buf, 0, 4096, 0);
       fs.closeSync(fd);
       const h = osrHeader(buf.subarray(0, n));
-      if (h.mode !== 3 || h.beatmapHash !== s.md5) continue;
+      if (h.mode !== (s.mode === 0 ? 0 : 3) || h.beatmapHash !== s.md5) continue;
       if ((s.replayMd5 && h.replayHash === s.replayMd5) || h.ticks === s.ticks) return x.file;
     } catch {}
   }
@@ -413,19 +423,132 @@ async function buildRecord(s, file, ctx) {
   return { rec, analysis };
 }
 
-// imports the player's mania scores that aren't saved yet.
-// opts: { folder, player, songs, libraryMaps, history, helper, settings, savePlay(at, data), progress(state), stop() }
+// osu!standard's grades from the judgements (osu!stable's rules; SS/S with Hidden shown as SS/S)
+function stdGradeOf(c) {
+  const n = c[0] + c[1] + c[2] + c[3];
+  if (!n) return "D";
+  const r300 = c[0] / n, r50 = c[2] / n;
+  if (c[0] === n) return "SS";
+  if (r300 > 0.9 && r50 <= 0.01 && !c[3]) return "S";
+  if ((r300 > 0.8 && !c[3]) || r300 > 0.9) return "A";
+  if ((r300 > 0.7 && !c[3]) || r300 > 0.8) return "B";
+  if (r300 > 0.6) return "C";
+  return "D";
+}
+const stdAccOf = (c) => {
+  const n = c[0] + c[1] + c[2] + c[3];
+  return n ? ((300 * c[0] + 100 * c[1] + 50 * c[2]) / (300 * n)) * 100 : null;
+};
+
+// one osu!standard score → { rec, analysis }: a history record like the overlay's (display.js
+// recordStdPlay), and, when osu! still has the replay, a play file that points at the map, with the
+// replay judged again (main.js stdJudge: per-key accuracy, where each click landed, aim)
+async function buildStdRecord(s, file, ctx) {
+  const bytes = await fs.promises.readFile(file);
+  const text = bytes.toString("utf8");
+  const meta = {}, diff = {};
+  let section = "", objects = 0;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const h = /^\[(\w+)\]$/.exec(line);
+    if (h) {
+      section = h[1];
+      continue;
+    }
+    if (section === "HitObjects") {
+      if (line && !line.startsWith("//")) objects++;
+      continue;
+    }
+    const m = /^(\w+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    if (section === "General" && m[1] === "Mode") meta.Mode = m[2].trim();
+    else if (section === "Metadata" && !(m[1] in meta)) meta[m[1]] = m[2].trim();
+    else if (section === "Difficulty") diff[m[1]] = +m[2];
+  }
+  if ((+meta.Mode || 0) !== 0) return { skip: "convert" };
+  if (!objects) return { skip: "nomap" };
+  const rate = s.rate || rateOf(s.mods);
+  const acc = stdAccOf(s.counts);
+  // the map's numbers after mods, as tosu gives them for a live play (AR and OD by the rate too)
+  let cs = isFinite(diff.CircleSize) ? diff.CircleSize : 5, od = isFinite(diff.OverallDifficulty) ? diff.OverallDifficulty : 5;
+  let ar = isFinite(diff.ApproachRate) ? diff.ApproachRate : od;
+  if (s.mods & MOD.HR) (cs = Math.min(10, cs * 1.3)), (ar = Math.min(10, ar * 1.4)), (od = Math.min(10, od * 1.4));
+  if (s.mods & MOD.EZ) (cs *= 0.5), (ar *= 0.5), (od *= 0.5);
+  if (rate !== 1) {
+    od = (80 - (80 - 6 * od) / rate) / 6;
+    const pre = (ar < 5 ? 1800 - 120 * ar : 1200 - 150 * (ar - 5)) / rate;
+    ar = pre > 1200 ? (1800 - pre) / 120 : 5 + (1200 - pre) / 150;
+  }
+  const r2 = (x) => Math.round(x * 100) / 100;
+  const rec = {
+    at: s.at,
+    mode: "osu",
+    checksum: s.md5,
+    id: +meta.BeatmapID > 0 ? +meta.BeatmapID : null,
+    set: +meta.BeatmapSetID > 0 ? +meta.BeatmapSetID : null,
+    title: meta.Title || meta.TitleUnicode || path.basename(file, ".osu"),
+    artist: meta.Artist || meta.ArtistUnicode || "",
+    version: meta.Version || "",
+    creator: meta.Creator || "",
+    mods: modList(s.mods).join(" "),
+    rate,
+    acc: r2(acc),
+    stableAcc: r2(acc), // personal bests are judged on this (history.js)
+    counts: s.counts.slice(0, 4),
+    maxCombo: s.combo || 0,
+    pp: null,
+    stars: null,
+    ur: null,
+    grade: stdGradeOf(s.counts),
+    failed: false,
+    pauses: 0,
+    imported: true,
+  };
+  // stars for the mods; pp only for a full combo (scores.db has the combo, but the calculator
+  // takes just the judgements, so a choke's pp would come out as if it were a full combo)
+  if (ctx.helper) {
+    const c = s.counts;
+    const p = await ctx.helper({ cmd: "pp", key: `import:${s.md5}`, text, mods: s.mods >>> 0, rate, lazer: false, counts: [0, c[0], 0, c[1], c[2], c[3]] }, 15000);
+    if (p && !p.error) {
+      if (p.stars != null) rec.stars = r2(p.stars);
+      if (p.pp != null && s.perfect && !c[3]) rec.pp = r2(p.pp);
+    }
+  }
+  const replay = s.replayFile || (ctx.replays ? findReplay(ctx.replays, s) : null);
+  rec.fromReplay = !!replay;
+  if (!replay) return { rec, analysis: null };
+  const analysis = { v: 1, mode: "osu", rate, mods: rec.mods, cs: r2(cs), ar: r2(ar), od: r2(od), mapFile: file, imported: true };
+  if (ctx.stdJudge) {
+    try {
+      const b = await fs.promises.readFile(replay);
+      const x = await ctx.stdJudge(rec, analysis, b);
+      analysis.replay = true;
+      if (x) {
+        analysis.std = x.std;
+        analysis.exact = true;
+        Object.assign(rec, x.rec);
+        if (rec.ur != null) rec.ur = r2(rec.ur);
+      } else analysis.stdTried = true;
+    } catch (e) {
+      rec.replayError = String((e && e.message) || e).slice(0, 80);
+    }
+  }
+  return { rec, analysis };
+}
+
+// imports the player's mania and standard scores that aren't saved yet.
+// opts: { folder, player, songs, libraryMaps, history, helper, stdJudge(rec, data, bytes), settings, savePlay(at, data), progress(state), stop() }
 async function run(opts) {
   const { folder, history } = opts;
   const all = opts.scores || readScores(folder);
   const mine = all.filter((s) => !opts.player || s.player.toLowerCase() === String(opts.player).toLowerCase());
-  const res = { scores: mine.length, added: 0, withBreakdown: 0, dup: 0, noMap: 0, convert: 0, skipped: 0, failed: 0, stopped: false, skippedKeys: [] };
+  const res = { scores: mine.length, added: 0, addedMania: 0, addedStd: 0, withBreakdown: 0, withReplay: 0, dup: 0, noMap: 0, convert: 0, skipped: 0, failed: 0, stopped: false, skippedKeys: [] };
   const index = dupIndex(history.all());
   const todo = [];
   const seen = new Set();
   for (const s of mine) {
     // nothing hit at all (a quit at the start), Autoplay or Cinema
-    if (!s.counts.slice(0, 5).some((x) => x) || s.mods & (MOD.AT | MOD.CN) || (s.modNames && s.modNames.some((m) => m === "AT" || m === "CN"))) {
+    if (!hitSome(s) || s.mods & (MOD.AT | MOD.CN) || (s.modNames && s.modNames.some((m) => m === "AT" || m === "CN"))) {
       res.skipped++;
       continue;
     }
@@ -446,7 +569,7 @@ async function run(opts) {
   const rest = new Set([...want].filter((k) => !given.has(k)));
   const files = rest.size ? await mapIndex(rest, opts.libraryMaps, opts.songs, (done, total) => say({ step: "songs", done, total })) : new Map();
   for (const [k, f] of given) files.set(k, f);
-  const ctx = { helper: opts.helper, settings: opts.settings || {}, danCache: new Map(), replays: opts.scores ? null : replayFiles(folder) };
+  const ctx = { helper: opts.helper, stdJudge: opts.stdJudge, settings: opts.settings || {}, danCache: new Map(), replays: opts.scores ? null : replayFiles(folder) };
   const recs = [];
   let lastSay = 0;
   for (let i = 0; i < todo.length; i++) {
@@ -460,12 +583,18 @@ async function run(opts) {
     if (!file) res.noMap++, res.skippedKeys.push(skipKey);
     else {
       try {
-        const r = await buildRecord(s, file, ctx);
+        const r = s.mode === 0 ? await buildStdRecord(s, file, ctx) : await buildRecord(s, file, ctx);
         if (r.skip === "convert") res.convert++, res.skippedKeys.push(skipKey);
         else if (r.skip) res.noMap++, res.skippedKeys.push(skipKey);
         else {
           recs.push(r.rec);
-          if (r.rec.patterns || r.rec.fingers.length) res.withBreakdown++;
+          if (r.rec.mode === "osu") {
+            res.addedStd++;
+            if (r.rec.exact) res.withReplay++;
+          } else {
+            res.addedMania++;
+            if (r.rec.patterns || r.rec.fingers.length) res.withBreakdown++;
+          }
           if (r.analysis && opts.savePlay) {
             try {
               await opts.savePlay(r.rec.at, r.analysis);
@@ -495,4 +624,4 @@ async function undo(history, removePlay) {
   return n;
 }
 
-module.exports = { info, run, undo, judgeReplay, breakdown, readScores, findReplay, replayFiles, osrHeader, modList, gradeOf };
+module.exports = { info, run, undo, judgeReplay, breakdown, readScores, findReplay, replayFiles, osrHeader, modList, gradeOf, stdGradeOf };

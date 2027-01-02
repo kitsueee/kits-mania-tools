@@ -1088,6 +1088,8 @@ ipcMain.handle("importRun", async (_e, opts) => {
       libraryMaps: library.list(),
       history,
       helper: helperCall,
+      // standard scores with a replay: judged again as it's brought in (per-key accuracy, aim)
+      stdJudge,
       settings: { middle: settings.middle, names: settings.names },
       savePlay: async (at, data) => {
         await fs.promises.mkdir(playsDir(), { recursive: true });
