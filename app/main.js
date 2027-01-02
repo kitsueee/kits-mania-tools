@@ -116,7 +116,9 @@ const DEFAULTS = {
   danVideos: false,
   danVideoRes: "1080",
   danVideoFps: "60",
-  danVideoDir: "", // replay videos: osu!'s current skin, or the one picked in the renderer // standard on stable: press F2 on the results screen when osu! kept no replay
+  danVideoDir: "",
+  videoPauseInPlay: true, // a video being made stops while you play a song
+  videoKeepAll: false, // replay videos sent to Discord are kept in the Videos folder too // replay videos: osu!'s current skin, or the one picked in the renderer // standard on stable: press F2 on the results screen when osu! kept no replay
   deafenKey: "Ctrl+Alt+Shift+End", // the same combo as Discord's Settings → Keybinds → Toggle Deafen
   deafenAt: 70, // % of the map
   deafenPace: "fc", // ss | fc | pb | acc
@@ -669,7 +671,9 @@ function openHub(page, arg) {
 }
 const fromHub = (e) => !!(hubWin && !hubWin.isDestroyed() && e && e.sender === hubWin.webContents);
 ipcMain.on("hoverInfo", (_e, info) => {
+  const was = hoverInfo && hoverInfo.state === 2;
   hoverInfo = info;
+  if (was !== (info && info.state === 2)) videoPauseCheck();
   hubSend("hoverInfo", info);
 });
 ipcMain.handle("getHoverInfo", () => hoverInfo);
@@ -3366,13 +3370,23 @@ function videoStatus(s) {
   send("videoStatus", videoState);
   hubSend("videoStatus", videoState);
   try {
-    if (tray) tray.setToolTip(videoState && ["waiting", "rendering", "sending"].includes(videoState.state) ? `Kits Rhythm Game Tools ${MY_VERSION} · replay video: ${videoState.text || videoState.state}` : `Kits Rhythm Game Tools ${MY_VERSION}`);
+    if (tray) tray.setToolTip(videoState && ["waiting", "rendering", "paused", "sending"].includes(videoState.state) ? `Kits Rhythm Game Tools ${MY_VERSION} · replay video: ${videoState.text || videoState.state}` : `Kits Rhythm Game Tools ${MY_VERSION}`);
   } catch {}
 }
 const videoTitle = (rec) => `${rec.artist || ""}${rec.artist ? " - " : ""}${rec.title || "replay"} [${rec.version || "?"}]`;
 ipcMain.handle("videoStatusNow", () => videoState);
+// "Pause while I'm playing": the video being made waits while a song is played, and goes on after
+function videoPauseCheck() {
+  const j = autoVideo.job;
+  if (!j || !j.wc || j.wc.isDestroyed()) return;
+  const pause = settings.videoPauseInPlay !== false && !!(hoverInfo && hoverInfo.state === 2);
+  if (pause === !!j.paused) return;
+  j.paused = pause;
+  try { j.wc.send("autoVideoPause", pause); } catch {}
+  if (videoState) videoStatus({ ...videoState, state: pause ? "paused" : "rendering", text: pause ? "paused until you're out of the song" : videoState.text });
+}
 ipcMain.on("autoVideoProgress", (e, p, text) => {
-  if (!autoVideo.job || e.sender !== autoVideo.job.wc || !videoState) return;
+  if (!autoVideo.job || e.sender !== autoVideo.job.wc || !videoState || autoVideo.job.paused) return;
   const pct = Math.max(0, Math.min(1, +p || 0));
   if (videoState.state === "rendering" && Math.abs((videoState.pct || 0) - pct) < 0.01 && videoState.text === text) return;
   videoStatus({ ...videoState, state: "rendering", pct, text: String(text || "").slice(0, 120) });
@@ -3444,7 +3458,7 @@ function renderAutoVideo(job) {
     const skipNote = async (why) => {
       await postVideoToWebhook(null, "", `Replay video skipped for ${videoText(job.rec, job.combo).replace(/^🎬 /, "")}: ${why}`);
     };
-    const timer = setTimeout(() => finish({ ok: false, error: "timed out" }), 30 * 60 * 1000);
+    const timer = setTimeout(() => finish({ ok: false, error: "timed out" }), 3 * 3600 * 1000);
     w = new BrowserWindow({
       show: false,
       width: 1280,
@@ -3487,6 +3501,14 @@ function renderAutoVideo(job) {
         if (videoState) videoStatus({ ...videoState, state: "sending", pct: 1, text: `sending ${(buf.length / 1048576).toFixed(1)} MB to Discord` });
         const p = await postVideoToWebhook(buf, name, text);
         if (p.ok) {
+          if (settings.videoKeepAll) {
+            try {
+              await saveVideoFile({ ...job, kind: "discord" }, buf, r.container === "webm" ? "webm" : "mp4", r);
+              hubSend("videosChanged");
+            } catch (e) {
+              console.warn("keeping the video", e && e.message);
+            }
+          }
           finish({ ok: true, note: info });
           return null;
         }
@@ -3496,6 +3518,7 @@ function renderAutoVideo(job) {
         return null;
       },
     };
+    w.webContents.once("did-finish-load", () => videoPauseCheck());
     w.webContents.on("render-process-gone", () => finish({ ok: false, error: "the renderer stopped" }));
     w.on("closed", () => finish({ ok: false, error: "window closed" }));
     mapFileFor(job.rec.checksum)
@@ -3525,7 +3548,7 @@ async function saveVideoFile(job, buf, ext, r) {
   for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base} (${i}).${ext}`);
   await fs.promises.writeFile(file, buf);
   // what the Videos page shows about it
-  const meta = { v: 1, at: rec.at, kind: "dan", title: rec.title || "", artist: rec.artist || "", version: rec.version || "", mods: rec.mods || "", keys: rec.keys || null, mode: rec.mode || "mania", acc: rec.acc, grade: rec.grade || null, combo: job.combo || null, dan: rec.dan ? rec.dan.name || null : null, cleared: !!rec.cleared, width: r.width, height: r.height, fps: r.fps, duration: r.duration };
+  const meta = { v: 1, at: rec.at, kind: job.kind === "discord" ? "discord" : "dan", title: rec.title || "", artist: rec.artist || "", version: rec.version || "", mods: rec.mods || "", keys: rec.keys || null, mode: rec.mode || "mania", acc: rec.acc, grade: rec.grade || null, combo: job.combo || null, dan: rec.dan ? rec.dan.name || null : null, cleared: !!rec.cleared, width: r.width, height: r.height, fps: r.fps, duration: r.duration };
   await fs.promises.writeFile(file.replace(/\.(mp4|webm)$/i, ".json"), JSON.stringify(meta, null, 1)).catch(() => {});
   return file;
 }

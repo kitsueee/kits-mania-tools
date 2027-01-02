@@ -778,6 +778,7 @@
       const began=performance.now();let lastUi=0;
       for(let i=0;i<frames;i++){
         if(st.cancelExport)throw new Error("cancelled");
+        while(st.autoPaused&&!st.cancelExport)await new Promise(r=>setTimeout(r,300));
         if(failure)throw failure;
         st.t=Math.min(endT,startT+i*step);render();
         const vf=new VideoFrame(off,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
@@ -981,5 +982,5 @@
       }
     }catch(e){window.desk.autoVideoResult({ok:false,error:(e&&e.message)||String(e)});}
   }
-  if(new URLSearchParams(location.search).has("auto"))setTimeout(autoVideo,300);
+  if(new URLSearchParams(location.search).has("auto")){if(window.desk.on)window.desk.on("autoVideoPause",p=>{st.autoPaused=!!p;});setTimeout(autoVideo,300);}
 })();
