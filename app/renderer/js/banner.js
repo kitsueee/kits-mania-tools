@@ -24,7 +24,7 @@
   const ordinal = (n) => { const v = n % 100; return n + (v >= 11 && v <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"); };
   // osu!standard: the map, the score (grade, accuracy, pp, 300/100/50/miss), combo, UR and key presses
   function stdBanner(d) {
-    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`].filter(Boolean).join("");
+    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.style && `<span class="chip" style="color:${esc(d.style.color)}">${esc(d.style.name)}</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`].filter(Boolean).join("");
     const s = d.stats || {};
     const f1 = (v) => (v == null ? "–" : +(+v).toFixed(1));
     const meta = [d.pp && d.pp.stars != null ? `<b>${d.pp.stars.toFixed(2)}★</b>` : "", `CS <b>${f1(s.cs)}</b>`, `AR <b>${f1(s.ar)}</b>`, `OD <b>${f1(s.od)}</b>`, `HP <b>${f1(s.hp)}</b>`].filter(Boolean).join(" · ");
@@ -57,7 +57,7 @@
       return { width: Math.ceil(b.width), height: Math.ceil(b.height) };
     }
     const names = d.names;
-    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, !d.dan && d.sv && `<span class="chip" style="color:#7cc4ff">${esc(d.sv)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`]
+    const chips = [d.version && `<span class="chip">${esc(d.version)}</span>`, d.keys && `<span class="chip">${d.keys}K</span>`, !d.skill && d.style && `<span class="chip" style="color:${esc(d.style.color)}">${esc(d.style.name)}</span>`, d.mods && `<span class="chip mods">+${esc(d.mods)}</span>`, !d.dan && d.sv && `<span class="chip" style="color:#7cc4ff">${esc(d.sv)}</span>`, d.loved && `<span class="chip loved">♥ Loved</span>`, d.cleared && `<span class="chip cleared">✓ CLEARED</span>`, d.newPB != null && `<span class="chip pb">NEW PB +${d.newPB.toFixed(2)}%</span>`]
       .filter(Boolean)
       .join("");
     let dan = "";

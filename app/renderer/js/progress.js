@@ -804,15 +804,35 @@
     );
   }
 
+  // each standard map's playstyle (StdStyle): saved with newer plays, asked of the app for older ones
+  const stdStyles = new Map();
+  const stdStylesAsked = new Set();
+  function stdStyleTag(p) {
+    const x = stdStyles.get(String(p.checksum || "").toLowerCase());
+    const name = (x && x.name) || p.style;
+    return name ? ` <span class="stdstyle"${x && x.color ? ` style="color:${esc(x.color)}"` : ""}>${esc(name)}</span>` : "";
+  }
+  function askStdStyles(ps) {
+    if (!window.desk || !window.desk.stdStyles) return;
+    const want = [...new Set(ps.map((p) => String(p.checksum || "").toLowerCase()))].filter((c) => c && !stdStylesAsked.has(c));
+    if (!want.length) return;
+    want.forEach((c) => stdStylesAsked.add(c));
+    window.desk.stdStyles(want).then((r) => {
+      let got = false;
+      for (const [c, x] of Object.entries(r || {})) { stdStyles.set(c, x); got = true; }
+      if (got && isStd()) { if (view.tab === "maps") renderStdMaps(); else if (view.tab === "plays") renderStdPlays(); }
+    }).catch(() => {});
+  }
   function renderStdPlays() {
     const ps = filtered().slice().reverse().slice(0, 300);
     $("#playTable tbody").innerHTML =
       ps
         .map((p) => {
           const pb = stdBest.has(p.at);
-          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.failed ? ` <span class="imp">failed</span>` : ""}</div></td><td>${esc(modsTag(p))}</td><td>${starTag(p.stars)}</td><td>${pct(p.acc)}${p.grade ? ` <span class="notyet">${esc(p.grade)}</span>` : ""}</td><td class="${pb ? "pbv" : ""}">${ppTag(p.pp)}${pb ? " · PB" : ""}</td><td>${missesOf(p) == null ? "–" : `${missesOf(p)}×`}</td><td class="wide-only">${num(p.ur, 1)}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${stdStyleTag(p)}${p.failed ? ` <span class="imp">failed</span>` : ""}</div></td><td>${esc(modsTag(p))}</td><td>${starTag(p.stars)}</td><td>${pct(p.acc)}${p.grade ? ` <span class="notyet">${esc(p.grade)}</span>` : ""}</td><td class="${pb ? "pbv" : ""}">${ppTag(p.pp)}${pb ? " · PB" : ""}</td><td>${missesOf(p) == null ? "–" : `${missesOf(p)}×`}</td><td class="wide-only">${num(p.ur, 1)}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="9" class="notyet">No plays in this range.</td></tr>`;
+    askStdStyles(ps);
   }
 
   function renderStdMaps() {
@@ -820,7 +840,7 @@
     for (const p of filtered()) {
       const k = `${p.checksum}|${modsOf(p)}`;
       let r = m.get(k);
-      if (!r) m.set(k, (r = { title: mapName(p), artist: p.artist, mods: modsTag(p), stars: p.stars, plays: 0, best: null, pp: null, last: 0 }));
+      if (!r) m.set(k, (r = { title: mapName(p), artist: p.artist, rec: p, mods: modsTag(p), stars: p.stars, plays: 0, best: null, pp: null, last: 0 }));
       r.plays++;
       if (p.acc != null && (r.best == null || p.acc > r.best)) r.best = p.acc;
       if (!p.failed && p.pp != null && (r.pp == null || p.pp > r.pp)) r.pp = p.pp;
@@ -838,8 +858,9 @@
     $("#mapTable tbody").innerHTML =
       rows
         .slice(0, 500)
-        .map((r) => `<tr><td class="map">${esc(r.title)}<div class="a">${esc(r.artist)}</div></td><td>${esc(r.mods)}</td><td>${starTag(r.stars)}</td><td>${r.plays}</td><td>${pct(r.best)}</td><td class="pbv">${ppTag(r.pp)}</td><td>${fmtWhen(r.last)}</td></tr>`)
+        .map((r) => `<tr><td class="map">${esc(r.title)}<div class="a">${esc(r.artist)}${stdStyleTag(r.rec)}</div></td><td>${esc(r.mods)}</td><td>${starTag(r.stars)}</td><td>${r.plays}</td><td>${pct(r.best)}</td><td class="pbv">${ppTag(r.pp)}</td><td>${fmtWhen(r.last)}</td></tr>`)
         .join("") || `<tr><td colspan="7" class="notyet">No maps match.</td></tr>`;
+    askStdStyles(rows.slice(0, 500).map((r) => r.rec));
   }
 
   // the hub's mode switch: switch without reloading

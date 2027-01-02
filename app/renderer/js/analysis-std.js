@@ -66,9 +66,17 @@
       rec.mods ? `<b>${K.esc(rec.mods)}</b>` : "NM",
       new Date(rec.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
       rec.pb && rec.prevBest != null ? `<span class="pbv">NEW PB</span>` : "",
+      rec.style ? `<span class="stdstyle">${K.esc(rec.style)}</span>` : "",
     ]
       .filter(Boolean)
       .join(" · ");
+    // the map's playstyle: saved with the play, or worked out from the map (older plays)
+    if (!rec.style && window.desk && window.desk.stdStyles && rec.checksum) {
+      window.desk.stdStyles([rec.checksum]).then((r) => {
+        const x = r && r[String(rec.checksum).toLowerCase()];
+        if (x && ctx && ctx.rec === rec && !$("#meta .stdstyle")) $("#meta").insertAdjacentHTML("beforeend", ` · <span class="stdstyle" style="color:${K.esc(x.color)}">${K.esc(x.name)}</span>`);
+      }).catch(() => {});
+    }
 
     const counts = (std && std.counts) || rec.counts || [0, 0, 0, 0];
     const total = counts.reduce((a, b) => a + b, 0);

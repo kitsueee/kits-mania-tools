@@ -971,6 +971,29 @@ async function mapFileFor(checksum) {
   } catch {}
   return null;
 }
+// the playstyle of osu!standard maps ("Jumps", "Streams / Tech", ...: stdstyle.js), by checksum,
+// for the pages that list saved plays: { [checksum]: { name, color } }. Each map is read once.
+const StdStyle = require("./renderer/js/stdstyle.js");
+ipcMain.handle("stdStyles", async (_e, list) => {
+  const out = {};
+  let idx = null;
+  try {
+    idx = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "beatmap-index.json"), "utf8")).entries || null;
+  } catch {}
+  const want = [...new Set((Array.isArray(list) ? list : []).map((c) => String(c || "").toLowerCase()).filter((c) => /^[0-9a-f]{32}$/.test(c)))].slice(0, 3000);
+  for (const cs of want) {
+    try {
+      let r = StdStyle.cached(cs);
+      if (r === undefined) {
+        const f = (idx && idx[cs] && fs.existsSync(idx[cs]) ? idx[cs] : null) || (await mapFileFor(cs));
+        if (!f) continue;
+        r = StdStyle.fromText(await fs.promises.readFile(f, "utf8"), cs, StdCore);
+      }
+      if (r && r.main) out[cs] = { name: r.label, color: r.color };
+    } catch {}
+  }
+  return out;
+});
 ipcMain.handle("vaultInfo", () => ({ on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir }));
 ipcMain.handle("vaultOpen", async () => {
   const dir = vaultRoot();
