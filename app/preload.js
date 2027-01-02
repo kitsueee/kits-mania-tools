@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("desk", {
   historyAll: () => ipcRenderer.invoke("historyAll"),
   historyRates: () => ipcRenderer.invoke("historyRates"),
   overviewData: (o) => ipcRenderer.invoke("overviewData", o),
+  onOverviewProgress: (cb) => ipcRenderer.on("overviewProgress", (_e, p) => cb(p)),
   skinList: () => ipcRenderer.invoke("skinList"),
   svByMd5: () => ipcRenderer.invoke("svByMd5"),
   deafen: (want) => ipcRenderer.invoke("deafen", want),

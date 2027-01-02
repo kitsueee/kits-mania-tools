@@ -187,8 +187,21 @@
 
   // ---------- the page ----------
   const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  // the first time after an update, every play's file is read once (kept after that): show how far
+  let reading = null;
+  if (desk.onOverviewProgress) desk.onOverviewProgress((p) => {
+    if (!reading) return;
+    const el = $("#tiles");
+    if (el && p.total > 50) el.innerHTML = `<div class="tile"><div class="k">Reading your plays</div><div class="v">${p.done} / ${p.total}</div><div class="s">Only the first time: it's kept after this</div></div>`;
+  });
   async function render() {
-    const d = await desk.overviewData({ keys: view.keys, days: view.days });
+    reading = true;
+    let d;
+    try {
+      d = await desk.overviewData({ keys: view.keys, days: view.days });
+    } finally {
+      reading = false;
+    }
     const from = view.days ? Date.now() - view.days * 86400000 : 0;
     const mine = history.filter((p) => p.keys === view.keys && p.at >= from);
     const model = window.MFPredict ? MFPredict.build(mine, view.keys) : null;

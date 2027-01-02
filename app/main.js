@@ -735,12 +735,38 @@ ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checks
 ipcMain.handle("historySession", () => history.session());
 ipcMain.handle("historyAll", () => history.all());
 // the analysis overview: everything your saved plays say together, for a key mode and time range
-ipcMain.handle("overviewData", (_e, o) => {
+// Overall skills: worked out without blocking the app (overview.js keeps what it read on disk),
+// and the last answer for each view kept too, so the page shows it at once and then updates
+const overviewMod = require("./overview");
+let overviewReady = false;
+const overviewLast = new Map(); // "keys|days" → { sig, data }
+function overviewSig(plays) {
+  let s = plays.length;
+  for (const p of plays) s = (s * 31 + Math.round(p.at / 1000) + (p.exact ? 7 : 0)) % 2147483647;
+  return s;
+}
+function overviewPlays(o) {
   const keys = o && o.keys ? +o.keys : null, days = o && o.days ? +o.days : 0;
   const from = days ? Date.now() - days * 86400000 : 0;
-  const plays = history.all().filter((p) => (!keys || p.keys === keys) && p.at >= from && !p.partial);
-  return require("./overview").compute(plays, playsDir());
+  return history.all().filter((p) => (!keys || p.keys === keys) && p.at >= from && !p.partial);
+}
+ipcMain.handle("overviewData", async (e, o) => {
+  if (!overviewReady) (overviewMod.init(app.getPath("userData")), (overviewReady = true));
+  const plays = overviewPlays(o);
+  const key = `${(o && o.keys) || ""}|${(o && o.days) || ""}`, sig = overviewSig(plays);
+  const last = overviewLast.get(key);
+  if (last && last.sig === sig) return last.data;
+  const data = await overviewMod.compute(plays, playsDir(), (done, total) => {
+    try { e.sender.send("overviewProgress", { done, total }); } catch {}
+  });
+  overviewLast.set(key, { sig, data });
+  return data;
 });
+// read the play files once in the background after start, so the page is quick the first time too
+app.whenReady().then(() => setTimeout(() => {
+  if (!overviewReady) (overviewMod.init(app.getPath("userData")), (overviewReady = true));
+  overviewMod.compute(overviewPlays({}), playsDir()).then((data) => overviewLast.set("|", { sig: overviewSig(overviewPlays({})), data })).catch(() => {});
+}, 20000));
 // the rate each saved play's map really is, for rate copies, from the library: a difficulty with the
 // same notes in the same song folder using the song's own audio is the 1.0x, and the rate is how much
 // shorter this one is; otherwise the rate in its name; otherwise its BPM against the 1.0x's

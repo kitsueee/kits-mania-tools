@@ -5,7 +5,28 @@ const path = require("path");
 
 const PTS = [300, 300, 200, 100, 50, 0];
 const CODES = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln" };
-const cache = new Map(); // file → { mtime, sum } so a second look is quick
+// each play file's summary, by file: { mtime, sum }. Kept on disk too (overview-cache.json), so after
+// the app restarts nothing has to be read again except new plays. The files are read a few at a time
+// without blocking, so the app stays responsive while a first look reads thousands of them.
+const cache = new Map();
+let cacheFile = null, cacheDirty = false, saveTimer = null;
+function init(userData) {
+  cacheFile = path.join(userData, "overview-cache.json");
+  try {
+    const j = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+    if (j && j.v === 1 && j.files) for (const [f, x] of Object.entries(j.files)) cache.set(f, x);
+  } catch {}
+}
+function saveCache() {
+  if (!cacheFile || !cacheDirty) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    cacheDirty = false;
+    const files = {};
+    for (const [f, x] of cache) files[f] = x;
+    fs.promises.writeFile(cacheFile + ".tmp", JSON.stringify({ v: 1, files })).then(() => fs.promises.rename(cacheFile + ".tmp", cacheFile)).catch(() => {});
+  }, 2000);
+}
 
 // one play's detail summed up: per pattern, per tenth of the map, per key
 function summarize(d) {
@@ -48,21 +69,35 @@ function summarize(d) {
   return { pat, keys, tenths, holds, notes: notes.length, keyCount: d.keys };
 }
 
-function load(file) {
+async function load(file) {
   try {
-    const st = fs.statSync(file);
+    const st = await fs.promises.stat(file);
     const c = cache.get(file);
     if (c && c.mtime === st.mtimeMs) return c.sum;
-    const sum = summarize(JSON.parse(fs.readFileSync(file, "utf8")));
+    const sum = summarize(JSON.parse(await fs.promises.readFile(file, "utf8")));
     cache.set(file, { mtime: st.mtimeMs, sum });
+    cacheDirty = true;
     return sum;
   } catch {
     return null;
   }
 }
+// every play's summary, 16 files at a time, giving the rest of the app a turn in between
+async function loadAll(files, onProgress) {
+  const out = new Array(files.length);
+  for (let i = 0; i < files.length; i += 16) {
+    const part = files.slice(i, i + 16);
+    const got = await Promise.all(part.map(load));
+    got.forEach((x, j) => (out[i + j] = x));
+    if (onProgress && i % 160 === 0) onProgress(Math.min(files.length, i + 16), files.length);
+    await new Promise((r) => setImmediate(r));
+  }
+  saveCache();
+  return out;
+}
 
 // plays: the history records to look at (already filtered to a key mode and time range)
-function compute(plays, playsDir) {
+async function compute(plays, playsDir, onProgress) {
   const out = { plays: plays.length, detailed: 0, notes: 0, pat: {}, keys: {}, tenths: null, tenthsPlays: 0, holds: null, fingers: [], hands: {}, release: null, mapa: null, missPer1k: null, recent: {} };
   // from the history: fingers, hands, LN release, MAX:300 and misses
   const fing = new Map(), hands = {};
@@ -93,8 +128,8 @@ function compute(plays, playsDir) {
   const tenSum = Array(10).fill(0);
   let tenN = 0;
   const holdSum = {};
-  for (const p of plays) {
-    const s = load(path.join(playsDir, `${Math.round(p.at)}.json`));
+  const sums = await loadAll(plays.map((p) => path.join(playsDir, `${Math.round(p.at)}.json`)), onProgress);
+  for (const s of sums) {
     if (!s) continue;
     out.detailed++;
     out.notes += s.notes;
@@ -139,4 +174,4 @@ function compute(plays, playsDir) {
   return out;
 }
 
-module.exports = { compute, summarize };
+module.exports = { init, compute, summarize };
