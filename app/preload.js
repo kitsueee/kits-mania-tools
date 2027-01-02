@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld("desk", {
   moveWindow: (phase, dx, dy, mode) => ipcRenderer.send("moveWindow", phase, dx, dy, mode),
   historyAdd: (rec) => ipcRenderer.invoke("historyAdd", rec),
   historyBest: (checksum, rate, lazer) => ipcRenderer.invoke("historyBest", checksum, rate, lazer),
-  historySession: () => ipcRenderer.invoke("historySession"),
+  historySession: (mode) => ipcRenderer.invoke("historySession", mode),
   historyAll: () => ipcRenderer.invoke("historyAll"),
   historyRates: () => ipcRenderer.invoke("historyRates"),
   overviewData: (o) => ipcRenderer.invoke("overviewData", o),

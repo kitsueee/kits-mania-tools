@@ -9,6 +9,11 @@
   const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
   const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln", chord: "jumpstream" };
   let all = [], lastAt = null, analysisAt = null;
+  // the mode switch (docs/std-contract.md section 5): "mania" or "osu", for every page
+  let mode = "mania", follow = true, raw = [], newestAt = null, ownSetAt = 0;
+  const isStd = () => mode === "osu";
+  const modeOf = (p) => (p && p.mode === "osu" ? "osu" : "mania");
+  const MODE_NAME = { mania: "osu!mania", osu: "osu!standard" };
 
   // ---------- pages ----------
   function frameFor(page, src) {
@@ -36,7 +41,7 @@
       const at = arg === "last" ? lastAt || analysisAt : arg != null && arg !== "" ? +arg : analysisAt || lastAt;
       if (!at) {
         const el = document.querySelector('.page[data-page="analysis"]') || frameFor("analysis", "about:blank");
-        el.innerHTML = `<div class="hhead"><h1>Analysis</h1></div><main><div id="empty">No finished plays saved yet. Finish a map and its analysis shows up here.</div></main>`;
+        el.innerHTML = `<div class="hhead"><h1>Analysis</h1></div><main><div id="empty">No finished ${MODE_NAME[mode]} plays saved yet. Finish a map and its analysis shows up here.</div></main>`;
       } else {
         analysisAt = at;
         frameFor("analysis", `analysis.html?at=${at}`);
@@ -182,6 +187,24 @@
   }
   desk.on("hoverInfo", showHover);
 
+  // ---------- Home (osu!standard): your recent plays, in place of the hovered map ----------
+  const ago = (at) => {
+    const m = Math.round((Date.now() - at) / 60000);
+    return m < 1 ? "just now" : m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" });
+  };
+  function showRecent() {
+    const el = $("#recentCard");
+    el.hidden = !isStd();
+    $("#hoverCard").hidden = isStd();
+    if (!isStd()) return;
+    const list = all.slice(-8).reverse();
+    el.innerHTML = `<div class="k">Recent osu!standard plays</div>${
+      list.length
+        ? `<div class="plist">${list.map((p) => `<div class="prow" data-analysis="${p.at}" title="Open the analysis"><div class="t">${esc(p.title)} <span class="v">[${esc(p.version)}]</span>${p.mods ? `<small>+${esc(p.mods)}</small>` : ""}${p.failed ? `<small>failed</small>` : ""}</div><div class="r">${pct(p.acc)}</div><div class="r">${esc(p.grade || "")}</div><div class="r">${p.pp != null ? `${Math.round(p.pp)}pp` : "–"}</div><div class="w">${ago(p.at)}</div></div>`).join("")}</div>`
+        : `<div class="empty">No osu!standard plays saved yet. Finish a map in osu!standard and it shows up here.</div>`
+    }`;
+  }
+
   // ---------- Home: your last play ----------
   const SECTION_STOPS = [[90, [242, 85, 85]], [94, [255, 154, 60]], [97, [245, 213, 71]], [99, [122, 217, 126]], [100, [63, 224, 140]]];
   function sectionColour(acc) {
@@ -213,6 +236,7 @@
       el.innerHTML = `<div class="k">Last play</div><div class="empty">Finish a map and it shows up here.</div>`;
       return;
     }
+    if (modeOf(p) === "osu") return showLastStd(el, p);
     const d = await desk.playLoad(p.at);
     const diff = p.predicted ? p.acc - p.predicted.acc : null;
     let strip = "", costs = "";
@@ -249,12 +273,51 @@
       <div class="acts"><button class="main" data-analysis="${p.at}">Open the analysis</button><button data-go="replay">Replay renderer</button></div>`;
   }
 
+  // the last osu!standard play: accuracy, 300/100/50/miss, combo, pp, stars, UR, and (once the
+  // replay is read) accuracy through the map, per key and how far off centre the hits land
+  const accStd = (c) => {
+    const n = c[0] + c[1] + c[2] + c[3];
+    return n ? ((300 * c[0] + 100 * c[1] + 50 * c[2]) / (300 * n)) * 100 : null;
+  };
+  async function showLastStd(el, p) {
+    const at = p.at;
+    const c = Array.isArray(p.counts) ? p.counts : [];
+    const num = (v) => (v == null || !isFinite(v) ? "–" : Math.round(v).toLocaleString());
+    const head = `<div class="k">Last play · ${new Date(p.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</div>
+      <div><div class="ttl">${esc(p.title)} <span class="v">[${esc(p.version)}]</span></div><div class="sub">osu!standard${p.creator ? ` · mapped by ${esc(p.creator)}` : ""}${p.rate && p.rate !== 1 ? ` · ${+p.rate.toFixed(2)}x` : ""}${p.mods ? ` · +${esc(p.mods)}` : ""}${p.failed ? " · failed" : ""}${p.pauses ? ` · ${p.pauses} pause${p.pauses === 1 ? "" : "s"}` : ""}</div></div>
+      <div class="stats">
+        <div class="stat"><div class="l">Accuracy</div><div class="n">${pct(p.acc)}<small>${esc(p.grade || "")}</small></div><div class="x">${p.pb && p.prevBest != null ? `<span class="gold">NEW PB +${(p.acc - p.prevBest).toFixed(2)}%</span>` : p.prevBest != null ? `PB ${pct(p.prevBest)}` : ""}</div></div>
+        <div class="stat"><div class="l">pp</div><div class="n">${p.pp != null ? Math.round(p.pp) : "–"}</div><div class="x">${p.stars != null ? `${p.stars.toFixed(2)}★` : ""}</div></div>
+        <div class="stat"><div class="l">Combo</div><div class="n">${num(p.maxCombo)}<small>x</small></div></div>
+        <div class="stat"><div class="l">UR</div><div class="n">${p.ur != null && isFinite(p.ur) ? p.ur.toFixed(1) : "–"}</div><div class="x">${p.exact ? "from the replay" : p.ur != null ? "live, from tosu" : ""}</div></div>
+      </div>
+      ${c.length === 4 ? `<div class="hitc"><span class="c300">300<b>${num(c[0])}</b></span><span class="c100">100<b>${num(c[1])}</b></span><span class="c50">50<b>${num(c[2])}</b></span><span class="cmiss">Miss<b>${num(c[3])}</b></span></div>` : ""}`;
+    const acts = `<div class="acts"><button class="main" data-analysis="${p.at}">Open the analysis</button><button data-go="replay">Replay renderer</button></div>`;
+    el.innerHTML = head + acts;
+    const d = await desk.playLoad(p.at).catch(() => null);
+    if (lastAt !== at || !isStd()) return; // switched away meanwhile
+    let strip = "", more = [];
+    const objs = d && d.std && Array.isArray(d.std.objects) ? d.std.objects : null;
+    if (objs && objs.length >= 12) {
+      const B = 48, bins = Array.from({ length: B }, () => [0, 0, 0, 0]);
+      objs.forEach((o, i) => o && o.j >= 0 && o.j <= 3 && bins[Math.min(B - 1, Math.floor((i / objs.length) * B))][o.j]++);
+      strip = `<div class="tlhead">Accuracy through the map <span>each bar is a part of the map, coloured by your accuracy there</span></div><div class="strip">${bins.map((b) => `<i style="height:100%;background:${sectionColour(accStd(b))}" title="${pct(accStd(b))}${b[3] ? ` · ${b[3]} miss${b[3] === 1 ? "" : "es"}` : ""}"></i>`).join("")}</div>`;
+    }
+    const keys = (p.stdKeys || (d && d.std && d.std.keys) || []).filter((k) => k && k.n > 0 && k.acc != null);
+    if (keys.length) more.push(`Per key: ${keys.map((k) => `${esc(k.key)} <b>${pct(k.acc)}</b> (${k.n})`).join(" · ")}`);
+    const aim = p.aim || (d && d.std && d.std.aim);
+    if (aim && aim.dist != null) more.push(`Hits land <b>${aim.dist.toFixed(1)}px</b> from the centre on average`);
+    el.innerHTML = head + strip + (more.length ? `<div class="stdmore">${more.join("<br>")}</div>` : "") + acts;
+  }
+
   // ---------- Home: the session ----------
   async function showSession() {
-    const s = await desk.historySession();
+    const m = mode;
+    const s = await desk.historySession(m);
+    if (m !== mode) return;
     const el = $("#sessionCard");
     if (!s || !s.plays) {
-      el.innerHTML = `<div class="k">This session</div><div class="empty">No finished plays since the app opened.</div><div class="acts"><button data-go="progress">All your progress</button></div>`;
+      el.innerHTML = `<div class="k">This session</div><div class="empty">No finished ${MODE_NAME[m]} plays since the app opened.</div><div class="acts"><button data-go="progress">All your progress</button></div>`;
       return;
     }
     const mins = Math.round((Date.now() - s.since) / 60000);
@@ -264,7 +327,7 @@
         <div class="stat"><div class="l">Average</div><div class="n">${pct(s.avg)}</div></div>
         <div class="stat"><div class="l">Best</div><div class="n">${s.best ? pct(s.best.acc) : "–"}</div><div class="x">${s.best ? esc(s.best.title) : ""}</div></div>
         <div class="stat"><div class="l">New PBs</div><div class="n gold">${s.pbs}</div></div>
-        <div class="stat"><div class="l">Dan clears</div><div class="n">${s.clears.length}</div><div class="x">${esc(s.clears.slice(-2).join(", "))}</div></div>
+        ${m === "osu" ? `<div class="stat"><div class="l">Top pp</div><div class="n">${s.pp != null ? Math.round(s.pp) : "–"}</div></div>` : `<div class="stat"><div class="l">Dan clears</div><div class="n">${s.clears.length}</div><div class="x">${esc(s.clears.slice(-2).join(", "))}</div></div>`}
       </div>
       <div class="acts"><button data-go="progress">All your progress</button></div>`;
   }
@@ -306,6 +369,7 @@
   // ---------- command palette (Ctrl+K) ----------
   const ACTIONS = [
     ["Home", "page", "home"], ["Progress", "page", "progress"], ["Analysis of the last play", "page", "analysis"], ["Library: find maps by MSD and pattern", "page", "library"], ["Practice planner", "page", "library"], ["Music", "page", "music"], ["Map tools", "page", "tools"], ["Replay renderer", "page", "replay"], ["Settings", "page", "settings"],
+    ["Switch to osu!standard", "mode", "osu"], ["Switch to osu!mania", "mode", "mania"], ["Follow the game: switch mode by itself after each play (on / off)", "mode", "follow"],
     ["Settings: Counter (what the overlay shows)", "pane", "counter"], ["Settings: Look (window, background, size, theme)", "pane", "look"], ["Settings: Windows (in-game overlay, LN window)", "pane", "windows"], ["Settings: Discord", "pane", "discord"], ["Settings: Progress & tools", "pane", "progress"], ["Settings: Connections (tosu, Hashi)", "pane", "connections"], ["Settings: Updates", "pane", "updates"],
     ["Copy score", "cmd", "copyScore"], ["Send score to Discord", "cmd", "postDiscordMain"], ["Show the overlay", "cmd", "showOverlay"], ["Switch window / overlay mode", "cmd", "toggleMode"],
     ["Edit the overlay layout", "cmd", "editLayout"], ["Move the in-game overlay", "cmd", "moveIngame"], ["Move the LN release window", "cmd", "moveLnBar"],
@@ -353,8 +417,8 @@
   }
   function fill(q) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = ACTIONS.map((a, i) => ({ a, i })).filter(({ a }) => words.every((w) => a[0].toLowerCase().includes(w)));
-    $("#palette .list").innerHTML = list.map(({ a, i }, k) => `<div class="item${k === 0 ? " on" : ""}" data-i="${i}"><span>${esc(a[0])}</span><em>${a[1] === "cmd" || a[1] === "preview" ? "command" : a[1] === "pane" ? "settings" : "page"}</em></div>`).join("") || `<div class="none">Nothing matches.</div>`;
+    const list = ACTIONS.map((a, i) => ({ a, i })).filter(({ a }) => !(a[1] === "mode" && a[2] === mode)).filter(({ a }) => words.every((w) => a[0].toLowerCase().includes(w)));
+    $("#palette .list").innerHTML = list.map(({ a, i }, k) => `<div class="item${k === 0 ? " on" : ""}" data-i="${i}"><span>${esc(a[0])}</span><em>${a[1] === "cmd" || a[1] === "preview" || a[1] === "mode" ? "command" : a[1] === "pane" ? "settings" : "page"}</em></div>`).join("") || `<div class="none">Nothing matches.</div>`;
   }
   async function run(i) {
     const [, kind, arg] = ACTIONS[i];
@@ -373,7 +437,8 @@
       const send = () => f.contentWindow.postMessage({ kmt: "tab", tab }, "*");
       setTimeout(send, 400);
       setTimeout(send, 1200);
-    } else if (kind === "preview") previewHovered();
+    } else if (kind === "mode") arg === "follow" ? setFollow(!follow) : setMode(arg);
+    else if (kind === "preview") previewHovered();
     else desk.windowCmd(arg);
   }
   async function previewHovered() {
@@ -391,19 +456,86 @@
     if (!e.data) return;
     if (e.data.kmt === "palette") openPalette();
     if (e.data.kmt === "go") go(e.data.page, e.data.arg);
+    // a page's "Switch to osu!mania" button
+    if (e.data.kmt === "setMode") setMode(e.data.mode);
   });
 
   async function loadHistory() {
-    all = ((await desk.historyAll()) || []).filter((p) => p.mode !== "osu").sort((a, b) => a.at - b.at); // mania plays only
+    raw = ((await desk.historyAll()) || []).slice().sort((a, b) => a.at - b.at);
+    newestAt = raw.length ? raw[raw.length - 1].at : null;
+    pick();
+  }
+  // this mode's plays only (std plays have mode "osu", mania plays no mode)
+  function pick() {
+    all = raw.filter((p) => modeOf(p) === mode);
     lastAt = all.length ? all[all.length - 1].at : null;
   }
-  async function refreshHome() {
-    const prev = lastAt;
-    await loadHistory();
+  function renderHome() {
+    showRecent();
     showLast();
     showSession();
+  }
+  async function refreshHome() {
+    const prev = lastAt, prevNewest = newestAt;
+    await loadHistory();
+    // Follow the game: a play you just finished in the other mode switches the hub to that mode
+    // (only a new play, not old plays coming in from an import)
+    const newest = raw[raw.length - 1];
+    if (follow && newest && prevNewest != null && newest.at > prevNewest && Date.now() - newest.at < 30 * 60000 && modeOf(newest) !== mode) return setMode(modeOf(newest));
+    renderHome();
     followNewPlay(prev);
   }
+
+  // ---------- the mode switch ----------
+  function paintSwitch() {
+    document.querySelectorAll("#modeSw [data-mode]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.mode === mode);
+      b.setAttribute("aria-checked", String(b.dataset.mode === mode));
+    });
+    $("#modeFollow").checked = follow;
+    document.body.dataset.mode = mode;
+  }
+  // tell every page frame: {kmt: "mode", mode}. A frame that loads later reads desk.getSettings().hubMode
+  function broadcastMode() {
+    document.querySelectorAll(".page iframe").forEach((f) => {
+      try {
+        f.contentWindow && f.contentWindow.postMessage({ kmt: "mode", mode }, "*");
+      } catch {}
+    });
+  }
+  function setMode(m, fromSettings) {
+    m = m === "osu" ? "osu" : "mania";
+    if (m === mode) return;
+    mode = m;
+    if (!fromSettings) (ownSetAt = Date.now()), desk.setSettings({ hubMode: m });
+    paintSwitch();
+    broadcastMode();
+    pick();
+    // Analysis shows a play of the mode you switched to: its last one
+    const an = document.querySelector('.page[data-page="analysis"]');
+    if (an) {
+      analysisAt = lastAt || null;
+      // on screen: show it now; hidden: go() loads it when you open the page
+      if (an.classList.contains("on") && lastAt) frameFor("analysis", `analysis.html?at=${lastAt}`);
+      else if (an.classList.contains("on")) an.innerHTML = `<div class="hhead"><h1>Analysis</h1></div><main><div id="empty">No finished ${MODE_NAME[mode]} plays saved yet. Finish a map and its analysis shows up here.</div></main>`;
+    }
+    renderHome();
+  }
+  function setFollow(on) {
+    follow = !!on;
+    desk.setSettings({ hubModeFollow: follow });
+    paintSwitch();
+  }
+  document.querySelectorAll("#modeSw [data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  $("#modeFollow").addEventListener("change", (e) => setFollow(e.target.checked));
+  // changed somewhere else (another window, the settings file): follow along
+  desk.on("settings", (s) => {
+    if (!s) return;
+    follow = s.hubModeFollow !== false;
+    // (the echo of a switch made here a moment ago can be older than a second click: skip it)
+    if ((s.hubMode === "osu" ? "osu" : "mania") !== mode && Date.now() - ownSetAt > 1500) setMode(s.hubMode, true);
+    else paintSwitch();
+  });
   // a new play: if the Analysis page was showing the latest play (or nothing yet), show the new one.
   // An older play you opened on purpose stays put
   function followNewPlay(prev) {
@@ -412,7 +544,8 @@
     if (!page) return; // not opened yet: it opens on the last play anyway
     if (analysisAt && analysisAt !== prev) return;
     analysisAt = lastAt;
-    frameFor("analysis", `analysis.html?at=${lastAt}`);
+    // a hidden page loads it when you open it (its charts need the page on screen to size)
+    if (page.classList.contains("on")) frameFor("analysis", `analysis.html?at=${lastAt}`);
   }
   desk.on("historyChanged", refreshHome);
   desk.on("playSaved", (at) => at === lastAt && showLast());
@@ -420,6 +553,10 @@
 
   (async () => {
     desk.getVersion && desk.getVersion().then((v) => ($("#ver").textContent = `v${v}`));
+    const s0 = (await desk.getSettings().catch(() => null)) || {};
+    mode = s0.hubMode === "osu" ? "osu" : "mania";
+    follow = s0.hubModeFollow !== false;
+    paintSwitch();
     await loadHistory();
     showHover(await desk.getHoverInfo());
     refreshStatus();
