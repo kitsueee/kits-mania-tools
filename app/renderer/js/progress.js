@@ -514,10 +514,13 @@
       const extra = [
         r.dup ? `${r.dup} already saved` : "",
         r.noMap ? `${plural(r.noMap, "map")} not in your Songs folder` : "",
-        r.convert ? `${r.convert} on osu!standard maps` : "",
+        r.convert ? `${r.convert} on maps made for another mode (converts)` : "",
         r.failed ? `${r.failed} couldn't be read` : "",
       ].filter(Boolean);
-      return `<span class="ok">Added ${plural(r.added, "play")}${r.lazer ? ` from osu!lazer (${esc(r.player)})` : ""}${r.withBreakdown ? ` (${r.withBreakdown} with accuracy per pattern and finger, from their replays)` : ""}.</span>${r.stopped ? " Stopped early." : ""}${extra.length ? ` ${esc(extra.join(", "))}.` : ""}`;
+      // both modes come in together: say how many of each
+      const split = !r.lazer && r.addedStd ? ` (${[r.addedMania ? `${r.addedMania} osu!mania` : "", `${r.addedStd} osu!standard`].filter(Boolean).join(", ")})` : "";
+      const det = [r.withBreakdown ? `${r.withBreakdown} with accuracy per pattern and finger` : "", r.withReplay ? `${r.withReplay} standard with per-key accuracy and aim` : ""].filter(Boolean);
+      return `<span class="ok">Added ${plural(r.added, "play")}${r.lazer ? ` from osu!lazer (${esc(r.player)})` : ""}${split}${det.length ? `, ${det.join(" and ")}, from their replays` : ""}.</span>${r.stopped ? " Stopped early." : ""}${extra.length ? ` ${esc(extra.join(", "))}.` : ""}`;
     }
     if (!i || !i.ok) {
       if (i && i.reason === "noscores") return `<span class="err">No scores.db in ${esc(i.folder || "that folder")}. Choose the folder that has osu!.exe in it.</span>`;
@@ -525,12 +528,16 @@
       return "Bring in your osu! local scores, so the prediction and these charts don't start empty. Couldn't find your osu! folder yet: open osu! with tosu running, or choose the folder.";
     }
     const who = i.players.find((p) => p.name === (imp.player || i.player));
-    return `${who ? `${plural(who.n, "osu!mania score")} by ${esc(who.name)}` : "No osu!mania scores"} in ${esc(i.folder)}${i.fresh ? `, ${i.fresh} not saved here yet` : who ? ", all saved here already" : ""}${i.skipped ? ` (${plural(i.skipped, "score")} skipped last time: map not in your Songs folder)` : ""}. Scores whose replay osu! still has also get accuracy per pattern and finger.`;
+    // the player picked above the list's own counts only when it's the one info counted
+    const counted = who && who.name === i.player;
+    const kinds = who ? [who.mania ? plural(who.mania, "osu!mania score") : "", who.std ? plural(who.std, "osu!standard score") : ""].filter(Boolean).join(" and ") : "";
+    const fresh = counted && i.fresh ? `, ${i.freshMania != null && i.freshStd ? [i.freshMania ? `${i.freshMania} mania` : "", `${i.freshStd} standard`].filter(Boolean).join(" and ") + " not saved here yet" : `${i.fresh} not saved here yet`}` : counted ? ", all saved here already" : "";
+    return `${kinds ? `${kinds} by ${esc(who.name)}` : "No osu!mania or osu!standard scores"} in ${esc(i.folder)}${fresh}${i.skipped ? ` (${plural(i.skipped, "score")} skipped last time: map not in your Songs folder)` : ""}. Both modes come in together. Scores whose replay osu! still has also get accuracy per pattern and finger (mania) or per key, with aim (standard).`;
   }
   function renderImport() {
     const card = $("#importCard");
     if (!card) return;
-    card.hidden = isStd() || !(view.tab === "plays" || !all.length);
+    card.hidden = !(view.tab === "plays" || !all.length);
     const i = imp.info;
     $("#imNote").innerHTML = importNote();
     const prog = $("#imProg");
@@ -543,10 +550,10 @@
     if (imp.running) btns.push(`<button data-imp="stop">Stop</button>`);
     else {
       if (i && i.ok && i.players.length > 1) btns.push(`<select id="imPlayer" title="Whose scores">${i.players.map((p) => `<option value="${esc(p.name)}"${p.name === (imp.player || i.player) ? " selected" : ""}>${esc(p.name)} (${p.n})</option>`).join("")}</select>`);
-      btns.push(`<button class="main" data-imp="run"${i && i.ok ? "" : " disabled"}>Import my old plays from osu!</button>`);
+      btns.push(`<button class="main" data-imp="run"${i && i.ok ? "" : " disabled"}>Import all my old plays from osu!</button>`);
       btns.push(`<button data-imp="pick">${i && i.ok ? "Other folder…" : "Choose osu! folder…"}</button>`);
       if (window.desk.lazerRun) {
-        btns.push(`<button class="main" data-imp="lazer" title="Your plays from osu!lazer, read from the replays in lazer's files${imp.lazer && imp.lazer.folder ? ` (${esc(imp.lazer.folder)})` : ""}">Add lazer scores</button>`);
+        btns.push(`<button class="main" data-imp="lazer" title="Your osu!mania plays from osu!lazer, read from the replays in lazer's files${imp.lazer && imp.lazer.folder ? ` (${esc(imp.lazer.folder)})` : ""}">Add lazer mania scores</button>`);
         if (imp.lazer && !imp.lazer.ok) btns.push(`<button data-imp="lazerpick">Choose lazer folder…</button>`);
       }
       const n = all.filter((p) => p.imported).length;
@@ -810,7 +817,7 @@
       ps
         .map((p) => {
           const pb = stdBest.has(p.at);
-          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.failed ? ` <span class="imp">failed</span>` : ""}</div></td><td>${esc(modsTag(p))}</td><td>${starTag(p.stars)}</td><td>${pct(p.acc)}${p.grade ? ` <span class="notyet">${esc(p.grade)}</span>` : ""}</td><td class="${pb ? "pbv" : ""}">${ppTag(p.pp)}${pb ? " · PB" : ""}</td><td>${missesOf(p) == null ? "–" : `${missesOf(p)}×`}</td><td class="wide-only">${num(p.ur, 1)}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
+          return `<tr><td>${fmtWhen(p.at)}</td><td class="map">${esc(mapName(p))}<div class="a">${esc(p.artist)}${p.failed ? ` <span class="imp">failed</span>` : ""}${p.imported ? `<span class="imp" title="Imported from osu!'s local scores">from osu!</span>` : ""}</div></td><td>${esc(modsTag(p))}</td><td>${starTag(p.stars)}</td><td>${pct(p.acc)}${p.grade ? ` <span class="notyet">${esc(p.grade)}</span>` : ""}</td><td class="${pb ? "pbv" : ""}">${ppTag(p.pp)}${pb ? " · PB" : ""}</td><td>${missesOf(p) == null ? "–" : `${missesOf(p)}×`}</td><td class="wide-only">${num(p.ur, 1)}</td><td><button class="open" data-at="${p.at}">${detailed.has(p.at) ? "Analyze" : "Summary"}</button></td></tr>`;
         })
         .join("") || `<tr><td colspan="9" class="notyet">No plays in this range.</td></tr>`;
   }
