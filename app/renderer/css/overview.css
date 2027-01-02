@@ -14,3 +14,32 @@
 @media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 .chart { height: 220px; position: relative; }
 .empty { color: var(--dim); font-size: 13px; padding: 30px 6px; text-align: center; }
+.card[hidden], .grid[hidden], .seg[hidden] { display: none; }
+.modetag { font-size: 13px; font-weight: 700; color: var(--dim); margin-left: 6px; }
+.nodetail { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; margin-top: 14px; }
+.nodetail b { font-size: 15px; }
+.nodetail span { color: var(--dim); font-size: 13px; }
+
+/* osu!standard (overview-std.js): same look as the play analysis's std view */
+:root { --j300: #ffd35c; --j100: #58b4ff; --j50: #b58cff; --jmiss: #ff5a72; }
+table.mini { min-width: 0; background: none; border: 0; }
+table.mini th, table.mini td { padding: 6px 8px; }
+table.mini tr:last-child td { border-bottom: 0; }
+table.mini .num { text-align: right; }
+table.mini .up { color: var(--good, #7fe0a4); font-weight: 700; }
+table.mini .down { color: #ffb06b; font-weight: 700; }
+.keyseg { display: inline-flex; margin: 4px 0 6px; }
+.keyseg button:disabled { opacity: 0.35; cursor: default; }
+.keyseg button .n { font-weight: 600; font-size: 11px; color: var(--dim); margin-left: 2px; }
+.heat { display: flex; justify-content: center; min-height: 220px; }
+.heat canvas { display: block; }
+.heatlg { justify-content: center; margin-top: 2px; }
+.legend i.ring { width: 9px; height: 9px; border-radius: 50%; background: none; border: 2px solid var(--text); box-sizing: border-box; }
+.aim { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 6px; }
+.aimsay { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.aimsay b, .keysay b { color: var(--gold, #ffd35c); }
+.aim td.num { text-align: right; }
+.aim td.dimc { color: var(--dim); font-size: 12px; white-space: normal; }
+.keysay { font-size: 14px; margin: 2px 0 10px; }
+#oKeyTable .hint { margin-top: 8px; }
+#oKeyTable .tablewrap { overflow-x: auto; }

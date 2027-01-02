@@ -748,18 +748,21 @@ function overviewSig(plays) {
   for (const p of plays) s = (s * 31 + Math.round(p.at / 1000) + (p.exact ? 7 : 0)) % 2147483647;
   return s;
 }
+// o.mode "osu": the osu!standard plays (records with mode "osu"); otherwise mania (no mode), by key count
 function overviewPlays(o) {
-  const keys = o && o.keys ? +o.keys : null, days = o && o.days ? +o.days : 0;
+  const std = !!(o && o.mode === "osu");
+  const keys = !std && o && o.keys ? +o.keys : null, days = o && o.days ? +o.days : 0;
   const from = days ? Date.now() - days * 86400000 : 0;
-  return history.all().filter((p) => (!keys || p.keys === keys) && p.at >= from && !p.partial);
+  return history.all().filter((p) => (std ? p.mode === "osu" : p.mode !== "osu" && (!keys || p.keys === keys)) && p.at >= from && !p.partial);
 }
 ipcMain.handle("overviewData", async (e, o) => {
   if (!overviewReady) (overviewMod.init(app.getPath("userData")), (overviewReady = true));
+  const std = !!(o && o.mode === "osu");
   const plays = overviewPlays(o);
-  const key = `${(o && o.keys) || ""}|${(o && o.days) || ""}`, sig = overviewSig(plays);
+  const key = `${std ? "osu" : ""}|${(!std && o && o.keys) || ""}|${(o && o.days) || ""}`, sig = overviewSig(plays);
   const last = overviewLast.get(key);
   if (last && last.sig === sig) return last.data;
-  const data = await overviewMod.compute(plays, playsDir(), (done, total) => {
+  const data = await overviewMod[std ? "computeStd" : "compute"](plays, playsDir(), (done, total) => {
     try { e.sender.send("overviewProgress", { done, total }); } catch {}
   });
   overviewLast.set(key, { sig, data });
@@ -768,7 +771,10 @@ ipcMain.handle("overviewData", async (e, o) => {
 // read the play files once in the background after start, so the page is quick the first time too
 app.whenReady().then(() => setTimeout(() => {
   if (!overviewReady) (overviewMod.init(app.getPath("userData")), (overviewReady = true));
-  overviewMod.compute(overviewPlays({}), playsDir()).then((data) => overviewLast.set("|", { sig: overviewSig(overviewPlays({})), data })).catch(() => {});
+  overviewMod.compute(overviewPlays({}), playsDir()).then((data) => overviewLast.set("||", { sig: overviewSig(overviewPlays({})), data }))
+    .then(() => overviewMod.computeStd(overviewPlays({ mode: "osu" }), playsDir()))
+    .then((data) => overviewLast.set("osu||", { sig: overviewSig(overviewPlays({ mode: "osu" })), data }))
+    .catch(() => {});
 }, 20000));
 // the rate each saved play's map really is, for rate copies, from the library: a difficulty with the
 // same notes in the same song folder using the song's own audio is the 1.0x, and the rate is how much

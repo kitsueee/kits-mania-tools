@@ -10,7 +10,7 @@
   // names in sentences
   const WORD = { stream: "streams", jumpstream: "jumpstream", handstream: "handstream", jack: "jacks", chordjack: "chordjacks", ln: "long notes" };
   const Word = (k) => WORD[k][0].toUpperCase() + WORD[k].slice(1);
-  const view = { keys: null, days: 0 };
+  const view = { keys: null, days: 0, mode: "mania" }; // mode: the hub's mode switch, "mania" or "osu"
   let history = [];
   if (new URLSearchParams(location.search).has("hub")) document.body.classList.add("in-hub");
 
@@ -85,8 +85,9 @@
     };
     c.onmouseleave = hideTip;
   }
-  function tenthsChart(el, ten) {
-    if (!ten) return empty(el, "Needs at least 3 plays with detail of maps 1½ minutes or longer.");
+  // ur: optional UR in each tenth, for the tooltip
+  function tenthsChart(el, ten, ur, emptyText) {
+    if (!ten) return empty(el, emptyText || "Needs at least 3 plays with detail of maps 1½ minutes or longer.");
     const { c, g, w, h } = canvasIn(el);
     const L = 54, R = 12, T = 10, B = 26;
     const lo = Math.floor(Math.min(...ten) - 0.5), hi = Math.ceil(Math.max(...ten) + 0.3);
@@ -118,7 +119,7 @@
     });
     c.onmousemove = (e) => {
       const b = c.getBoundingClientRect(), i = Math.max(0, Math.min(9, Math.floor(((e.clientX - b.left - L) / (w - L - R)) * 10)));
-      showTip(`<b>${i * 10}–${i * 10 + 10}%</b> of the map: ${pct(ten[i])}`, e.clientX, e.clientY);
+      showTip(`<b>${i * 10}–${i * 10 + 10}%</b> of the map: ${pct(ten[i])}${ur && ur[i] != null ? `<div style="color:var(--dim)">UR ${ur[i].toFixed(1)}</div>` : ""}`, e.clientX, e.clientY);
     };
     c.onmouseleave = hideTip;
   }
@@ -194,14 +195,49 @@
     const el = $("#tiles");
     if (el && p.total > 50) el.innerHTML = `<div class="tile"><div class="k">Reading your plays</div><div class="v">${p.done} / ${p.total}</div><div class="s">Only the first time: it's kept after this</div></div>`;
   });
+  // a canvas of a fixed size (the heatmap)
+  function canvasSized(el, w, h) {
+    el.innerHTML = "";
+    const c = document.createElement("canvas");
+    c.style.width = `${w}px`;
+    c.style.height = `${h}px`;
+    el.appendChild(c);
+    const r = window.devicePixelRatio || 1;
+    c.width = Math.round(w * r);
+    c.height = Math.round(h * r);
+    const g = c.getContext("2d");
+    g.setTransform(r, 0, 0, r, 0, 0);
+    g.font = "600 11px Outfit, Segoe UI, sans-serif";
+    return { c, g, w, h };
+  }
+  // the helpers overview-std.js draws with
+  const K = { css, esc, pct, tile, empty, bars, tenthsChart, canvasIn, canvasSized, showTip, hideTip };
+  // show one mode's parts of the page
+  function showMode() {
+    const std = view.mode === "osu";
+    document.body.classList.toggle("std", std);
+    $("#keys").hidden = std;
+    $("#maniaGrid").hidden = std;
+    $("#stdGrid").hidden = !std;
+    if (!std) ($("#stdEmpty").hidden = true), ($(".struggles").hidden = false);
+    $("#modeTag").textContent = std ? "osu!standard" : "osu!mania";
+    $(".struggles > .sub").textContent = std ? "Biggest first. Each one is worked out from your saved osu!standard plays." : "Biggest first. Each one is worked out from your saved plays.";
+  }
+  let renderId = 0;
   async function render() {
+    const id = ++renderId, mode = view.mode;
+    showMode();
     reading = true;
     let d;
     try {
-      d = await desk.overviewData({ keys: view.keys, days: view.days });
+      d = await desk.overviewData(mode === "osu" ? { mode: "osu", days: view.days } : { keys: view.keys, days: view.days });
     } finally {
-      reading = false;
+      if (id === renderId) reading = false;
     }
+    // a newer render (another mode, key count or range) started meanwhile: that one shows
+    if (id !== renderId || mode !== view.mode) return;
+    $("#note").textContent = "";
+    if (mode === "osu") return window.OverviewStd.render(d, K);
     const from = view.days ? Date.now() - view.days * 86400000 : 0;
     const mine = history.filter((p) => p.keys === view.keys && p.at >= from);
     const model = window.MFPredict ? MFPredict.build(mine, view.keys) : null;
@@ -244,6 +280,7 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.key || !b.parentElement) return; // overview-std.js: the heatmap's key filter
     if (b.dataset.k) (view.keys = +b.dataset.k), buildKeys(), render();
     else if (b.parentElement.id === "range") {
       for (const x of b.parentElement.children) x.classList.toggle("on", x === b);
@@ -259,7 +296,23 @@
     clearTimeout(rz);
     rz = setTimeout(render, 150);
   });
+  // the hub's mode switch: the starting mode from the settings, then live from the hub
+  function setMode(m) {
+    m = m === "osu" ? "osu" : "mania";
+    if (m === view.mode) return;
+    view.mode = m;
+    hideTip();
+    render();
+  }
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (m && m.kmt === "mode") setMode(m.mode);
+  });
   (async () => {
+    try {
+      const st = desk.getSettings ? await desk.getSettings() : null;
+      if (st && st.hubMode === "osu") view.mode = "osu";
+    } catch {}
     history = ((await desk.historyAll()) || []).filter((p) => p.mode !== "osu");
     buildKeys();
     render();
