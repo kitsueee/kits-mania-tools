@@ -80,7 +80,14 @@
     }
     g.textAlign = "center";
     g.textBaseline = "top";
-    for (const t of niceTicks(x0, x1, Math.max(2, Math.floor((w - L - R) / 80)))) if (X(t) >= L + 10 && X(t) <= w - R - 10) g.fillText(xFmt ? xFmt(t) : t, X(t), h - B + 6);
+    // a label once (play numbers: #1 #2, not #1 #1 #1 between two plays)
+    const shown = new Set();
+    for (const t of niceTicks(x0, x1, Math.max(2, Math.floor((w - L - R) / 80)))) {
+      const label = String(xFmt ? xFmt(t) : t);
+      if (shown.has(label) || X(t) < L + 10 || X(t) > w - R - 10) continue;
+      shown.add(label);
+      g.fillText(label, X(t), h - B + 6);
+    }
     for (const s of series) {
       g.strokeStyle = g.fillStyle = s.color;
       g.lineWidth = 2;
@@ -96,6 +103,7 @@
           g.fill();
         }
     }
+    if (!c.width || !c.height) return; // a hidden page: nothing to draw yet, it draws when shown
     const base = g.getImageData(0, 0, c.width, c.height);
     const frame = { L, R, x0, x1 };
     c.onmousemove = (e) => {
@@ -181,6 +189,7 @@
     g.beginPath();
     parts.forEach((p, i) => (i ? g.lineTo(X(p.x), Y(p.overall)) : g.moveTo(X(p.x), Y(p.overall))));
     g.stroke();
+    if (!c.width || !c.height) return; // a hidden page: nothing to draw yet, it draws when shown
     const base = g.getImageData(0, 0, c.width, c.height);
     c.onmousemove = (e) => {
       const b = c.getBoundingClientRect(), mx = e.clientX - b.left;

@@ -237,6 +237,7 @@
       g.stroke();
     }
     $("#sHeatLg").innerHTML = ["300", "100", "50"].map((l, i) => `<span><i class="dot" style="background:${jc[i]}"></i>${l}</span>`).join("") + `<span><i class="ring"></i>average</span>`;
+    if (!c.width || !c.height) return; // a hidden page: nothing to draw yet, it draws when shown
     const base = g.getImageData(0, 0, c.width, c.height);
     c.onmousemove = (e) => {
       const b = c.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;
@@ -415,6 +416,7 @@
       { name: "Miss (top)", color: jc[3] },
       { name: "Running average", color: K.css("--text") },
     ]);
+    if (!c.width || !c.height) return; // a hidden page: nothing to draw yet, it draws when shown
     const base = g.getImageData(0, 0, c.width, c.height);
     c.onmousemove = (e) => {
       const b = c.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top;

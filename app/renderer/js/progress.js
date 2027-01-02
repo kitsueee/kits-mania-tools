@@ -209,6 +209,7 @@
         }
       }
     }
+    if (!c.width || !c.height) return; // a hidden page: nothing to draw yet, it draws when shown
     const base = g.getImageData(0, 0, c.width, c.height);
     // hover: the nearest day across the lines, with a crosshair
     c.onmousemove = (e) => {
