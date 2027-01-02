@@ -35,13 +35,13 @@
     return { c, g, w, h };
   }
   const noData = (el, t) => (el.innerHTML = `<div class="nodata">${esc(t)}</div>`);
-  function legend(el, series) {
+  function legend(el, series, min = 2) {
     const old = el.previousElementSibling && el.previousElementSibling.classList.contains("legend") ? el.previousElementSibling : null;
     if (old) old.remove();
-    if (series.length < 2) return;
+    if (series.length < min) return;
     const lg = document.createElement("div");
     lg.className = "legend";
-    lg.innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+    lg.innerHTML = series.map((s) => `<span><i${s.dot ? ' class="dot"' : ""} style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
     el.before(lg);
   }
   function niceTicks(lo, hi, n) {
@@ -253,6 +253,9 @@
     c.onmouseleave = hideTip;
   }
 
+  // what analysis-std.js draws with
+  const KIT = { $, css, esc, pct, mmss, showTip, hideTip, canvasIn, noData, niceTicks, lineChart, barChart, legendFor: (el, series) => legend(el, series, 1) };
+
   // ---------- the play ----------
   let rec = null, data = null, all = [], cmp = null, cmpRec = null, detailed = new Set();
   function accOf(c) {
@@ -352,6 +355,11 @@
       $("#title").textContent = "Play not found";
       $("main").innerHTML = `<div id="empty">This play isn't in your saved history.</div>`;
       return;
+    }
+    // osu!standard plays have their own page (analysis-std.js)
+    if (rec.mode === "osu" && window.StdAnalysis) {
+      $("#watchReplay").hidden = !(data && data.vaultFile);
+      return window.StdAnalysis.render({ rec, data, all, K: KIT });
     }
     document.title = `${rec.title} [${rec.version}] · analysis`;
     $("#watchReplay").hidden = !(data && data.vaultFile);

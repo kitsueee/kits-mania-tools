@@ -34,3 +34,26 @@ table.mini tr:last-child td { border-bottom: 0; }
 .vbox:empty { display: none; }
 .vbox .predmore { padding: 0 4px; }
 .card.wide .chart.skill { height: 180px; }
+
+/* osu!standard plays (analysis-std.js) */
+:root { --j300: #ffd35c; --j100: #58b4ff; --j50: #b58cff; --jmiss: #ff5a72; }
+body.std main > :not(#tiles):not(#stdView):not(#note) { display: none; }
+body.std #allPlays { display: none; }
+#stdView[hidden] { display: none; }
+#stdView .nodetail { margin-bottom: 12px; }
+.keyseg { display: inline-flex; margin: 4px 0 6px; }
+.keyseg button:disabled { opacity: 0.35; cursor: default; }
+.keyseg button .n { font-weight: 600; font-size: 11px; color: var(--dim); margin-left: 2px; }
+.heat { display: flex; justify-content: center; min-height: 200px; }
+.heat canvas { display: block; }
+.heatlg { justify-content: center; margin-top: 2px; }
+.legend i.ring { width: 9px; height: 9px; border-radius: 50%; background: none; border: 2px solid var(--text); box-sizing: border-box; }
+.aim { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 6px; }
+.aimsay { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.aimsay b, .keysay b { color: var(--gold); }
+.aim td.num { text-align: right; }
+.aim td.dimc { color: var(--dim); font-size: 12px; white-space: normal; }
+.keysay { font-size: 14px; margin: 2px 0 10px; }
+#sKeyTable .hint { margin-top: 8px; }
+#sKeyTable table.mini th, #sKeyTable table.mini td { padding: 6px 7px; }
+.empty { color: var(--dim); font-size: 13px; padding: 10px 0; }
