@@ -1,6 +1,6 @@
-# Kits Mania Tools
+# Kits Rhythm Game Tools
 
-Kits Mania Tools is a desktop overlay, play analyser and toolkit for osu!mania. It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, predict your accuracy on a map, break each play down in detail, chart your progress and track the dans you've cleared. It also has a small in-game overlay, map tools (rate copies, splitting, marathons, metadata), Discord posting, multiplayer standings, lazer accuracy and a replay renderer.
+Kits Rhythm Game Tools is a desktop overlay, play analyser and toolkit for rhythm games. For osu!mania, it reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, predict your accuracy on a map, break each play down in detail, chart your progress and track the dans you've cleared. It also has a small in-game overlay, map tools (rate copies, splitting, marathons, metadata), Discord posting, multiplayer standings, lazer accuracy and a replay renderer.
 
 It runs on its own; it doesn't need Hashi. On Windows it downloads and starts tosu by itself the first time it runs (when **Start tosu with the app** is on, under Settings → Connections).
 
