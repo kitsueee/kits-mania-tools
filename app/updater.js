@@ -17,7 +17,7 @@ const { Readable, Transform } = require("stream");
 
 // ---------- download ----------
 async function download(netFetch, url, dest, onProgress = () => {}) {
-  const res = await netFetch(url, { headers: { "User-Agent": "Kits-Mania-Tools-Updater" } });
+  const res = await netFetch(url, { headers: { "User-Agent": "Kits-Rhythm-Game-Tools-Updater" } });
   if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status})`);
   const total = Number(res.headers.get("content-length")) || 0;
   let got = 0;
@@ -300,7 +300,7 @@ function runSelfInstall(app, BrowserWindow, opts) {
   const exeName = path.basename(process.execPath);
   app.whenReady().then(async () => {
     const w = new BrowserWindow({ width: 440, height: 130, frame: false, resizable: false, alwaysOnTop: true, backgroundColor: "#16161e", show: true, webPreferences: { sandbox: true } });
-    await w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(`<body style="margin:0;padding:18px 20px;background:#16161e;color:#f4f4f7;font:600 14px Segoe UI,sans-serif"><div id=t>Installing Kits Mania Tools ${opts.version}…</div><div style="height:10px;margin-top:14px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden"><i id=b style="display:block;height:100%;width:0;background:linear-gradient(90deg,#7dd3fc,#c084fc)"></i></div><div id=s style="margin-top:8px;opacity:.7;font-size:12px">Waiting for the app to close…</div></body>`)).catch(() => {});
+    await w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(`<body style="margin:0;padding:18px 20px;background:#16161e;color:#f4f4f7;font:600 14px Segoe UI,sans-serif"><div id=t>Installing Kits Rhythm Game Tools ${opts.version}…</div><div style="height:10px;margin-top:14px;border-radius:6px;background:rgba(255,255,255,.1);overflow:hidden"><i id=b style="display:block;height:100%;width:0;background:linear-gradient(90deg,#7dd3fc,#c084fc)"></i></div><div id=s style="margin-top:8px;opacity:.7;font-size:12px">Waiting for the app to close…</div></body>`)).catch(() => {});
     const ui = (pct, text) => w.webContents.executeJavaScript(`document.getElementById("b").style.width="${pct}%";${text ? `document.getElementById("s").textContent=${JSON.stringify(text)};` : ""}`).catch(() => {});
     log(`self-install ${opts.version} into ${opts.installDir}`);
     try {

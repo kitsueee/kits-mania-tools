@@ -1,4 +1,4 @@
-// Brings in the plays you made before Kits Mania Tools kept a history, from osu!stable's own local
+// Brings in the plays you made before Kits Rhythm Game Tools kept a history, from osu!stable's own local
 // scores (scores.db in the game folder), so the prediction and the Progress page don't start empty.
 // Each score becomes a history record like the ones the overlay saves. When osu! still has the
 // score's replay (Data\r\<map md5>-<time>.osr), the replay is judged note by note against the map,

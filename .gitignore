@@ -2,7 +2,7 @@ node_modules/
 dist/
 out/
 app/bin/
-app/Kits Mania Tools-win32-x64/
+app/Kits Rhythm Game Tools-win32-x64/
 .DS_Store
 Thumbs.db
 dancalc/target/

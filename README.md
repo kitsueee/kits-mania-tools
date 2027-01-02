@@ -1,6 +1,6 @@
-# Kits Mania Tools
+# Kits Rhythm Game Tools
 
-Kits Mania Tools is a desktop overlay, play analyser and toolkit for osu!mania. It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, predict your accuracy on a map, break each play down in detail, chart your progress and track the dans you've cleared. It also has a small in-game overlay, map tools (rate copies, splitting, marathons, metadata), Discord posting, multiplayer standings, lazer accuracy and a replay renderer.
+Kits Rhythm Game Tools is a desktop overlay, play analyser and toolkit for osu!mania and osu!standard (it was called Kits Mania Tools until 2.3). It reads your plays from [tosu](https://github.com/tosuapp/tosu) and shows per-finger and per-hand accuracy, judgements, timing, long-note release timing and map density. It keeps a history of your finished plays on your PC, so it can show personal bests, predict your accuracy on a map, break each play down in detail, chart your progress and track the dans you've cleared. It also has a small in-game overlay, map tools (rate copies, splitting, marathons, metadata), Discord posting, multiplayer standings, lazer accuracy and a replay renderer.
 
 It runs on its own; it doesn't need Hashi. On Windows it downloads and starts tosu by itself the first time it runs (when **Start tosu with the app** is on, under Settings → Connections).
 
@@ -76,7 +76,7 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - The map's density as a bar along the bottom (taller bars are denser parts). As you play, a line over it goes up and down with your accuracy in each part of the map (about 5 seconds): 100% at the top, 90% at the bottom (lower if several parts went worse). Or, in Settings → Counter → Shown as, each part's bars are coloured instead, from red (90% or less) through orange and yellow to green (99% and up). On the results screen the bar has a key, a marker on your weakest part with its time and accuracy, and in window mode you can hover a part for its time, accuracy and notes. The score image shows the same
 - Accuracy per pattern in six families: streams, jumpstream, handstream, jacks, chordjacks and long notes, each shown once the map has at least 10 of them. Notes are sorted by row: a row that repeats a column from the row before or after it is a jack, or a chordjack when either row is a chord; other rows of 2 notes are jumpstream, of 3 or more handstream, and other single notes are streams
 - **Accuracy prediction** for the selected map, with a likely range, learned from your own saved plays (see below)
-- Your personal best on the map (at that rate) in song select and while playing, and **NEW PB +x%** on the results screen when you beat it. It counts your saved plays and your scores in osu!'s own local scores (`scores.db`), whatever leaderboard the song select shows, so maps you played before Kits Mania Tools have a PB too
+- Your personal best on the map (at that rate) in song select and while playing, and **NEW PB +x%** on the results screen when you beat it. It counts your saved plays and your scores in osu!'s own local scores (`scores.db`), whatever leaderboard the song select shows, so maps you played before Kits Rhythm Game Tools have a PB too
 - A session summary in the menus: plays, average, best, new PBs, dan clears and time since the app opened
 - Mods next to the map name, ♥ Loved and a pink title on loved maps, and ✓ CLEARED on a dan clear (a dan course map finished with no pauses at 96% or more)
 - Pause counter: how many times you paused and for how long
@@ -103,7 +103,7 @@ Open it with **Ctrl+Alt+P**, the hub, or the tray.
 - **Maps and PBs:** every map you've finished with its best accuracy, when you set it, plays and when you last played it. Search and sort.
 - **Dans:** each dan course you've played, whether you've cleared it and when you first did, your best and how many attempts.
 
-Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Mania Tools`). Only finished plays of your own are saved, not fails or quits.
+Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Rhythm Game Tools`). Only finished plays of your own are saved, not fails or quits.
 
 The rate shown for a play is the real one for rate copies too: the app compares the map with the 1.0x difficulty in the same song folder (same notes, the song's own audio), falls back to a rate in the difficulty name ("0.9x", "x1.3", or a name like "1.2"), then to its BPM against the 1.0x, and multiplies by DT/HT.
 
@@ -194,11 +194,11 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 
 ## Download and updates
 
-Get the Windows x64 ZIP from [GitHub Releases](https://github.com/kitsueee/kits-mania-tools/releases), unzip it anywhere you can write to (not Program Files), and run `Kits Mania Tools.exe`.
+Get the Windows x64 ZIP from [GitHub Releases](https://github.com/kitsueee/kits-rhythm-game-tools/releases), unzip it anywhere you can write to (not Program Files), and run `Kits Rhythm Game Tools.exe`.
 
 To update, use **Settings → Check for updates**. The app downloads the new version, swaps its files in place and restarts itself. Next to the version number Settings says "update available" or "up to date".
 
-**Update channel:** Settings → Updates → **Stable** or **Beta**. Beta gets new features first, as pre-releases built from the [`beta` branch](https://github.com/kitsueee/kits-mania-tools/tree/beta), and may have bugs. On Beta you also get stable releases that are newer than your beta. Switching back to Stable keeps the beta you have until a newer stable release is out. To try betas, switch the channel to Beta and press Check for updates.
+**Update channel:** Settings → Updates → **Stable** or **Beta**. Beta gets new features first, as pre-releases built from the [`beta` branch](https://github.com/kitsueee/kits-rhythm-game-tools/tree/beta), and may have bugs. On Beta you also get stable releases that are newer than your beta. Switching back to Stable keeps the beta you have until a newer stable release is out. To try betas, switch the channel to Beta and press Check for updates.
 
 ## Hotkeys
 
@@ -220,7 +220,7 @@ To update, use **Settings → Check for updates**. The app downloads the new ver
 ## Setting things up
 
 ### tosu
-Kits Mania Tools connects to tosu at `127.0.0.1:24050`. On Windows the first launch downloads tosu if it isn't set up yet. In **Settings → Connections → tosu** you can pick an existing tosu, download it, or start it yourself.
+Kits Rhythm Game Tools connects to tosu at `127.0.0.1:24050`. On Windows the first launch downloads tosu if it isn't set up yet. In **Settings → Connections → tosu** you can pick an existing tosu, download it, or start it yourself.
 
 ### Discord
 1. In Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.
@@ -256,7 +256,7 @@ Pauses, loved, cleared, new PB and multiplayer are added to a message automatica
 Turn on **Settings → Discord → Session summary** to post your session (plays, average, best, new PBs, dans cleared) when you quit.
 
 ### Hashi / Mania Tracker
-Turn on **Settings → Connections → Open Hashi with the app** and Hashi starts in its background mode (tray icon only) whenever Kits Mania Tools opens, so your plays still go to Mania Tracker. It uses your existing Hashi login. If Hashi isn't found, use **Choose Hashi.exe…**.
+Turn on **Settings → Connections → Open Hashi with the app** and Hashi starts in its background mode (tray icon only) whenever Kits Rhythm Game Tools opens, so your plays still go to Mania Tracker. It uses your existing Hashi login. If Hashi isn't found, use **Choose Hashi.exe…**.
 
 ### LN release window
 Turn it on in **Settings → Windows → LN release window**, choose a style, then press **Move / resize** (or Ctrl+Alt+B): drag to move, drag the corner to resize, double-click to lock. It shows over borderless or windowed osu!, not exclusive fullscreen.
@@ -279,7 +279,7 @@ The dan/pp helper is built separately; see [BUILD.md](BUILD.md). The map tools u
 
 ## Release notes
 
-Each version's changes are on the [Releases page](https://github.com/kitsueee/kits-mania-tools/releases) and in [`release-notes/`](release-notes).
+Each version's changes are on the [Releases page](https://github.com/kitsueee/kits-rhythm-game-tools/releases) and in [`release-notes/`](release-notes).
 
 ## Credits
 

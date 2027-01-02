@@ -1,8 +1,8 @@
 {
-  "name": "kits-mania-tools",
-  "productName": "Kits Mania Tools",
+  "name": "kits-rhythm-game-tools",
+  "productName": "Kits Rhythm Game Tools",
   "version": "2.3.0-beta.3",
-  "description": "Per-finger accuracy and judgements for osu!mania, read live from tosu.",
+  "description": "Live stats, analysis and tools for osu!mania and osu!standard, read from tosu.",
   "main": "main.js",
   "license": "MIT",
   "scripts": {

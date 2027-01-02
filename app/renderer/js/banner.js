@@ -43,7 +43,7 @@
         <div class="top"><div class="map"><div class="title${d.loved ? " is-loved" : ""}">${esc(d.title)}</div><div class="artist">${esc(d.artist)}${d.mapper ? ` · mapped by ${esc(d.mapper)}` : ""}</div><div class="chips">${chips}</div><div class="danline"><span class="meta">${meta}</span></div></div>${score}</div>
         ${hits ? `<div class="patrow"><span class="lt">HITS</span>${hits}${heat}</div>` : ""}
         ${d.multi ? `<div class="multirow"><div class="mplace"><span class="lt">MULTI</span><b>${ordinal(d.multi.place)}</b> of ${d.multi.of}</div><div class="mothers">${d.multi.others.slice(0, 12).map((p) => `<span class="mo${p.failed ? " failed" : ""}"><em>#${p.place}</em> ${esc(p.name)} <b>${p.score.toLocaleString("en-US")}</b>${p.accuracy != null ? ` · ${p.accuracy.toFixed(2)}%` : ""}</span>`).join("")}</div></div>` : ""}
-        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>
+        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS RHYTHM GAME TOOLS</span></div>
       </div>`;
   }
   window.renderBanner = async (d) => {
@@ -113,7 +113,7 @@
         ${patterns}
         ${d.multi ? `<div class="multirow"><div class="mplace"><span class="lt">MULTI</span><b>${ordinal(d.multi.place)}</b> of ${d.multi.of}</div><div class="mothers">${d.multi.others.slice(0, 12).map((p) => `<span class="mo${p.failed ? " failed" : ""}"><em>#${p.place}</em> ${esc(p.name)} <b>${p.score.toLocaleString("en-US")}</b>${p.accuracy != null ? ` · ${p.accuracy.toFixed(2)}%` : ""}</span>`).join("")}</div></div>` : ""}
         ${density}
-        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS MANIA TOOLS</span></div>
+        <div class="foot"><span>${esc(d.player || "")}</span><span>${esc(d.date)} · KITS RHYTHM GAME TOOLS</span></div>
       </div>`;
     if (d.fingers.length >= 8) root.style.width = "1200px";
     await document.fonts.ready;

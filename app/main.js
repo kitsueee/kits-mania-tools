@@ -1,4 +1,4 @@
-// Kits Mania Tools: the desktop side. Owns the window (normal or overlay), the tray,
+// Kits Rhythm Game Tools: the desktop side. Owns the window (normal or overlay), the tray,
 // hotkeys, saved settings, and starting tosu.
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, globalShortcut, shell, nativeImage, screen, session, clipboard, ClipboardItem, net } = require("electron");
 const path = require("path");
@@ -53,7 +53,7 @@ function newer(a, b) {
 }
 // the release to update to on the chosen channel: Stable is GitHub's latest release, Beta is the
 // newest release including pre-releases (so a beta user also gets stable releases that are newer)
-const RELEASES = "https://api.github.com/repos/kitsueee/kits-mania-tools/releases";
+const RELEASES = "https://api.github.com/repos/kitsueee/kits-rhythm-game-tools/releases";
 const updateChannel = () => (settings.updateChannel === "beta" ? "beta" : "stable");
 async function fetchRelease(agent) {
   const headers = { "User-Agent": agent, Accept: "application/vnd.github+json" };
@@ -64,11 +64,25 @@ async function fetchRelease(agent) {
   }
   const res = await net.fetch(`${RELEASES}?per_page=30`, { headers });
   if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
-  const list = (await res.json()).filter((r) => !r.draft && (r.assets || []).some((x) => /^Kits-Mania-Tools-Windows-.*\.zip$/i.test(x.name)));
+  const list = (await res.json()).filter((r) => !r.draft && (r.assets || []).some((x) => /^Kits-(Rhythm-Game|Mania)-Tools-Windows-.*\.zip$/i.test(x.name)));
   let best = null;
   for (const r of list) if (!best || newer(r.tag_name, best.tag_name)) best = r;
   if (!best) throw new Error("No releases found");
   return best;
+}
+// the app was called Kits Mania Tools until 2.3: its data (settings, history, plays, the replay
+// vault, the window's local storage) stays in that folder, so nothing is lost with the new name
+try { app.setPath("userData", path.join(app.getPath("appData"), "Kits Mania Tools")); } catch {}
+// an install updated from before the rename still has "Kits Mania Tools.exe" (your shortcuts point
+// at it) next to the new "Kits Rhythm Game Tools.exe": it hands over to the new one
+if (app.isPackaged && process.platform === "win32" && /^kits mania tools\.exe$/i.test(path.basename(process.execPath)) && !process.argv.some((a) => a.startsWith("--kmt-"))) {
+  const next = path.join(path.dirname(process.execPath), "Kits Rhythm Game Tools.exe");
+  if (fs.existsSync(next)) {
+    try {
+      require("child_process").spawn(next, process.argv.slice(1), { detached: true, stdio: "ignore" }).unref();
+      process.exit(0);
+    } catch {}
+  }
 }
 let gotLock = app.requestSingleInstanceLock({ version: MY_VERSION });
 if (!gotLock) {
@@ -255,7 +269,7 @@ function createWindow(opts = {}) {
     ...b,
     minWidth: 360,
     minHeight: 160,
-    title: "Kits Mania Tools",
+    title: "Kits Rhythm Game Tools",
     icon: ICON,
     show: false,
     frame: !overlay,
@@ -608,7 +622,7 @@ function openHub(page, arg) {
     ...b,
     minWidth: 760,
     minHeight: 520,
-    title: "Kits Mania Tools",
+    title: "Kits Rhythm Game Tools",
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: "#121218",
@@ -669,7 +683,7 @@ function openSettingsWindowStandalone() {
     height: 760,
     minWidth: 520,
     minHeight: 400,
-    title: "Kits Mania Tools settings",
+    title: "Kits Rhythm Game Tools settings",
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: "#121218",
@@ -702,7 +716,7 @@ function openProgressWindowStandalone() {
     height: 820,
     minWidth: 640,
     minHeight: 480,
-    title: "Kits Mania Tools progress",
+    title: "Kits Rhythm Game Tools progress",
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: "#121218",
@@ -1189,7 +1203,7 @@ function openAnalysisStandalone(at) {
     height: 900,
     minWidth: 560,
     minHeight: 420,
-    title: "Kits Mania Tools play analysis",
+    title: "Kits Rhythm Game Tools play analysis",
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: "#121218",
@@ -1287,7 +1301,7 @@ function openToolsStandalone() {
     height: 820,
     minWidth: 560,
     minHeight: 480,
-    title: "Kits Mania Tools map tools",
+    title: "Kits Rhythm Game Tools map tools",
     icon: ICON,
     autoHideMenuBar: true,
     backgroundColor: "#121218",
@@ -2244,7 +2258,7 @@ function bugDetails() {
   let maps = 0;
   try { maps = library.list().length; } catch {}
   const lines = [
-    `Kits Mania Tools ${MY_VERSION} (${settings.updateChannel === "beta" ? "beta" : "stable"} channel${app.isPackaged ? "" : ", from source"})`,
+    `Kits Rhythm Game Tools ${MY_VERSION} (${settings.updateChannel === "beta" ? "beta" : "stable"} channel${app.isPackaged ? "" : ", from source"})`,
     `${os.type()} ${os.release()} ${os.arch()}, Electron ${process.versions.electron}`,
     `Mode: ${settings.mode}${settings.mode === "overlay" ? `, click-through ${yes(settings.clickThrough)}` : ""}; hub on start ${yes(settings.hubOnStart !== false)}; layout ${settings.layoutName || "Default"}`,
     `${tosuState.label}; osu! folder ${osuGame && osuGame.folder ? "found" : "not found yet"}; Hashi ${yes(settings.openHashi)}`,
@@ -2260,7 +2274,7 @@ ipcMain.handle("bugDetails", () => bugDetails());
 ipcMain.handle("bugOpen", async (_e, title, body) => {
   // GitHub's new-issue page, filled in. Links can't be endlessly long, so a long report is cut
   // there (the Copy button always has all of it)
-  const base = "https://github.com/kitsueee/kits-mania-tools/issues/new";
+  const base = "https://github.com/kitsueee/kits-rhythm-game-tools/issues/new";
   let b = String(body || "");
   const make = () => `${base}?title=${encodeURIComponent(String(title || "Bug report").slice(0, 120))}&labels=bug&body=${encodeURIComponent(b)}`;
   while (make().length > 7500 && b.length > 200) b = b.slice(0, Math.floor(b.length * 0.85)) + "\n\n(cut short: paste the rest from Copy the report)";
@@ -2342,7 +2356,7 @@ ipcMain.handle("libraryList", () => {
 ipcMain.handle("librarySaveCsv", async (e, rows, name) => {
   if (!Array.isArray(rows) || !rows.length) return null;
   const w = BrowserWindow.fromWebContents(e.sender);
-  const base = `Kits Mania Tools ${String(name || "library").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 40)} ${new Date().toISOString().slice(0, 10)}.csv`;
+  const base = `Kits Rhythm Game Tools ${String(name || "library").replace(/[<>:"/\\|?*\x00-\x1f]/g, "").slice(0, 40)} ${new Date().toISOString().slice(0, 10)}.csv`;
   const r = await dialog.showSaveDialog(w, { defaultPath: path.join(app.getPath("documents"), base), filters: [{ name: "Spreadsheet (CSV)", extensions: ["csv"] }] });
   if (r.canceled || !r.filePath) return null;
   const cell = (v) => {
@@ -2431,7 +2445,7 @@ async function postSessionSummary() {
 function buildTray() {
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
-    tray.setToolTip(`Kits Mania Tools ${MY_VERSION}`);
+    tray.setToolTip(`Kits Rhythm Game Tools ${MY_VERSION}`);
     tray.on("click", () => openHub("home"));
   }
   const overlay = settings.mode === "overlay";
@@ -2523,7 +2537,7 @@ let tosuDownloading = false;
 async function check() {
   if (tosuDownloading) return;
   const up = await tosuUp();
-  if (up) return setTosuState("running", tosuChild ? "tosu: running (started by Kits Mania Tools)" : "tosu: running");
+  if (up) return setTosuState("running", tosuChild ? "tosu: running (started by Kits Rhythm Game Tools)" : "tosu: running");
   if (tosuChild) return setTosuState("starting", "tosu: starting…");
   if ((!settings.tosuPath || !fs.existsSync(settings.tosuPath)) && process.platform === "win32" && settings.startTosu && !triedAutoDownload) {
     // First launch on Windows: install and start tosu automatically, as Hashi does.
@@ -2808,7 +2822,7 @@ let latestCache = null;
 ipcMain.handle("latestVersion", async () => {
   if (latestCache && latestCache.r.channel === updateChannel() && Date.now() - latestCache.at < 30 * 60 * 1000) return latestCache.r;
   try {
-    const j = await fetchRelease("Kits-Mania-Tools");
+    const j = await fetchRelease("Kits-Rhythm-Game-Tools");
     const latest = String(j.tag_name || "").replace(/^v/i, "");
     const r = { latest, current: MY_VERSION, channel: updateChannel(), newer: !!latest && newer(latest, MY_VERSION) };
     latestCache = { at: Date.now(), r };
@@ -2829,18 +2843,18 @@ ipcMain.handle("updateApp", async (event) => {
     }
   };
   try {
-    const release = await fetchRelease("Kits-Mania-Tools-Updater");
+    const release = await fetchRelease("Kits-Rhythm-Game-Tools-Updater");
     const version = String(release.tag_name || "").replace(/^v/i, "");
     if (!newer(version, MY_VERSION)) return { status: "current", version: MY_VERSION };
-    const asset = (release.assets || []).find((x) => /^Kits-Mania-Tools-Windows-.*\.zip$/i.test(x.name));
+    const asset = (release.assets || []).find((x) => /^Kits-Rhythm-Game-Tools-Windows-.*\.zip$/i.test(x.name)) || (release.assets || []).find((x) => /^Kits-Mania-Tools-Windows-.*\.zip$/i.test(x.name));
     if (!asset || !asset.browser_download_url) return { status: "no-asset", version };
     const installDir = path.dirname(process.execPath);
     const exeName = path.basename(process.execPath);
     if (!updater.canWrite(installDir)) {
-      throw new Error(`Windows won't let the app change its own folder (${installDir}). Move the Kits Mania Tools folder somewhere like Documents or Desktop, or download the update from GitHub by hand.`);
+      throw new Error(`Windows won't let the app change its own folder (${installDir}). Move the Kits Rhythm Game Tools folder somewhere like Documents or Desktop, or download the update from GitHub by hand.`);
     }
     const parent = BrowserWindow.fromWebContents(event.sender) || (win && !win.isDestroyed() ? win : undefined);
-    const choice = await dialog.showMessageBox(parent, { type: "info", buttons: ["Update now", "Later"], defaultId: 0, cancelId: 1, title: "Kits Mania Tools update", message: `Version ${version} is available (you have ${MY_VERSION}).`, detail: `The download is about ${Math.round((asset.size || 0) / 1048576)} MB. Kits Mania Tools will close, install the update and open again by itself. Your settings and replay files stay where they are.` });
+    const choice = await dialog.showMessageBox(parent, { type: "info", buttons: ["Update now", "Later"], defaultId: 0, cancelId: 1, title: "Kits Rhythm Game Tools update", message: `Version ${version} is available (you have ${MY_VERSION}).`, detail: `The download is about ${Math.round((asset.size || 0) / 1048576)} MB. Kits Rhythm Game Tools will close, install the update and open again by itself. Your settings and replay files stay where they are.` });
     if (choice.response !== 0) return { status: "cancelled", version };
     updating = true;
 

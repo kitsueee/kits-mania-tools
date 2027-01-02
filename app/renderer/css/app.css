@@ -519,7 +519,7 @@ body.look-card #app { padding: 0; }
 .danmeta .svr { color: #7cc4ff; font-weight: 700; }
 .kc-sv { font-size: 11.5px; font-weight: 700; color: #7cc4ff; margin-top: 2px; }
 /* auto deafen is holding Discord deafened */
-body.deafened::after { content: "🔇 Deafened by Kits Mania Tools"; position: fixed; right: 10px; bottom: 10px; z-index: 50; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(220, 60, 90, 0.85); pointer-events: none; }
+body.deafened::after { content: "🔇 Deafened by Kits Rhythm Game Tools"; position: fixed; right: 10px; bottom: 10px; z-index: 50; padding: 4px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(220, 60, 90, 0.85); pointer-events: none; }
 
 /* osu!standard: the same parts as mania's (hands → accuracy and combo, the middle), plus UR,
    the mean, key presses and a hit error bar. No density bar. */

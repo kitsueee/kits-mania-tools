@@ -1,5 +1,5 @@
 // osu!stable's local scores (scores.db in the game folder), for personal bests on maps you played
-// before Kits Mania Tools kept a history, whatever leaderboard the song select shows.
+// before Kits Rhythm Game Tools kept a history, whatever leaderboard the song select shows.
 // Format: int version, int maps; per map: string md5, int count; per score: byte mode, int version,
 // string md5, string player, string replay md5, short 300/100/50/geki/katu/miss, int score,
 // short combo, bool perfect, int mods, string (empty), long time (.NET ticks), int -1, long online id,

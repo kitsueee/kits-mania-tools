@@ -52,7 +52,7 @@ jobs:
           }
           if ($env:GITHUB_REF_TYPE -eq "branch" -and -not $env:INPUT_TAG) {
             $assets = gh release view $tag --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name' 2>$null
-            if ($LASTEXITCODE -eq 0 -and ($assets -match '^Kits-Mania-Tools-Windows-')) { $skip = "true"; "Release $tag already exists, nothing to do." }
+            if ($LASTEXITCODE -eq 0 -and ($assets -match '^Kits-(Rhythm-Game|Mania)-Tools-Windows-')) { $skip = "true"; "Release $tag already exists, nothing to do." }
           }
           "skip=$skip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $global:LASTEXITCODE = 0
@@ -112,33 +112,35 @@ jobs:
           npm ci
           New-Item -ItemType Directory -Force bin | Out-Null
           Copy-Item ../dancalc/target/release/dancalc.exe bin/dancalc.exe
-          npx @electron/packager . "Kits Mania Tools" --platform=win32 --arch=x64 --out=../out --overwrite `
+          npx @electron/packager . "Kits Rhythm Game Tools" --platform=win32 --arch=x64 --out=../out --overwrite `
             --icon=assets/icon.ico --app-version=$env:VERSION --build-version=$($env:VERSION -replace '-.*$', '') --asar `
-            --win32metadata.CompanyName=kitsueee --win32metadata.ProductName="Kits Mania Tools" --win32metadata.FileDescription="Kits Mania Tools" `
+            --win32metadata.CompanyName=kitsueee --win32metadata.ProductName="Kits Rhythm Game Tools" --win32metadata.FileDescription="Kits Rhythm Game Tools" `
             --ignore="^/bin" --ignore="^/node_modules" --extra-resource=bin/dancalc.exe --extra-resource=../ffmpeg/ffmpeg.exe
           if ($LASTEXITCODE -ne 0) { throw "packager failed" }
-          Copy-Item THIRD_PARTY_NOTICES.txt "../out/Kits Mania Tools-win32-x64/"
-          if (Test-Path ../ffmpeg/FFMPEG-LICENSE.txt) { Copy-Item ../ffmpeg/FFMPEG-LICENSE.txt "../out/Kits Mania Tools-win32-x64/" }
+          Copy-Item THIRD_PARTY_NOTICES.txt "../out/Kits Rhythm Game Tools-win32-x64/"
+          if (Test-Path ../ffmpeg/FFMPEG-LICENSE.txt) { Copy-Item ../ffmpeg/FFMPEG-LICENSE.txt "../out/Kits Rhythm Game Tools-win32-x64/" }
 
       - name: Zip
         if: steps.ver.outputs.skip != 'true'
         shell: pwsh
         run: |
-          $dir = "out/Kits Mania Tools-win32-x64"
-          if (!(Test-Path "$dir/Kits Mania Tools.exe")) { throw "app exe missing" }
+          $dir = "out/Kits Rhythm Game Tools-win32-x64"
+          if (!(Test-Path "$dir/Kits Rhythm Game Tools.exe")) { throw "app exe missing" }
           if (!(Test-Path "$dir/resources/dancalc.exe")) { throw "dancalc.exe missing" }
           if (!(Test-Path "$dir/resources/app.asar")) { throw "app.asar missing" }
           if (!(Test-Path "$dir/resources/ffmpeg.exe")) { throw "ffmpeg.exe missing" }
           # files at the top of the zip, no folder around them (the in-app updater expects either)
-          Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Mania-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
-          git archive --format=zip --prefix="kits-mania-tools-$env:VERSION/" -o "Kits-Mania-Tools-source-$env:VERSION.zip" HEAD
+          Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Rhythm-Game-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
+          # the same zip under the old name, for versions from before the rename (their updater looks for it)
+          Copy-Item "Kits-Rhythm-Game-Tools-Windows-$env:VERSION.zip" "Kits-Mania-Tools-Windows-$env:VERSION.zip"
+          git archive --format=zip --prefix="kits-rhythm-game-tools-$env:VERSION/" -o "Kits-Rhythm-Game-Tools-source-$env:VERSION.zip" HEAD
 
       - name: Publish release
         if: steps.ver.outputs.skip != 'true'
         shell: pwsh
         run: |
           $env:GITHUB_SHA_TARGET = (git rev-parse HEAD)
-          $files = @("Kits-Mania-Tools-Windows-$env:VERSION.zip", "Kits-Mania-Tools-source-$env:VERSION.zip")
+          $files = @("Kits-Rhythm-Game-Tools-Windows-$env:VERSION.zip", "Kits-Mania-Tools-Windows-$env:VERSION.zip", "Kits-Rhythm-Game-Tools-source-$env:VERSION.zip")
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:TAG @files --clobber
@@ -147,9 +149,9 @@ jobs:
             $extra = @()
             if ($env:PRERELEASE -eq "True") { $extra = @("--prerelease", "--latest=false") }
             if (Test-Path $notes) {
-              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --notes-file $notes --target $env:GITHUB_SHA_TARGET @extra
+              gh release create $env:TAG @files --title "Kits Rhythm Game Tools $env:VERSION" --notes-file $notes --target $env:GITHUB_SHA_TARGET @extra
             } else {
-              gh release create $env:TAG @files --title "Kits Mania Tools $env:VERSION" --generate-notes --target $env:GITHUB_SHA_TARGET @extra
+              gh release create $env:TAG @files --title "Kits Rhythm Game Tools $env:VERSION" --generate-notes --target $env:GITHUB_SHA_TARGET @extra
             }
           }
           if ($LASTEXITCODE -ne 0) { throw "release failed" }

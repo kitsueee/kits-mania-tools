@@ -1296,7 +1296,7 @@
     const bad = () => layoutBad("That layout has things in it this version doesn't know.");
     if (!isObj(obj)) throw layoutBad("That isn't a layout.");
     for (const k of Object.keys(obj)) if (!["kmtLayout", "name", "layout"].includes(k)) throw bad();
-    if (obj.kmtLayout !== 1) throw layoutBad("That isn't a layout from Kits Mania Tools.");
+    if (obj.kmtLayout !== 1) throw layoutBad("That isn't a layout from Kits Rhythm Game Tools.");
     if (obj.name != null && typeof obj.name !== "string") throw bad();
     const l = obj.layout;
     if (!isObj(l)) throw bad();
@@ -1844,7 +1844,7 @@
   function tosuMessage() {
     const c = tosuState.code;
     if (c === "no-path")
-      return message("tosu isn't set up", "Kits Mania Tools reads osu! through tosu.", [
+      return message("tosu isn't set up", "Kits Rhythm Game Tools reads osu! through tosu.", [
         ["download", "Download tosu"],
         ["pick", "I have tosu, find tosu.exe"],
       ]);
@@ -2415,7 +2415,7 @@
       const who = `${r.hand === "T" ? "" : r.hand + " "}${r.finger} (col ${r.col + 1})`;
       lines.push(`  ${who}: ${z.acc == null ? "–" : z.acc.toFixed(2) + "%"} · ${counts(z)}${ratio(z)}${el(z)}${rel(z)}`);
     }
-    lines.push("Kits Mania Tools");
+    lines.push("Kits Rhythm Game Tools");
     return lines.join("\n");
   }
 
@@ -3155,7 +3155,7 @@
       lines.push(`${g.grade ? g.grade + " · " : ""}${fmtAcc(g.acc)}% · ${g.counts.map((c, i) => `${STD_NAMES[i]} ${c}`).join(" / ")} · ${g.maxCombo}x${ms.maxCombo ? `/${ms.maxCombo}x` : ""}`);
       lines.push([g.pp.now != null ? `${Math.round(g.pp.now)}pp` : "", g.pp.fc != null ? `FC ${Math.round(g.pp.fc)}pp` : "", ms.stars != null ? `${ms.stars.toFixed(2)}★` : "", g.ur != null ? `UR ${g.ur.toFixed(1)}` : "", g.mean != null ? `mean ${fmtMs(g.mean)}` : ""].filter(Boolean).join(" · "));
     }
-    lines.push("Kits Mania Tools");
+    lines.push("Kits Rhythm Game Tools");
     return lines.join("\n");
   }
 
