@@ -1,7 +1,7 @@
 {
   "name": "kits-rhythm-game-tools",
   "productName": "Kits Rhythm Game Tools",
-  "version": "2.3.0-beta.3",
+  "version": "2.3.0-beta.4",
   "description": "Live stats, analysis and tools for osu!mania and osu!standard, read from tosu.",
   "main": "main.js",
   "license": "MIT",

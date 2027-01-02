@@ -2913,7 +2913,8 @@ ipcMain.handle("updateApp", async (event) => {
     const unpackDir = path.join(workDir, "files");
     progress("unpack", 0, 1, { version });
     await updater.extractZip(zipPath, unpackDir, (d, t) => progress("unpack", d, t, { version }));
-    const stageDir = updater.findAppRoot(unpackDir, exeName);
+    // either name: an install from before the rename runs "Kits Mania Tools.exe"
+    const stageDir = updater.findAppRoot(unpackDir, exeName) || updater.findAppRoot(unpackDir, "Kits Rhythm Game Tools.exe") || updater.findAppRoot(unpackDir, "Kits Mania Tools.exe");
     if (!stageDir) throw new Error(`The release didn't contain ${exeName}.`);
     if (!updater.fs.existsSync(path.join(stageDir, "resources", "app.asar")) && !updater.fs.existsSync(path.join(stageDir, "resources", "app"))) {
       throw new Error("The release is missing the app's files (resources/app.asar).");

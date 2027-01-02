@@ -131,8 +131,12 @@ jobs:
           if (!(Test-Path "$dir/resources/ffmpeg.exe")) { throw "ffmpeg.exe missing" }
           # files at the top of the zip, no folder around them (the in-app updater expects either)
           Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Rhythm-Game-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
-          # the same zip under the old name, for versions from before the rename (their updater looks for it)
-          Copy-Item "Kits-Rhythm-Game-Tools-Windows-$env:VERSION.zip" "Kits-Mania-Tools-Windows-$env:VERSION.zip"
+          # for versions from before the rename: their updater looks for a zip with the old name that has
+          # "Kits Mania Tools.exe" in it (the same program under the old name; once it runs, it starts
+          # "Kits Rhythm Game Tools.exe" instead)
+          Copy-Item "$dir/Kits Rhythm Game Tools.exe" "$dir/Kits Mania Tools.exe"
+          Compress-Archive -Path "$dir/*" -DestinationPath "Kits-Mania-Tools-Windows-$env:VERSION.zip" -CompressionLevel Optimal
+          Remove-Item "$dir/Kits Mania Tools.exe"
           git archive --format=zip --prefix="kits-rhythm-game-tools-$env:VERSION/" -o "Kits-Rhythm-Game-Tools-source-$env:VERSION.zip" HEAD
 
       - name: Publish release
