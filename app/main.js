@@ -110,7 +110,8 @@ const DEFAULTS = {
   autoDeafen: false,
   deafenStarsOn: false,
   deafenStars: 5,
-  stdAutoF2: true, // standard on stable: press F2 on the results screen when osu! kept no replay
+  stdAutoF2: true,
+  discordVideoSkin: "game", // replay videos: osu!'s current skin, or the one picked in the renderer // standard on stable: press F2 on the results screen when osu! kept no replay
   deafenKey: "Ctrl+Alt+Shift+End", // the same combo as Discord's Settings → Keybinds → Toggle Deafen
   deafenAt: 70, // % of the map
   deafenPace: "fc", // ss | fc | pb | acc

@@ -839,8 +839,26 @@
     const rels=await window.desk.skinFiles(name);
     return rels.map(rel=>{let cache=null;const get=async()=>cache||(cache=await window.desk.skinFile(name,rel));return{name:rel.split("/").pop(),webkitRelativePath:`${name}/${rel}`,arrayBuffer:async()=>{const b=await get();return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);},text:async()=>new TextDecoder().decode(await get())};});
   }
+  // osu!'s own mania scroll speed and direction, from tosu (the renderer starts with them; moving the
+  // slider overrides the speed for this window)
+  let scrollTouched=false;
+  async function gameScroll(){
+    try{
+      const r=await fetch(`http://${st.host}/json/v2`,{cache:"no-store"});if(!r.ok)return null;
+      const d=await r.json(),m=d&&d.settings&&d.settings.mania;if(!m)return null;
+      const speed=Math.round(Number(m.scrollSpeed));
+      const up=!!(m.scrollDirection&&/up/i.test(m.scrollDirection.name||""));
+      st.gameUp=up;
+      if(speed>=1&&speed<=40&&!scrollTouched&&!(st.settings&&st.settings.replayScrollGame===false)){$("#scrollSpeed").value=String(speed);$("#scrollOut").textContent=String(speed);}
+      if(st.skin){st.up=up||!!st.skin.upsideDown;$("#upscroll").checked=st.up;}
+      render();
+      return {speed,up};
+    }catch{return null;}
+  }
   async function useDefaultSkin(){
     if(!st.map) return;
+    // a replay video for Discord: the skin you play with (osu!'s current skin), unless set otherwise
+    if(st.autoSkinGame){await useActiveSkin();if(st.remoteSkin)return;}
     // the list may still be filling in: the saved choice counts then
     const want=$("#skinPick").value||(!st.skinNames&&st.settings&&st.settings.replaySkin)||"";
     if(st.localSkinFiles) return useLocalSkin(st.localSkinFiles);
@@ -857,14 +875,14 @@
   $("#play").addEventListener("click",togglePlay);$("#back").addEventListener("click",()=>{setTime(st.t-5000);if(st.playing)startMusic();});$("#forward").addEventListener("click",()=>{setTime(st.t+5000);if(st.playing)startMusic();});
   $("#seek").addEventListener("input",e=>{setTime(Number(e.target.value));if(st.playing)startMusic();});
   $("#speed").addEventListener("input",e=>{$("#speedOut").textContent=`${Number(e.target.value).toFixed(2)}×`;st.playRate=Number(e.target.value);if(st.playing)startMusic();});
-  $("#scrollSpeed").addEventListener("input",e=>{$("#scrollOut").textContent=String(e.target.value);render();});
+  $("#scrollSpeed").addEventListener("input",e=>{scrollTouched=true;$("#scrollOut").textContent=String(e.target.value);render();});
   $("#hitsoundSource").addEventListener("change",e=>{st.settings.replayHitsoundSource=e.target.value;window.desk.setSettings({replayHitsoundSource:e.target.value});st.hitsounds=null;prepareHitsounds().catch(()=>{});});
   $("#hitsoundVolume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayHitsoundVolume=value;$("#hitsoundVolumeOut").textContent=`${value}%`;window.desk.setSettings({replayHitsoundVolume:value});});$("#showCombo").addEventListener("change",render);
   $("#volume").addEventListener("input",e=>{const value=Number(e.target.value);st.settings.replayVolume=value;$("#volumeOut").textContent=`${value}%`;if(st.musicGain)st.musicGain.gain.value=value/100;window.desk.setSettings({replayVolume:value});});
   $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";$("#showHeat").checked=!!s.replayHeatmap;$("#showEnd").checked=s.replayEndScreen!==false;refreshEnd();const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";$("#showHeat").checked=!!s.replayHeatmap;$("#showEnd").checked=s.replayEndScreen!==false;refreshEnd();const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();gameScroll();});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
@@ -945,6 +963,9 @@
     if(!job)return;
     try{
       st.settings=(await window.desk.getSettings())||{};
+      st.host=st.settings.tosuHost||st.host;
+      st.autoSkinGame=st.settings.discordVideoSkin!=="renderer";
+      await gameScroll();
       const bytes=await window.desk.readOsuFile(job.map);
       const buf=job.bytes.buffer.slice(job.bytes.byteOffset,job.bytes.byteOffset+job.bytes.byteLength);
       st.autoBeatmapPath=job.map;
