@@ -1014,7 +1014,7 @@
     }
     st.mapText = text;
     const v2 = st.v2 || {};
-    if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "", game: (v2.folders && v2.folders.game) || "", player: (v2.profile && v2.profile.name) || "" });
+    if (IS_MAIN_VIEW && window.desk && desk.currentMap && v2.directPath && v2.directPath.beatmapFile) desk.currentMap({ file: v2.directPath.beatmapFile, songs: (v2.folders && v2.folders.songs) || "", game: (v2.folders && v2.folders.game) || "", player: (v2.profile && v2.profile.name) || "", lazer: !!st.lazer });
     st.pp = null;
     st.ppSig = null;
     st.breakdown = null;

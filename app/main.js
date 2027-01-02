@@ -1170,14 +1170,16 @@ ipcMain.handle("analysisExport", async (e, at, kind) => {
 // ---------- map tools (rate copies, split, marathon, metadata) ----------
 let currentMap = null; // the selected map in osu!, from tosu: { file, songs, game, player }
 let osuGame = null; // the osu! folder and your name, for scores.db
+let osuIsLazer = false; // the osu! tosu is reading is lazer (which has no Songs folder to write to)
 ipcMain.on("currentMap", (_e, m) => {
   // tosu gives the map's path inside the Songs folder ("123 Artist - Title\\map.osu") and the Songs
   // folder on its own
   if (m && typeof m.file === "string" && /\.osu$/i.test(m.file)) {
     const songs = typeof m.songs === "string" ? m.songs : "";
     const file = path.isAbsolute(m.file) ? m.file : songs ? path.join(songs, m.file) : m.file;
-    currentMap = { file, songs, game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "" };
+    currentMap = { file, songs, game: typeof m.game === "string" ? m.game : "", player: typeof m.player === "string" ? m.player : "", lazer: !!m.lazer };
   }
+  if (m && "lazer" in m) osuIsLazer = !!m.lazer;
   if (m && m.game) osuGame = { folder: m.game, player: m.player || (osuGame && osuGame.player) || "" };
 });
 const ownFfmpeg = () => path.join(app.getPath("userData"), "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
@@ -1733,8 +1735,49 @@ ipcMain.handle("toolsPickCharts", async (e) => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: "Choose Quaver or StepMania charts", properties: ["openFile", "multiSelections"], filters: [{ name: "Charts", extensions: ["qua", "sm", "ssc"] }] });
   return r.canceled ? [] : r.filePaths;
 });
-ipcMain.handle("toolsConvert", async (_e, { files, od }) => {
+// ---------- new maps into lazer ----------
+// lazer has no Songs folder: it keeps maps in its own file store and only takes new ones as .osz
+// imports. So for lazer, new song folders are made in a temporary folder, zipped into .osz files
+// and handed to osu!lazer (a running lazer imports them; a closed one starts and imports them).
+function lazerExe() {
+  const la = process.env.LOCALAPPDATA;
+  const c = la ? [path.join(la, "osulazer", "current", "osu!.exe"), path.join(la, "osulazer", "osu!.exe")] : [];
+  return c.find((f) => fs.existsSync(f)) || null;
+}
+async function lazerStaging() {
+  const dir = path.join(app.getPath("temp"), "kits-mania-lazer-import", String(Date.now()));
+  await fs.promises.mkdir(dir, { recursive: true });
+  return dir;
+}
+async function importIntoLazer(folders) {
+  const osz = [];
+  for (const f of folders) {
+    const out = `${f}.osz`;
+    await maptools.zipFolder(f, out);
+    osz.push(out);
+  }
+  if (!osz.length) return { how: "none", files: [] };
+  const exe = lazerExe();
+  if (exe) {
+    try {
+      require("child_process").spawn(exe, osz, { detached: true, stdio: "ignore", windowsHide: false }).unref();
+      return { how: "lazer", files: osz };
+    } catch {}
+  }
+  // no lazer found where it's normally installed: open them with whatever opens .osz files
+  for (const f of osz) await shell.openPath(f);
+  return { how: "open", files: osz };
+}
+// lazer, when tosu is reading lazer or there's no stable Songs folder but lazer is installed
+function writeToLazer() {
   const songs = songsFolder();
+  if (osuIsLazer || (currentMap && currentMap.lazer)) return true;
+  return (!songs || !fs.existsSync(songs)) && !!lazerimport.findFolder(settings.lazerFolder);
+}
+
+ipcMain.handle("toolsConvert", async (_e, { files, od }) => {
+  const toLazer = writeToLazer();
+  const songs = toLazer ? await lazerStaging() : songsFolder();
   if (!songs || !fs.existsSync(songs)) throw new Error("The Songs folder isn't known yet. Open osu! with tosu running and hover a map.");
   const out = [];
   const folders = new Map();
@@ -1773,6 +1816,10 @@ ipcMain.handle("toolsConvert", async (_e, { files, od }) => {
       await fs.promises.writeFile(target, convert.toOsu(c, od != null && od !== "" && isFinite(+od) ? +od : null));
       out.push({ file: target, notes: c.notes.length, keys: c.keys });
     }
+  }
+  if (toLazer) {
+    const lazer = await importIntoLazer([...folders.values()]);
+    return { items: out, refreshed: null, lazer };
   }
   return { items: out, refreshed: out.some((x) => !x.skipped) ? await refreshOsu() : null };
 });

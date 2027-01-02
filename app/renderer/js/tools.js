@@ -302,9 +302,10 @@
     job(e.target, async () => {
       const files = await desk.toolsPickCharts();
       if (!files.length) return;
-      const { items, refreshed } = await desk.toolsConvert({ files, od: $("#convOD").value });
+      const { items, refreshed, lazer } = await desk.toolsConvert({ files, od: $("#convOD").value });
       const made = items.filter((x) => !x.skipped);
-      log(`Converted ${made.length} chart${made.length === 1 ? "" : "s"}: ${items.map((x) => (x.skipped ? `${esc(fname(x.file))} <span class="hint">(${esc(x.skipped)})</span>` : `${fileLine(x)} (${x.keys}K, ${x.notes} notes)`)).join(", ")}.${refreshNote(refreshed)}`, made.length ? "okline" : "err");
+      const lz = lazer && lazer.files.length ? ` Sent ${lazer.files.length} song${lazer.files.length === 1 ? "" : "s"} to osu!lazer to import${lazer.how === "open" ? " (opened the .osz files: osu!lazer wasn't found where it's normally installed)" : ""}. They show up in lazer's song select once it's imported them.` : "";
+      log(`Converted ${made.length} chart${made.length === 1 ? "" : "s"}: ${items.map((x) => (x.skipped ? `${esc(fname(x.file))} <span class="hint">(${esc(x.skipped)})</span>` : lazer ? `${esc(fname(x.file))} (${x.keys}K, ${x.notes} notes)` : `${fileLine(x)} (${x.keys}K, ${x.notes} notes)`)).join(", ")}.${lz || refreshNote(refreshed)}`, made.length ? "okline" : "err");
     })
   );
   $("#mapCard") && document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => ($("#mapCard").hidden = ["marathon", "meta", "convert"].includes(b.dataset.tab))));
