@@ -10,6 +10,13 @@
   <body>
     <aside class="side">
       <div class="brand"><img src="../assets/icon.png" alt="" /><div><b>Kits Mania Tools</b><span id="ver"></span></div></div>
+      <div class="modesw" id="modeSw" title="Which game every page shows">
+        <div class="seg" role="radiogroup" aria-label="Game mode">
+          <button role="radio" data-mode="mania" data-short="mania" class="on" aria-checked="true">osu!mania</button>
+          <button role="radio" data-mode="osu" data-short="std" aria-checked="false">osu!standard</button>
+        </div>
+        <label class="follow" title="Switch by itself to the mode of each play you finish"><input type="checkbox" id="modeFollow" checked /><i></i><span>Follow the game</span></label>
+      </div>
       <nav class="pages">
         <button data-page="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/></svg>Home</button>
         <button data-page="progress"><svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="m4 16 5-6 4 3 7-8"/></svg>Progress</button>
@@ -33,6 +40,7 @@
         </div></header>
         <main class="homegrid">
           <article class="card hover" id="hoverCard"></article>
+          <article class="card recent" id="recentCard" hidden></article>
           <article class="card last" id="lastCard"></article>
           <article class="card session" id="sessionCard"></article>
         </main>

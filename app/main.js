@@ -153,6 +153,9 @@ const DEFAULTS = {
   lnBarBounds: null,
   ffmpegPath: "",
   hubOnStart: true,
+  // the hub's mode switch: which game mode every hub page shows, and whether it follows your plays
+  hubMode: "mania", // "mania" | "osu"
+  hubModeFollow: true,
   theme: "lavender",
   baseTheme: "dark",
   // the overlay layout: the one in use, saved ones by name, and its name
@@ -732,7 +735,7 @@ ipcMain.handle("historyAdd", (_e, rec) => {
   return r;
 });
 ipcMain.handle("historyBest", (_e, checksum, rate, lazer) => history.best(checksum, rate, lazer, lazer ? null : localBest(checksum, rate)));
-ipcMain.handle("historySession", () => history.session());
+ipcMain.handle("historySession", (_e, mode) => history.session(mode === "osu" ? "osu" : "mania"));
 ipcMain.handle("historyAll", () => history.all());
 // the analysis overview: everything your saved plays say together, for a key mode and time range
 // Overall skills: worked out without blocking the app (overview.js keeps what it read on disk),
