@@ -73,14 +73,17 @@
     return out.subarray(0, outPos);
   }
 
-  function parseOsr(buffer) {
+  // opts.std: also read osu!standard replays (mode 0); their frames keep the cursor (x, y) and the
+  // key bits (M1=1 M2=2 K1=4 K2=8). Without it only osu!mania replays are read, as before.
+  function parseOsr(buffer, opts) {
+    const allowStd = !!(opts && opts.std);
     const bytes = new Uint8Array(buffer), r = new Reader(bytes);
     const mode = r.u8(), version = r.i32(), beatmapHash = r.string(), player = r.string(), replayHash = r.string();
     const counts = { n300: r.u16(), n100: r.u16(), n50: r.u16(), geki: r.u16(), katu: r.u16(), miss: r.u16() };
     const score = r.i32(), maxCombo = r.u16(), perfect = !!r.u8(), mods = r.u32(), lifeBar = r.string();
     const low = r.u32(), high = r.u32(), timestamp = high * 4294967296 + low;
     const compressedLength = r.i32();
-    if (mode !== 3) throw new Error("This replay is not osu!mania");
+    if (mode !== 3 && !(allowStd && mode === 0)) throw new Error("This replay is not osu!mania");
     if (compressedLength < 1 || r.p + compressedLength > bytes.length) throw new Error("Replay data is incomplete");
     const raw = lzmaDecompress(bytes.subarray(r.p, r.p + compressedLength));
     const text = new TextDecoder().decode(raw), frames = [];
@@ -94,11 +97,17 @@
       if (skippedInit < 2 && x === 256 && y === -500) { skippedInit++; continue; }
       if (frames.length && time < frames[frames.length - 1].time) continue;
       // osu!mania stores the pressed columns as a bit mask in x (z is unused and always 0)
-      frames.push({ time, keys: Math.round(x) >>> 0 });
+      if (mode === 0) frames.push({ time, x, y, keys: Math.round(keys) >>> 0 });
+      else frames.push({ time, keys: Math.round(x) >>> 0 });
     }
     if (!frames.length) throw new Error("The replay contains no usable key frames");
     const rate = mods & ((1 << 6) | (1 << 9)) ? 1.5 : mods & (1 << 8) ? 0.75 : 1;
     return { mode, version, beatmapHash, player, replayHash, counts, score, maxCombo, perfect, mods, lifeBar, timestamp, frames, rate };
+  }
+
+  // the frames of an osu!standard replay as StdCore.judge wants them: { t, x, y, keys }, t in map ms
+  function stdFrames(replay) {
+    return (replay && replay.frames || []).map(f => ({ t: f.time, x: f.x, y: f.y, keys: f.keys }));
   }
 
   function md5Hex(bytes) {
@@ -147,5 +156,5 @@
     return { hash: md5Hex(bytes), keys, notes, length, timing, sampleSet, title: metadata.TitleUnicode || metadata.Title || "Untitled", artist: metadata.ArtistUnicode || metadata.Artist || "Unknown artist", creator: metadata.Creator || "", version: metadata.Version || "", audio: general.AudioFilename || "", background: bg && bg[1] || "" };
   }
 
-  window.MFReplayCore = { parseOsr, parseMap, md5Hex, lzmaDecompress };
+  window.MFReplayCore = { parseOsr, parseMap, md5Hex, lzmaDecompress, stdFrames };
 })();

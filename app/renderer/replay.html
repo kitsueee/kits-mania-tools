@@ -45,7 +45,7 @@
             <label class="rangeField"><span>Music volume <output id="volumeOut">80%</output></span><input id="volume" type="range" min="0" max="100" step="1" value="80" /></label>
             <label class="fieldLabel" for="hitsoundSource">Hitsounds</label><select id="hitsoundSource"><option value="map">Map + skin (map's own sounds first)</option><option value="skin">Skin only</option></select>
             <label class="rangeField"><span>Hitsound volume <output id="hitsoundVolumeOut">60%</output></span><input id="hitsoundVolume" type="range" min="0" max="100" step="1" value="60" /></label>
-            <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label><label><input id="showCombo" type="checkbox" checked /> Combo</label><label><input id="showKeys" type="checkbox" checked /> Key overlay</label></div>
+            <div class="toggles"><label><input id="upscroll" type="checkbox" /> Upscroll</label><label><input id="showHud" type="checkbox" checked /> Score HUD</label><label><input id="showHits" type="checkbox" checked /> Key press glow</label><label><input id="showCombo" type="checkbox" checked /> Combo</label><label><input id="showKeys" type="checkbox" checked /> Key overlay</label><label title="osu!standard: where each click landed on its circle, filling in as the replay plays (in the video too)"><input id="showHeat" type="checkbox" /> Click heatmap</label></div>
           </section>
           <section class="panel compact">
             <h2>Video export</h2>
@@ -67,6 +67,8 @@
     <script src="js/vendor/mp4-muxer.js"></script>
     <script src="js/vendor/webm-muxer.js"></script>
     <script src="js/replay-core.js"></script>
+    <script src="js/stdcore.js"></script>
+    <script src="js/replay-std.js"></script>
     <script src="js/replay.js"></script>
   </body>
 </html>
