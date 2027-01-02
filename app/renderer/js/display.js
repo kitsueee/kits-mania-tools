@@ -1642,6 +1642,31 @@
     const name = /^\d/.test(d.label) ? `${d.label} dan` : d.label;
     return d.ln ? `LN ${name}` : name;
   }
+  // the map's playstyle, as one label: the dan calculator's skill (MinaCalc), or, when there isn't
+  // one (no dan for this key count, dans off, still loading), the pattern the map has most of
+  const MANIA_PAT_STYLE = { stream: "Stream", jumpstream: "Jumpstream", handstream: "Handstream", jack: "Jacks", chordjack: "Chordjack", ln: "LN" };
+  function skillInfo(tiles) {
+    const known = (tiles || []).filter((t) => SKILLS[t.id]);
+    if (!known.length) return null;
+    const ln = known.every((t) => t.id.startsWith("ln"));
+    if (SEVEN_K_LN.every((id) => known.some((t) => t.id === id))) return { name: "LN All-round", color: SKILLS.lnhybrid[1] };
+    const name = known.map((t) => (SKILL_TAGS[t.tags && t.tags[0]] ? `${SKILLS[t.id][0]} (${SKILL_TAGS[t.tags[0]]})` : SKILLS[t.id][0])).join("/");
+    return { name: `${ln ? "LN " : ""}${name}`, color: SKILLS[known[0].id][1] };
+  }
+  function maniaStyle() {
+    const dd = st.dan && st.dan.data;
+    const sk = dd && skillInfo(dd.tiles);
+    if (sk) return sk;
+    const c = patternCounts();
+    if (!c) return null;
+    const total = Object.values(c).reduce((a, b) => a + b, 0);
+    if (!total) return null;
+    const top = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+    if (c[top] / total < 0.4) return { name: "Hybrid", color: "#9aa3b5" };
+    const col = { stream: SKILLS.stream[1], jumpstream: SKILLS.stamina[1], handstream: SKILLS.speed[1], jack: SKILLS.jack[1], chordjack: SKILLS.jack[1], ln: SKILLS.lngeneral[1] };
+    return { name: MANIA_PAT_STYLE[top] || "Hybrid", color: col[top] || "#9aa3b5" };
+  }
+  const styleChip = (x) => (x ? `<span class="skill" style="color:${x.color}">${esc(x.name)}</span>` : "");
   function skillHTML(tiles) {
     const known = (tiles || []).filter((t) => SKILLS[t.id]);
     if (!known.length) return "";
@@ -1677,6 +1702,12 @@
   }
 
   function danHTML(keys) {
+    const h = danRowHTML(keys);
+    if (/class="skill"/.test(h) || (st.dan && st.dan.loading)) return h;
+    const x = maniaStyle();
+    return x ? `${h}<div class="danmeta">${styleChip(x)}</div>` : h;
+  }
+  function danRowHTML(keys) {
     if (!settings.showDan || !st.dan) return "";
     if (st.dan.none) return `<div class="danmeta">No dan with Invert or Hold Off</div>`;
     if (st.dan.loading) return `<div class="danrow"><span class="dan wait">…</span></div>`;
@@ -2003,7 +2034,7 @@
       <div class="kc-top"><span class="kc-client">${client}</span>${state ? `<span class="kc-state">${state}${who ? ` as <b>${esc(who)}</b>` : ""}</span>` : ""}</div>
       ${settings.title && bm.title ? `<div class="kc-title">${esc(bm.title)}</div>` : ""}
       ${sub ? `<div class="kc-sub">${sub}</div>` : ""}
-      <div class="kc-mid"><div class="kc-skill">${dn ? skillHTML(dn.tiles) : ""}${svName() ? `<div class="kc-sv">${esc(svName())}</div>` : ""}</div>${right}</div>
+      <div class="kc-mid"><div class="kc-skill">${(dn && skillHTML(dn.tiles)) || styleChip(maniaStyle())}${svName() ? `<div class="kc-sv">${esc(svName())}</div>` : ""}</div>${right}</div>
       <div class="kc-hands">${hand("LEFT HAND", L, "left")}${hand("RIGHT HAND", R, "right")}</div>
       <div class="kc-cols">${cols}</div>
     </div>`;
@@ -2501,6 +2532,7 @@
       dan: dd && dd.dan ? md(danName(dd.dan)) : "",
       lns: lnStats ? `${lnStats.count} (${lnStats.ratio.toFixed(1)}%)` : "",
       lnratio: lnStats ? `${lnStats.ratio.toFixed(1)}%` : "",
+      style: (() => { const y = maniaStyle(); return y ? md(y.name) : ""; })(),
       pauses: settings.showPauses !== false && pauseInfo() ? pauseInfo().text : "",
       patterns: (() => { const b = settings.showPatterns !== false && playBreakdown(); return b && b.patterns.length ? b.patterns.map((p) => `${p.label.toLowerCase()} ${p.acc.toFixed(2)}%`).join(" · ") : ""; })(),
       multi: (() => { const m = multiStandings(x.d); return m ? `${m.text} — ${m.others.slice(0, 10).map((p) => `${p.place}. ${md(p.name)} ${p.score.toLocaleString("en-US")}${p.accuracy != null ? ` (${p.accuracy.toFixed(2)}%)` : ""}${p.failed ? " (failed)" : ""}`).join(" · ")}` : ""; })(),
@@ -2589,7 +2621,7 @@
     else {
       const at = Math.floor(Date.now() / 1000);
       f = {
-        title: settings.discordLink !== false ? "[Example Song](<https://osu.ppy.sh/beatmapsets/1#mania/1>)" : "Example Song", url: "https://osu.ppy.sh/beatmapsets/1#mania/1", artist: "Some Artist", diff: "4K Insane", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
+        title: settings.discordLink !== false ? "[Example Song](<https://osu.ppy.sh/beatmapsets/1#mania/1>)" : "Example Song", url: "https://osu.ppy.sh/beatmapsets/1#mania/1", artist: "Some Artist", diff: "4K Insane", style: "Stream (Chordstream)", mapper: "a mapper", keys: "4K", mods: "+1.2x", rate: "1.2x", lns: "128", lnratio: "24.6%",
         player: "you", acc: "97.42%", grade: "S", pp: "412pp", fc: "431pp", ss: "478pp", stars: "6.21★", dan: "delta", msd: "27.58", ratio: "4.3:1",
         left: "97.20%", right: "97.65%", marv: "1791", perf: "413", great: "94", good: "26", bad: "8", miss: "13",
         judgements: "MARV 1791 / PERF 413 / GREAT 94 / GOOD 26 / BAD 8 / MISS 13", pauses: "1 pause · 4s", patterns: "streams 99.05% · jumpstream 98.32% · handstream 97.60% · jacks 97.10% · chordjacks 96.88% · ln 96.40%", loved: "♥ Loved", status: "loved", cleared: "✅ CLEARED", pb: "🏆 New PB (+0.42%)", multi: "2nd of 6 — 1. someone 912,345 (97.12%) · 3. another 850,120 (95.40%)",
@@ -2684,6 +2716,7 @@
       sectionScale: SECTION_GRADIENT,
       multi: multiStandings(x.d),
       skill,
+      style: maniaStyle(),
       msd: dd && dd.msd != null ? dd.msd : null,
       msdName: `${dd && dd.msdLn ? "LN " : ""}${k >= 6 && k <= 8 ? "Prism" : "MSD"}`,
       overall: g,
@@ -2876,7 +2909,7 @@
   function stdMapInfo(text) {
     try {
       const part = text.split(/\[HitObjects\]/)[1] || "";
-      let first = null, last = null, n = 0;
+      let first = null, last = null, n = 0, style = null;
       for (const line of part.split(/\r?\n/)) {
         if (/^\s*\[/.test(line)) break;
         const f = line.split(",");
@@ -2892,9 +2925,10 @@
         try {
           const m = StdCore.parse(text);
           if (m && m.objects && m.objects.length) last = Math.max(last || 0, ...m.objects.map((o) => o.end != null ? o.end : o.t));
+          if (m && window.StdStyle) style = StdStyle.classify(m, text);
         } catch {}
       }
-      return { first, last, objects: n };
+      return { first, last, objects: n, style };
     } catch {
       return null;
     }
@@ -2986,9 +3020,16 @@
     if (!parts.length && !rest.length) return "";
     return `<div class="pp">${parts.join("")}<span class="pprest">${rest.join(" · ")}</span></div>`;
   }
+  // the map's playstyle (StdStyle), once the map has been read
+  function stdStyle() {
+    const S = st.S;
+    const x = S.map && S.mapFor === st.checksum ? S.map.style : null;
+    return x && x.main ? { name: x.label, color: x.color } : null;
+  }
   function stdMapLine(ms) {
     const f = (v) => (v == null ? "–" : +v.toFixed(1));
-    const bits = [`CS <span class="v">${f(ms.cs)}</span>`, `AR <span class="v">${f(ms.ar)}</span>`, `OD <span class="v">${f(ms.od)}</span>`, `HP <span class="v">${f(ms.hp)}</span>`];
+    const sty = stdStyle();
+    const bits = [...(sty ? [styleChip(sty)] : []), `CS <span class="v">${f(ms.cs)}</span>`, `AR <span class="v">${f(ms.ar)}</span>`, `OD <span class="v">${f(ms.od)}</span>`, `HP <span class="v">${f(ms.hp)}</span>`];
     if (ms.bpm) bits.push(`<span class="v">${Math.round(ms.bpm)}</span> BPM`);
     return `<div class="stdmap">${bits.join(" · ")}</div>`;
   }
@@ -3020,7 +3061,7 @@
       <div class="kc-top"><span class="kc-client">${client}</span>${state ? `<span class="kc-state">${state}${who ? ` as <b>${esc(who)}</b>` : ""}</span>` : ""}</div>
       ${settings.title && bm.title ? `<div class="kc-title">${esc(bm.title)}</div>` : ""}
       ${sub ? `<div class="kc-sub">${sub}</div>` : ""}
-      <div class="kc-mid"><div class="kc-skill"><div class="kc-stdmap">CS ${f(ms.cs)} · AR ${f(ms.ar)} · OD ${f(ms.od)}</div>${g ? `<div class="kc-stdmap">UR <b>${g.ur != null ? g.ur.toFixed(0) : "–"}</b> · ${fmtMs(g.mean)}</div>` : ""}</div>
+      <div class="kc-mid"><div class="kc-skill">${styleChip(stdStyle())}<div class="kc-stdmap">CS ${f(ms.cs)} · AR ${f(ms.ar)} · OD ${f(ms.od)}</div>${g ? `<div class="kc-stdmap">UR <b>${g.ur != null ? g.ur.toFixed(0) : "–"}</b> · ${fmtMs(g.mean)}</div>` : ""}</div>
         <div class="kc-msd"><b>${ms.stars != null ? ms.stars.toFixed(2) : "–"}</b><small>STARS</small></div>${grade}</div>
       <div class="kc-hands">${hand("ACCURACY", g && g.acc != null ? `${fmtAcc(g.acc)}%` : "–", "left")}${settings.showPP !== false ? hand(g && g.pp.fc != null && !g.results ? `PP · FC ${Math.round(g.pp.fc)}` : "PP", g && g.pp.now != null ? Math.round(g.pp.now).toLocaleString() : "–", "right") : ""}</div>
       ${g ? `<div class="kc-cols">${cols}<div class="kc-col"><b>${(comboNow || 0).toLocaleString()}x</b><small>${g.results ? "MAX" : `MAX ${g.maxCombo}`}</small></div></div>${stdErrBar(g, ms, true)}<div class="kc-keys">${stdKeysHTML("kc-key")}</div>${g.results && st.S.exact ? `<div class="kc-heat">${stdHeatSVG(96)}</div>` : ""}` : ""}
@@ -3063,6 +3104,7 @@
         failed: false,
         pauses: st.pauses ? st.pauses.count : 0,
       };
+      if (stdStyle()) rec.style = stdStyle().name; // the map's playstyle (StdStyle)
       const r = await desk.historyAdd(rec);
       st.pbResult = { at: endedAt, info: r.pb };
       st.session = r.session;
@@ -3103,6 +3145,7 @@
       ur: g ? g.ur : null,
       mean: g ? g.mean : null,
       stats: { cs: ms.cs, ar: ms.ar, od: ms.od, hp: ms.hp },
+      style: stdStyle(),
       keys: stdPerKey().filter((p, i) => i < 2 || p.n || p.hits).map((p) => ({ label: p.label, n: p.n, acc: p.acc, hits: p.hits, exact: p.exact })),
       heat: st.S.exact ? stdHeatSVG(110, true) : null,
       pauses: settings.showPauses !== false ? pauseInfo() : null,
@@ -3130,7 +3173,7 @@
       mapper: md(bm.mapper || ""), keys: "", mods: modList ? `+${modList}` : "", rate: m.rate && m.rate !== 1 ? `${m.rate}x` : "",
       player: md(playerName(d)), acc: g ? `${fmtAcc(g.acc)}%` : "", grade: g && g.grade ? g.grade : "",
       pp: g && g.pp.now != null ? `${Math.round(g.pp.now)}pp` : "", fc: g && g.pp.fc != null ? `${Math.round(g.pp.fc)}pp` : "", ss: "",
-      stars: ms.stars != null ? `${ms.stars.toFixed(2)}★` : "", dan: "", msd: "", lns: "", lnratio: "", patterns: "", lnrelease: "", lnleft: "", lnright: "", lnfingers: "", ratio: "", left: "", right: "",
+      stars: ms.stars != null ? `${ms.stars.toFixed(2)}★` : "", style: stdStyle() ? md(stdStyle().name) : "", dan: "", msd: "", lns: "", lnratio: "", patterns: "", lnrelease: "", lnleft: "", lnright: "", lnfingers: "", ratio: "", left: "", right: "",
       pauses: settings.showPauses !== false && pauseInfo() ? pauseInfo().text : "",
       multi: (() => { const mm = multiStandings(d); return mm ? `${mm.text} — ${mm.others.slice(0, 10).map((p) => `${p.place}. ${md(p.name)} ${p.score.toLocaleString("en-US")}${p.accuracy != null ? ` (${p.accuracy.toFixed(2)}%)` : ""}`).join(" · ")}` : ""; })(),
       combo: g ? `${g.maxCombo}x${ms.maxCombo ? `/${ms.maxCombo}x` : ""}` : "",
@@ -3147,6 +3190,7 @@
     const f = stdDiscordFields();
     let tpl = userTemplate();
     if (!/\{stars\}/.test(tpl)) tpl = tpl.replace(/\{pp\}/, "{pp} · {stars}");
+    if (f.style && !/\{style\}/.test(tpl)) tpl = tpl.replace(/\{stars\}/, "{stars} · {style}");
     if (!/\{combo\}/.test(tpl)) tpl = /\{acc\}[^\n]*/.test(tpl) ? tpl.replace(/(\{acc\}[^\n]*)/, "$1\n{judgements} · {combo} · {ur}") : tpl + "\n{judgements} · {combo} · {ur}";
     if (settings.showPauses !== false && !/\{pauses\}/.test(tpl)) tpl += "\nPaused: {pauses}";
     if (f.loved && !/\{(loved|status)\}/.test(tpl)) tpl = tpl.replace(/^([^\n]*)/, "$1 · {loved}");

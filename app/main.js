@@ -72,7 +72,7 @@ async function fetchRelease(agent) {
 }
 // the app was called Kits Mania Tools until 2.3: its data (settings, history, plays, the replay
 // vault, the window's local storage) stays in that folder, so nothing is lost with the new name
-try { app.setPath("userData", path.join(app.getPath("appData"), "Kits Mania Tools")); } catch {}
+if (!app.commandLine.hasSwitch("user-data-dir")) try { app.setPath("userData", path.join(app.getPath("appData"), "Kits Mania Tools")); } catch {}
 // an install updated from before the rename still has "Kits Mania Tools.exe" (your shortcuts point
 // at it) next to the new "Kits Rhythm Game Tools.exe": it hands over to the new one
 if (app.isPackaged && process.platform === "win32" && /^kits mania tools\.exe$/i.test(path.basename(process.execPath)) && !process.argv.some((a) => a.startsWith("--kmt-"))) {
@@ -973,6 +973,29 @@ async function mapFileFor(checksum) {
   } catch {}
   return null;
 }
+// the playstyle of osu!standard maps ("Jumps", "Streams / Tech", ...: stdstyle.js), by checksum,
+// for the pages that list saved plays: { [checksum]: { name, color } }. Each map is read once.
+const StdStyle = require("./renderer/js/stdstyle.js");
+ipcMain.handle("stdStyles", async (_e, list) => {
+  const out = {};
+  let idx = null;
+  try {
+    idx = JSON.parse(await fs.promises.readFile(path.join(app.getPath("userData"), "beatmap-index.json"), "utf8")).entries || null;
+  } catch {}
+  const want = [...new Set((Array.isArray(list) ? list : []).map((c) => String(c || "").toLowerCase()).filter((c) => /^[0-9a-f]{32}$/.test(c)))].slice(0, 3000);
+  for (const cs of want) {
+    try {
+      let r = StdStyle.cached(cs);
+      if (r === undefined) {
+        const f = (idx && idx[cs] && fs.existsSync(idx[cs]) ? idx[cs] : null) || (await mapFileFor(cs));
+        if (!f) continue;
+        r = StdStyle.fromText(await fs.promises.readFile(f, "utf8"), cs, StdCore);
+      }
+      if (r && r.main) out[cs] = { name: r.label, color: r.color };
+    } catch {}
+  }
+  return out;
+});
 ipcMain.handle("vaultInfo", () => ({ on: settings.replayVault !== false, dir: vaultRoot(), isDefault: !settings.replayVaultDir }));
 ipcMain.handle("vaultOpen", async () => {
   const dir = vaultRoot();

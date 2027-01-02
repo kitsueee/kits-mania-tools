@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("desk", {
   downloadTosu: () => ipcRenderer.invoke("downloadTosu"),
   startTosu: () => ipcRenderer.send("startTosu"),
   dan: (req) => ipcRenderer.invoke("dan", req),
+  stdStyles: (checksums) => ipcRenderer.invoke("stdStyles", checksums),
   pp: (req) => ipcRenderer.invoke("pp", req),
   skillTimeline: (req) => ipcRenderer.invoke("skillTimeline", req),
   copyScore: (text, banner) => ipcRenderer.invoke("copyScore", text, banner),
