@@ -5,7 +5,7 @@
   const esc = (t) => String(t == null ? "" : t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const pct = (a, d = 2) => (a == null || !isFinite(a) ? "–" : `${a.toFixed(d)}%`);
   const desk = window.desk;
-  const PAGE_SRC = { progress: "progress.html", library: "library.html", music: "music.html", tools: "tools.html", replay: "replay.html", settings: "index.html?settingsOnly=1&hub=1", report: "report.html", skills: "overview.html?hub=1" };
+  const PAGE_SRC = { progress: "progress.html", library: "library.html", music: "music.html", tools: "tools.html", replay: "replay.html", videos: "videos.html", settings: "index.html?settingsOnly=1&hub=1", report: "report.html", skills: "overview.html?hub=1" };
   const PAT = { stream: ["Streams", "#338ced"], jumpstream: ["Jumpstream", "#e76624"], handstream: ["Handstream", "#0aac23"], jack: ["Jacks", "#00a888"], chordjack: ["Chordjacks", "#d28e05"], ln: ["LN", "#e24d8b"] };
   const CODE = { s: "stream", j: "jumpstream", h: "handstream", k: "jack", c: "chordjack", l: "ln", chord: "jumpstream" };
   let all = [], lastAt = null, analysisAt = null;
@@ -341,9 +341,9 @@
     const busy = ["waiting", "rendering", "sending"].includes(v.state);
     if (!busy && Date.now() - v.at > 60000) return "";
     const pct = v.state === "rendering" && v.pct > 0 ? ` ${Math.round(v.pct * 100)}%` : "";
-    const what = v.state === "waiting" ? "Replay video: after this map" : v.state === "rendering" ? `Rendering replay video${pct}` : v.state === "sending" ? "Sending replay video…" : v.state === "sent" ? "Replay video sent" : v.state === "skipped" ? "Replay video too big: skipped" : "Replay video failed";
+    const what = v.state === "waiting" ? "Replay video: after this map" : v.state === "rendering" ? `Rendering replay video${pct}` : v.state === "sending" ? "Sending replay video…" : v.state === "sent" ? "Replay video sent" : v.state === "saved" ? `Dan clear video saved <a data-go="videos">watch</a>` : v.state === "skipped" ? "Replay video too big: skipped" : "Replay video failed";
     const more = v.queued ? ` (+${v.queued} more)` : "";
-    return `<div class="vrow" title="${esc(`${v.title || ""}${v.text ? ` · ${v.text}` : ""}`)}"><i class="${busy ? "warn" : v.state === "sent" ? "ok" : "bad"}"></i><span>${what}${more}</span>${v.state === "rendering" ? `<b class="vbar"><u style="width:${Math.round((v.pct || 0) * 100)}%"></u></b>` : ""}</div>`;
+    return `<div class="vrow" title="${esc(`${v.title || ""}${v.text ? ` · ${v.text}` : ""}`)}"><i class="${busy ? "warn" : v.state === "sent" || v.state === "saved" ? "ok" : "bad"}"></i><span>${what}${more}</span>${v.state === "rendering" ? `<b class="vbar"><u style="width:${Math.round((v.pct || 0) * 100)}%"></u></b>` : ""}</div>`;
   }
   function showStatus() {
     const row = (cls, text) => `<div><i class="${cls}"></i><span>${text}</span></div>`;
@@ -383,7 +383,7 @@
 
   // ---------- command palette (Ctrl+K) ----------
   const ACTIONS = [
-    ["Home", "page", "home"], ["Progress", "page", "progress"], ["Analysis of the last play", "page", "analysis"], ["Library: find maps by MSD and pattern", "page", "library"], ["Practice planner", "page", "library"], ["Music", "page", "music"], ["Map tools", "page", "tools"], ["Replay renderer", "page", "replay"], ["Settings", "page", "settings"],
+    ["Home", "page", "home"], ["Progress", "page", "progress"], ["Analysis of the last play", "page", "analysis"], ["Library: find maps by MSD and pattern", "page", "library"], ["Practice planner", "page", "library"], ["Music", "page", "music"], ["Map tools", "page", "tools"], ["Replay renderer", "page", "replay"], ["Videos: your dan clear videos", "page", "videos"], ["Settings", "page", "settings"],
     ["Switch to osu!standard", "mode", "osu"], ["Switch to osu!mania", "mode", "mania"], ["Follow the game: switch mode by itself after each play (on / off)", "mode", "follow"],
     ["Settings: Counter (what the overlay shows)", "pane", "counter"], ["Settings: Look (window, background, size, theme)", "pane", "look"], ["Settings: Windows (in-game overlay, LN window)", "pane", "windows"], ["Settings: Discord", "pane", "discord"], ["Settings: Progress & tools", "pane", "progress"], ["Settings: Connections (tosu, Hashi)", "pane", "connections"], ["Settings: Updates", "pane", "updates"],
     ["Copy score", "cmd", "copyScore"], ["Send score to Discord", "cmd", "postDiscordMain"], ["Show the overlay", "cmd", "showOverlay"], ["Switch window / overlay mode", "cmd", "toggleMode"],

@@ -592,5 +592,5 @@ body.is-std #playbar { display: none; }
 #vidpill.on { display: flex; }
 #vidpill b { display: block; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
 #vidpill u { display: block; height: 100%; background: var(--accent, #8f93e6); transition: width 0.3s; }
-#vidpill.sent span { color: #7ee29a; }
+#vidpill.sent span, #vidpill.saved span { color: #7ee29a; }
 #vidpill.failed span, #vidpill.skipped span { color: #ff8a8a; }

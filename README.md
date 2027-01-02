@@ -9,7 +9,7 @@ It runs on its own; it doesn't need Hashi. On Windows it downloads and starts to
 - **osu!standard support:** a standard overlay with accuracy, pp, combo, UR, a hit error bar and **per-key accuracy** (K1 / K2 / M1 / M2), live during the play and exact from the replay afterwards; the **click heatmap** (where on the circle you hit) on the results screen, the Discord image and the Analysis page; standard plays in Home, Progress and Overall skills; standard replays in the renderer with your skin
 - **One mode switch** (osu!mania / osu!standard) for every hub page, following the mode you last played
 - **Playstyles** for every map: Jumps, Streams, Bursts, Alt, Tech, Speed, Slider-heavy and more for standard; the skill for mania
-- **Replay videos to Discord:** plays over an accuracy, pp or combo you set are rendered and posted, fitted to a file size you choose
+- **Replay videos to Discord:** plays over an accuracy, pp or combo you set are rendered and posted, fitted to a file size you choose; **dan clears** can be saved as videos and watched in the hub's Videos page
 - **Auto deafen** in Discord late in a map while you're on pace, like Mega Hack in Geometry Dash
 - **SV rating** for mania maps, counted in the accuracy prediction
 - **Import all your old plays**, mania and standard, from osu!'s local scores
@@ -191,7 +191,8 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 - Optional session summary posted when you close the app
 - The song name links to the map's osu! page (which has the osu!direct button)
 
-- **Replay videos:** Settings → Discord → Replay videos renders the replay of a play over the accuracy, pp or combo you set and posts the video to the webhook. Set the **largest file** Discord takes (10 MB normally; 50 MB or 100 MB on boosted servers): the video's quality, size and frame rate are picked to fit, and a play too long to fit gets a text line instead. Videos are made in the background while you're in the menus
+- **Replay videos:** Settings → Discord → Replay videos renders the replay of a play over the accuracy, pp or combo you set and posts the video to the webhook. They use your skin in osu! and its scroll speed (or the renderer's skin). Set the **largest file** Discord takes (10 MB normally; 50 MB or 100 MB on boosted servers): the video's quality, size and frame rate are picked to fit, and a play too long to fit gets a text line instead. Videos are made in the background while you're in the menus
+- **Dan clear videos:** Settings → Discord → Dan clear videos saves a video of every dan you clear (no pauses, 96% or more) in a Videos folder, at 720p, 1080p or 1440p. Watch them in the hub's **Videos** page, newest first. While a video is made or sent, the overlay's corner, the hub's sidebar and the tray tooltip show its progress
 - **Auto deafen:** presses Discord's Toggle Deafen keybind late in a map while you're on pace for a full combo or an accuracy you pick, and again when the map ends or you fail, quit or restart (Settings → Discord). Optionally only on maps longer than a few seconds or at a star rating or higher. Set the same keybind in Discord → Settings → Keybinds
 
 ### Replay renderer
@@ -281,7 +282,7 @@ Turn it on in **Settings → Windows → LN release window**, choose a style, th
 
 ## Replay renderer
 
-Open **Replay renderer** in the hub. Choose the folder osu! exports replays to (F2 on the results screen, or a score's replay menu) to browse saved `.osr` files, or press **Load latest**. The renderer finds the matching beatmap in the Songs folder next to it (or choose a `.osu` file or Songs folder yourself) and uses the skin osu! has open through tosu (or choose a skin folder). Set the scroll speed with osu!'s 1–40 values, pick the hitsound source and volumes, then play, seek, or export a video. Map background images aren't included in renders.
+Open **Replay renderer** in the hub. Choose the folder osu! exports replays to (F2 on the results screen, or a score's replay menu) to browse saved `.osr` files, or press **Load latest**. The renderer finds the matching beatmap in the Songs folder next to it (or choose a `.osu` file or Songs folder yourself) and uses the skin osu! has open through tosu (or choose a skin folder). The scroll speed and direction start at osu!'s own (from tosu); change the speed with osu!'s 1–40 values, pick the hitsound source and volumes, then play, seek, or export a video. Map background images aren't included in renders.
 
 ## Run from source
 

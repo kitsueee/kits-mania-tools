@@ -111,7 +111,12 @@ const DEFAULTS = {
   deafenStarsOn: false,
   deafenStars: 5,
   stdAutoF2: true,
-  discordVideoSkin: "game", // replay videos: osu!'s current skin, or the one picked in the renderer // standard on stable: press F2 on the results screen when osu! kept no replay
+  discordVideoSkin: "game",
+  // dan clears: a video of each one, kept in a folder and listed in the hub's Videos page
+  danVideos: false,
+  danVideoRes: "1080",
+  danVideoFps: "60",
+  danVideoDir: "", // replay videos: osu!'s current skin, or the one picked in the renderer // standard on stable: press F2 on the results screen when osu! kept no replay
   deafenKey: "Ctrl+Alt+Shift+End", // the same combo as Discord's Settings → Keybinds → Toggle Deafen
   deafenAt: 70, // % of the map
   deafenPace: "fc", // ss | fc | pb | acc
@@ -609,7 +614,7 @@ function setClickThrough(on) {
 // Settings. The pages load inside it as frames (the preload runs in each), so main's events go to
 // every frame in it ----------
 let hubWin = null, hoverInfo = null;
-const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "skills", "tools", "replay", "settings", "report"];
+const HUB_PAGES = ["home", "progress", "library", "music", "analysis", "skills", "tools", "replay", "videos", "settings", "report"];
 function hubSend(channel, ...args) {
   if (!hubWin || hubWin.isDestroyed()) return;
   try {
@@ -3335,7 +3340,9 @@ async function autoVideoReplay(at, file, rec) {
     if (!autoVideo.fresh.has(at)) return;
     autoVideo.fresh.delete(at);
     const url = String(settings.discordWebhook || "").trim();
-    if (!settings.discordVideo || !WEBHOOK.test(url) || !rec || rec.partial || rec.failed) return;
+    const toDiscord = !!settings.discordVideo && WEBHOOK.test(url);
+    const toFolder = !!settings.danVideos && !!(rec && rec.cleared);
+    if ((!toDiscord && !toFolder) || !rec || rec.partial || rec.failed) return;
     const bytes = await fs.promises.readFile(file);
     const h = osrInfo(bytes);
     if (!h || h.hash !== String(rec.checksum || "").toLowerCase()) return;
@@ -3343,9 +3350,9 @@ async function autoVideoReplay(at, file, rec) {
     const me = osuGame && osuGame.player;
     if (me && h.player && h.player.toLowerCase() !== String(me).toLowerCase()) return;
     const combo = rec.maxCombo != null ? rec.maxCombo : h.maxCombo;
-    if (!videoQualifies(rec, combo)) return;
-    if (autoVideo.queue.length >= 5) return; // a backlog that long: skip, rather than hours of rendering
-    autoVideo.queue.push({ at, file, rec, combo, bytes, added: Date.now() });
+    // a dan clear is kept in the Videos folder; a play over the limits goes to Discord
+    if (toFolder && autoVideo.queue.length < 8) autoVideo.queue.push({ at, file, rec, combo, bytes, added: Date.now(), kind: "save" });
+    if (toDiscord && videoQualifies(rec, combo) && autoVideo.queue.length < 8) autoVideo.queue.push({ at, file, rec, combo, bytes, added: Date.now() });
     runAutoVideos();
   } catch (e) {
     console.warn("replay video", at, e && e.message);
@@ -3379,11 +3386,13 @@ async function runAutoVideos() {
       if (hoverInfo && hoverInfo.state === 2) videoStatus({ state: "waiting", title: videoTitle(autoVideo.queue[0].rec), pct: 0, text: "waiting for the map to end" });
       while (hoverInfo && hoverInfo.state === 2) await new Promise((r) => setTimeout(r, 5000));
       const job = autoVideo.queue.shift();
-      if (Date.now() - job.added > 2 * 3600 * 1000 || !settings.discordVideo) continue;
+      if (Date.now() - job.added > 2 * 3600 * 1000 || !(job.kind === "save" ? settings.danVideos : settings.discordVideo)) continue;
       videoStatus({ state: "rendering", title: videoTitle(job.rec), pct: 0, text: "Preparing…" });
       const r = await renderAutoVideo(job).catch((e) => ({ ok: false, error: e && e.message }));
-      videoStatus({ state: r.ok ? "sent" : r.note ? "skipped" : "failed", title: videoTitle(job.rec), pct: 1, text: r.ok ? "sent to Discord" : r.note ? "too big for the size limit: a note was sent instead" : `not sent: ${String(r.error || "").slice(0, 80)}` });
-      console.log(`replay video ${job.at}: ${r.ok ? "sent" : "not sent"}${r.note ? ` (${r.note})` : ""}${r.error ? ` (${r.error})` : ""}`);
+      if (job.kind === "save") videoStatus({ state: r.ok ? "saved" : "failed", title: videoTitle(job.rec), pct: 1, text: r.ok ? "saved to Videos" : `not saved: ${String(r.error || "").slice(0, 80)}` });
+      else videoStatus({ state: r.ok ? "sent" : r.note ? "skipped" : "failed", title: videoTitle(job.rec), pct: 1, text: r.ok ? "sent to Discord" : r.note ? "too big for the size limit: a note was sent instead" : `not sent: ${String(r.error || "").slice(0, 80)}` });
+      if (job.kind === "save" && r.ok) hubSend("videosChanged");
+      console.log(`replay video ${job.at}: ${r.ok ? (job.kind === "save" ? "saved" : "sent") : job.kind === "save" ? "not saved" : "not sent"}${r.note ? ` (${r.note})` : ""}${r.error ? ` (${r.error})` : ""}`);
     }
   } finally {
     autoVideo.running = false;
@@ -3416,9 +3425,12 @@ async function postVideoToWebhook(buf, name, text) {
 // try (autoVideoResult), which is answered with another, smaller try or the end
 function renderAutoVideo(job) {
   return new Promise((resolve) => {
-    const maxMB = videoMaxMB(), limit = maxMB * 1000 * 1000; // MB as Discord counts them, or a little under
-    const res = ["360", "480", "720", "1080"].includes(String(settings.discordVideoRes)) ? +settings.discordVideoRes : 720;
-    const fps = String(settings.discordVideoFps) === "30" ? 30 : 60;
+    const save = job.kind === "save";
+    // a video kept in the folder has no size limit (the bitrate is capped by quality instead)
+    const maxMB = save ? 4000 : videoMaxMB(), limit = maxMB * 1000 * 1000; // MB as Discord counts them, or a little under
+    const resSet = save ? settings.danVideoRes : settings.discordVideoRes, fpsSet = save ? settings.danVideoFps : settings.discordVideoFps;
+    const res = ["360", "480", "720", "1080", "1440"].includes(String(resSet)) ? +resSet : save ? 1080 : 720;
+    const fps = String(fpsSet) === "30" ? 30 : 60;
     let w = null, done = false, tries = 0;
     const text = videoText(job.rec, job.combo);
     const finish = (r) => {
@@ -3456,6 +3468,15 @@ function renderAutoVideo(job) {
         const info = `${(buf.length / 1048576).toFixed(2)} MB, ${r.width}x${r.height} ${r.fps}fps, ${Math.round(r.bitrate / 1000)} kbps video, ${Math.round(r.duration)}s`;
         const again = (k, over) => ({ retry: { scale: (r.scale || 1) * k, over, rung: r.rung } });
         console.log(`replay video ${job.at}: try ${tries}: ${info}`);
+        if (save) {
+          try {
+            const file = await saveVideoFile(job, buf, r.container === "webm" ? "webm" : "mp4", r);
+            finish({ ok: true, note: `${info} → ${path.basename(file)}` });
+          } catch (e) {
+            finish({ ok: false, error: e && e.message });
+          }
+          return null;
+        }
         if (buf.length > limit) {
           if (tries < 3) return again(Math.min(0.9, (limit / buf.length) * 0.95), buf.length / limit);
           await skipNote(`it would be over ${maxMB} MB`);
@@ -3491,6 +3512,53 @@ function renderAutoVideo(job) {
       .catch((e) => finish({ ok: false, error: e && e.message }));
   });
 }
+// ---------- the Videos folder: dan clears (and any video the app keeps) ----------
+const videosDir = () => path.resolve(String(settings.danVideoDir || path.join(app.getPath("userData"), "Videos")));
+async function saveVideoFile(job, buf, ext, r) {
+  const rec = job.rec, d = new Date(rec.at), p2 = (n) => String(n).padStart(2, "0");
+  const when = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}-${p2(d.getMinutes())}`;
+  const acc = rec.acc != null && isFinite(rec.acc) ? ` ${(+rec.acc).toFixed(2)}%` : "";
+  const base = holdsMod.safeName(`${when} ${rec.version || rec.title || "replay"}${acc}`, 140);
+  const dir = videosDir();
+  await fs.promises.mkdir(dir, { recursive: true });
+  let file = path.join(dir, `${base}.${ext}`);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base} (${i}).${ext}`);
+  await fs.promises.writeFile(file, buf);
+  // what the Videos page shows about it
+  const meta = { v: 1, at: rec.at, kind: "dan", title: rec.title || "", artist: rec.artist || "", version: rec.version || "", mods: rec.mods || "", keys: rec.keys || null, mode: rec.mode || "mania", acc: rec.acc, grade: rec.grade || null, combo: job.combo || null, dan: rec.dan ? rec.dan.name || null : null, cleared: !!rec.cleared, width: r.width, height: r.height, fps: r.fps, duration: r.duration };
+  await fs.promises.writeFile(file.replace(/\.(mp4|webm)$/i, ".json"), JSON.stringify(meta, null, 1)).catch(() => {});
+  return file;
+}
+ipcMain.handle("videoList", async () => {
+  const dir = videosDir();
+  let names = [];
+  try { names = await fs.promises.readdir(dir); } catch { return { dir, videos: [] }; }
+  const videos = [];
+  for (const n of names) {
+    if (!/\.(mp4|webm)$/i.test(n)) continue;
+    const file = path.join(dir, n);
+    try {
+      const stat = await fs.promises.stat(file);
+      let meta = null;
+      try { meta = JSON.parse(await fs.promises.readFile(file.replace(/\.(mp4|webm)$/i, ".json"), "utf8")); } catch {}
+      videos.push({ file, url: require("url").pathToFileURL(file).href, name: n, size: stat.size, mtime: stat.mtimeMs, meta });
+    } catch {}
+  }
+  videos.sort((a, b) => ((b.meta && b.meta.at) || b.mtime) - ((a.meta && a.meta.at) || a.mtime));
+  return { dir, videos };
+});
+const inVideos = (f) => { const d = videosDir(), r = path.relative(d, path.resolve(String(f || ""))); return !!r && !r.startsWith("..") && !path.isAbsolute(r); };
+ipcMain.handle("videoOpenFolder", async () => { await fs.promises.mkdir(videosDir(), { recursive: true }).catch(() => {}); return shell.openPath(videosDir()); });
+ipcMain.handle("videoReveal", (_e, f) => { if (inVideos(f)) shell.showItemInFolder(path.resolve(f)); return true; });
+ipcMain.handle("videoPickFolder", async (e) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender) || win, { title: "Folder for dan clear videos", properties: ["openDirectory", "createDirectory"], defaultPath: videosDir() });
+  if (r.canceled || !r.filePaths[0]) return null;
+  settings.danVideoDir = r.filePaths[0];
+  saveSettings();
+  send("settings", settings);
+  hubSend("videosChanged");
+  return r.filePaths[0];
+});
 ipcMain.handle("autoVideoJob", (e) => (autoVideo.job && e.sender === autoVideo.job.wc ? autoVideo.job.info : null));
 ipcMain.handle("autoVideoResult", (e, r) => (autoVideo.job && e.sender === autoVideo.job.wc ? autoVideo.job.result(r) : null));
 
@@ -3566,6 +3634,7 @@ ipcMain.on("windowCmd", (e, cmd) => {
   else if (cmd === "postDiscordMain") send("postDiscord");
   else if (cmd === "progress") openProgressWindow();
   else if (cmd === "importPlays") openHub("progress", "tab:plays");
+  else if (cmd === "videosPage") openHub("videos");
   else if (cmd === "analysis") openAnalysis();
   else if (cmd === "tools") openTools();
   else if (cmd === "moveIngame") setIngameMoving(!ingameMoving);
