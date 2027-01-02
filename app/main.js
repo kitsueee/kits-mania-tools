@@ -126,6 +126,7 @@ const DEFAULTS = {
   replayVolume: 80,
   replayHitsoundVolume: 60,
   replayHitsoundSource: "map",
+  replayEndScreen: true, // the Replay renderer holds on the score details at the end
   startTosu: true,
   closeTosuOnQuit: true,
   // window
@@ -1037,7 +1038,13 @@ ipcMain.handle("readVaultReplay", async (_e, file) => {
   const roots = [vaultRoot(), vaultDefault(), ...(settings.replayVaultOld || [])].map((d) => path.resolve(String(d)));
   if (path.extname(full).toLowerCase() !== ".osr" || !roots.some((d) => full.startsWith(d + path.sep))) throw new Error("That replay isn't in the replay vault.");
   const bytes = await fs.promises.readFile(full);
-  return { bytes: new Uint8Array(bytes), name: path.basename(full), map: await mapFileFor(osrMapHash(bytes)) };
+  // the play this replay was kept for, for its pp on the results screen
+  let pp = null;
+  try {
+    const rec = history.all().find((x) => x && x.at && roots.some((d) => path.resolve(holdsMod.vaultPath(d, x)) === full));
+    if (rec && rec.pp != null && isFinite(rec.pp)) pp = +rec.pp;
+  } catch {}
+  return { bytes: new Uint8Array(bytes), name: path.basename(full), map: await mapFileFor(osrMapHash(bytes)), pp };
 });
 ipcMain.handle("playSave", async (_e, at, data) => {
   if (!isFinite(+at) || !data || typeof data !== "object") return false;

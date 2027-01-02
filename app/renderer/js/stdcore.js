@@ -271,7 +271,7 @@
         combo++;
       }
       afterSpinner = kind === "spinner";
-      const o = { i: objs.length, kind, t, end: t, x, y, combo: kind === "spinner" ? 0 : combo, comboColour: Math.max(0, colour) % colourCount, newCombo, stack: 0 };
+      const o = { i: objs.length, kind, t, end: t, x, y, combo: kind === "spinner" ? 0 : combo, comboColour: Math.max(0, colour) % colourCount, colourIndex: Math.max(0, colour), newCombo, stack: 0 };
       if (kind === "spinner") { o.end = Math.max(t, +f[5] || t); o.x = 256; o.y = 192; }
       if (kind === "slider") {
         const parts = (f[5] || "").split("|"), ctype = (parts[0] || "B").toUpperCase();
@@ -459,15 +459,15 @@
     for (const o of objs) {
       if (o.kind === "circle") {
         const r = headRes.get(o);
-        out.push({ i: o.i, j: r.j, hit: r.hit });
+        out.push({ i: o.i, j: r.j, hit: r.hit, headAt: r.at });
         events.push({ t: r.at, d: r.j < 3 ? 1 : -1 });
       } else if (o.kind === "slider") {
         const r = headRes.get(o);
         events.push({ t: r.at, d: r.j < 3 ? 1 : -1 });
         const parts = [];
-        for (const e of o.ticks) parts.push({ t: e.t, tick: true });
-        for (const e of o.repeats) parts.push({ t: e.t, tick: true });
-        parts.push({ t: o.tail.t, tick: false });
+        for (const e of o.ticks) parts.push({ t: e.t, tick: true, kind: "tick" });
+        for (const e of o.repeats) parts.push({ t: e.t, tick: true, kind: "repeat" });
+        parts.push({ t: o.tail.t, tick: false, kind: "tail" });
         parts.sort((a, b) => a.t - b.t);
         let got = r.j < 3 ? 1 : 0;
         const startT = r.j < 3 ? Math.min(r.at, o.t) : o.t;
@@ -501,7 +501,8 @@
         for (const p of parts) { if (p.ok) got++; events.push({ t: p.t, d: p.ok ? 1 : p.tick ? -1 : 0 }); }
         const total = parts.length + 1, frac = got / total;
         const j = got === total ? 0 : frac >= 0.5 ? 1 : got > 0 ? 2 : 3;
-        const res = { i: o.i, j, hit: r.hit };
+        // each tick, repeat and the tail, in time order, and whether it was held (for hitsounds)
+        const res = { i: o.i, j, hit: r.hit, headAt: r.at, headJ: r.j, steps: parts.map(p => ({ t: p.t, kind: p.kind, ok: !!p.ok })) };
         if (opts.debug) res.parts = (r.j < 3 ? "H" : "h") + parts.map(p => p.ok ? (p.tick ? "T" : "E") : (p.tick ? "t" : "e")).join("");
         out.push(res);
       } else {

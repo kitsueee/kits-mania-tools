@@ -98,13 +98,22 @@
     st.skin.upsideDown=ini.UpsideDown==="1"; st.up=!!st.gameUp||st.skin.upsideDown; $("#upscroll").checked=st.up; render();
   }
 
-  // osu!standard pictures from the skin (when it has them; otherwise replay-std.js draws its own)
+  // osu!standard pictures from the skin (when it has them; otherwise replay-std.js draws its own).
+  // An animation is loaded once into an array of frames (name-0, name-1, … or sliderb0, sliderb1, …).
   async function loadStdSkin(files){
-    const fonts=st.skin.fonts||{},general=st.skin.general||{},prefix=String(fonts.HitCirclePrefix||"default").replace(/\\/g,"/");
+    const fonts=st.skin.fonts||{},general=st.skin.general||{},colours=st.skin.colours||{},prefix=String(fonts.HitCirclePrefix||"default").replace(/\\/g,"/");
     const get=async b=>{try{return files?await localSkinImage(b,files):await remoteSkinImage(b);}catch{return null;}};
-    const [hitcircle,overlay,approach,cursor]=await Promise.all(["hitcircle","hitcircleoverlay","approachcircle","cursor"].map(get));
+    const frames=async(base,sep="-")=>{const out=[];for(let i=0;i<120;i++){const im=await get(`${base}${sep}${i}`);if(!im)break;out.push(im);}if(out.length)return out;const one=await get(base);return one?[one]:null;};
+    const [hitcircle,overlay,approach,cursor,startCircle,startOverlay,endCircle,endOverlay,reverse,scorePoint,ballNd,ballSpec]=await Promise.all(["hitcircle","hitcircleoverlay","approachcircle","cursor","sliderstartcircle","sliderstartcircleoverlay","sliderendcircle","sliderendcircleoverlay","reversearrow","sliderscorepoint","sliderb-nd","sliderb-spec"].map(get));
+    const [ball,follow,hit300,hit100,hit50,hit0,hit300g,hit300k,hit100k]=await Promise.all([frames("sliderb",""),frames("sliderfollowcircle"),frames("hit300"),frames("hit100"),frames("hit50"),frames("hit0"),frames("hit300g"),frames("hit300k"),frames("hit100k")]);
     const digits=await Promise.all([...Array(10).keys()].map(d=>get(`${prefix}-${d}`)));
-    st.skin.std={hitcircle,overlay:hitcircle?overlay:null,approach,cursor,digits:digits.every(Boolean)?digits:null,digitOverlap:Number(fonts.HitCircleOverlap)||0,overlayAbove:general.HitCircleOverlayAboveNumber!=="0"&&general.HitCircleOverlayAboveNumer!=="0"};
+    const col=v=>{const n=String(v||"").split(",").map(x=>Number(x.trim()));return n.length>=3&&n.slice(0,3).every(Number.isFinite)?n.slice(0,3).map(x=>clamp(x,0,255)):null;};
+    const combos=[];for(let i=1;i<=8;i++){const c=col(colours[`Combo${i}`]);if(c)combos.push(c);}
+    st.skin.std={hitcircle,overlay:hitcircle?overlay:null,approach,cursor,digits:digits.every(Boolean)?digits:null,digitOverlap:Number(fonts.HitCircleOverlap)||0,overlayAbove:general.HitCircleOverlayAboveNumber!=="0"&&general.HitCircleOverlayAboveNumer!=="0",
+      startCircle,startOverlay,endCircle,endOverlay,reverse,scorePoint,ball,ballNd,ballSpec,follow,
+      hits:{0:hit300,1:hit100,2:hit50,3:hit0,"300g":hit300g,"300k":hit300k,"100k":hit100k},
+      combos:combos.length?combos:null,sliderBorder:col(colours.SliderBorder),sliderTrack:col(colours.SliderTrackOverride),sliderBall:col(colours.SliderBall),
+      ballFlip:general.SliderBallFlip==="1",ballTint:general.AllowSliderBallTint==="1",frameRate:Number(general.AnimationFramerate)||0};
   }
   async function useActiveSkin() {
     if (!st.map) return setLog("Load a replay and beatmap first.",true);
@@ -115,7 +124,7 @@
       if(!name) throw new Error("tosu has not reported an active skin yet");
       st.gameUp=!!(data.settings&&data.settings.mania&&data.settings.mania.scrollDirection&&/up/i.test(data.settings.mania.scrollDirection.name||""));
       st.remoteSkin=name; const iniBytes=await window.desk.readTosuSkinAsset("skin.ini");
-      const iniText=new TextDecoder().decode(iniBytes);st.skin={name,ini:maniaIni(iniText,st.map.keys),fonts:iniSections(iniText).fonts||{},general:iniSections(iniText).general||{},cols:[],keys:[]};
+      const iniText=new TextDecoder().decode(iniBytes);st.skin={name,ini:maniaIni(iniText,st.map.keys),fonts:iniSections(iniText).fonts||{},general:iniSections(iniText).general||{},colours:iniSections(iniText).colours||{},cols:[],keys:[]};
       $("#skinStatus").textContent=`Loading ${name} from osu!…`; $("#skinSlot").classList.add("ready");
       await loadSkinTextures(); $("#skinStatus").textContent=`${name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
       const notes=st.skin.cols.filter(x=>x.head||x.body||x.tail).length, keyArt=st.skin.cols.filter(x=>x.keyUp||x.keyDown).length, stageArt=Object.values(st.skin.stage).filter(Boolean).length;
@@ -127,7 +136,7 @@
     $("#skinStatus").textContent="Loading selected skin…";
     await new Promise(requestAnimationFrame);
     const list=[...files], iniFile=list.find(f=>f.name.toLowerCase()==="skin.ini");
-    st.remoteSkin=""; const iniText=iniFile?await iniFile.text():"";st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniText?maniaIni(iniText,st.map.keys):{},fonts:iniSections(iniText).fonts||{},general:iniSections(iniText).general||{},cols:[],keys:[]};
+    st.remoteSkin=""; const iniText=iniFile?await iniFile.text():"";st.skin={name:iniFile?filePath(iniFile).split("/")[0]:"Selected skin",ini:iniText?maniaIni(iniText,st.map.keys):{},fonts:iniSections(iniText).fonts||{},general:iniSections(iniText).general||{},colours:iniSections(iniText).colours||{},cols:[],keys:[]};
     await loadSkinTextures(list); $("#skinStatus").textContent=`${st.skin.name} · ${st.skin.cols.filter(x=>x.head||x.body).length}/${st.map.keys} columns loaded`;
     $("#skinSlot").classList.add("ready");
     const notes=st.skin.cols.filter(x=>x.head||x.body||x.tail).length, keyArt=st.skin.cols.filter(x=>x.keyUp||x.keyDown).length, stageArt=Object.values(st.skin.stage).filter(Boolean).length;
@@ -144,7 +153,7 @@
     $("#mapStatus").textContent=mapLabel(map);
     $("#mapSlot").classList.add("ready"); $("#title").textContent=mapLabel(map);
     st.bg=null;if(st.std)loadStdBackground();
-    st.end=st.replay?Math.max(map.length,st.replay.frames[st.replay.frames.length-1].time)+1800:map.length+1800;
+    st.end=computeEnd();
     $("#seek").max=String(Math.ceil(st.end));
     const audioFile=assetFile(map.audio); st.music=null;
     if(map.audio&&(audioFile||st.autoBeatmapPath)){
@@ -202,9 +211,25 @@
     const frames=core.stdFrames(st.replay);let judged=null;
     try{judged=window.StdCore.judge(map,frames,{rate,mods});}catch(e){setLog(`Couldn't judge the replay: ${e.message}`,true);}
     st.std=window.MFReplayStd.build(map,judged,frames,st.map.text);
-    // hitsounds: a sound for each circle or slider head the player hit
+    // hitsounds, like osu!: a circle or slider head when it's hit; each slider repeat and its end
+    // when the ball was held there (its own edge sound); each tick held (slidertick); a spinner at
+    // its end when it was spun enough
     const notes=st.map.notes,noteAt=t=>{let lo=0,hi=notes.length;while(lo<hi){const m=(lo+hi)>>1;if(notes[m].start<t)lo=m+1;else hi=m;}return lo<notes.length&&notes[lo].start===t?lo:-1;};
-    st.hitEvents=((judged&&judged.hits)||[]).map(h=>({time:h.t,index:noteAt((map.objects[h.i]||{}).t),hit:true})).filter(e=>e.index>=0).sort((a,b)=>a.time-b.time);
+    const evs=[],hits=(judged&&judged.hits)||[],res=(judged&&judged.objects)||[];
+    map.objects.forEach((o,n)=>{
+      const r=res[n],index=noteAt(o.t);if(!r||index<0)return;
+      if(o.kind==="spinner"){if(r.j<3)evs.push({time:o.end,index,hit:true,kind:"spinner"});return;}
+      const h=r.hit!=null?hits[r.hit]:null;
+      if(h)evs.push({time:h.t,index,hit:true,edge:0});
+      if(o.kind!=="slider")return;
+      const steps=r.steps;let edge=0;
+      if(steps){for(const p of steps){if(p.kind==="repeat")edge++;if(!p.ok)continue;
+        if(p.kind==="tick")evs.push({time:p.t,index,hit:true,tick:true});
+        else if(p.kind==="repeat")evs.push({time:p.t,index,hit:true,edge});
+        else evs.push({time:o.end,index,hit:true,edge:o.slides||1});}}
+      else if(r.j<3){(o.repeats||[]).forEach((p,k)=>evs.push({time:p.t,index,hit:true,edge:k+1}));evs.push({time:o.end,index,hit:true,edge:o.slides||1});}
+    });
+    st.hitEvents=evs.sort((a,b)=>a.time-b.time);
     st.noteHits=[];
   }
   function buildReplayHits(){
@@ -253,7 +278,7 @@
   async function mapSample(name){
     for(const ext of [".wav",".ogg",".mp3",""]){
       const n=ext&&/\.(wav|ogg|mp3)$/i.test(name)?null:name+ext;if(!n)continue;
-      try{const f=assetFile(n);const bytes=f?await f.arrayBuffer():st.autoBeatmapPath?await window.desk.readBeatmapAsset(st.autoBeatmapPath,n):null;const b=await decodeBytes(bytes);if(b)return b;}catch{}
+      try{const f=assetFile(n);const bytes=f?await f.arrayBuffer():st.autoBeatmapPath?await window.desk.readBeatmapAsset(st.autoBeatmapPath,n):null;if(bytes&&!bytes.byteLength)return silentSample();const b=await decodeBytes(bytes);if(b)return b;}catch{}
     }
     return null;
   }
@@ -263,25 +288,29 @@
         let bytes=null;
         if(st.localSkinFiles){const f=st.localSkinFiles.find(x=>filePath(x).split("/").pop().toLowerCase()===(name+ext).toLowerCase());if(f)bytes=await f.arrayBuffer();}
         else if(st.remoteSkin)bytes=await window.desk.readTosuSkinAsset(name+ext);
+        if(bytes&&!bytes.byteLength)return silentSample();
         const b=await decodeBytes(bytes);if(b)return b;
       }catch{}
     }
     return null;
   }
   function builtinSample(type){
-    st.audio ||= new AudioContext();const rate=st.audio.sampleRate,len=Math.round(rate*(type==="finish"?.45:.09)),buf=st.audio.createBuffer(1,len,rate),d=buf.getChannelData(0);
+    st.audio ||= new AudioContext();const rate=st.audio.sampleRate,len=Math.round(rate*(type==="finish"?.45:type==="slidertick"?.04:.09)),buf=st.audio.createBuffer(1,len,rate),d=buf.getChannelData(0);
     let seed=7;const noise=()=>((seed=(seed*1103515245+12345)&0x7fffffff)/0x3fffffff-1);
     for(let i=0;i<len;i++){const t=i/rate,env=Math.exp(-t*(type==="finish"?9:type==="clap"?45:60));
-      d[i]=env*(type==="normal"?.55*Math.sin(2*Math.PI*1900*t)+.25*noise():type==="whistle"?.4*Math.sin(2*Math.PI*(1200+2600*t)*t):type==="clap"?.6*noise():.35*noise()+.2*Math.sin(2*Math.PI*5200*t));}
+      d[i]=env*(type==="normal"?.55*Math.sin(2*Math.PI*1900*t)+.25*noise():type==="whistle"?.4*Math.sin(2*Math.PI*(1200+2600*t)*t):type==="clap"?.6*noise():type==="slidertick"?.3*Math.sin(2*Math.PI*3200*t):.35*noise()+.2*Math.sin(2*Math.PI*5200*t));}
     return buf;
   }
   function getSample(key,loader){if(!sampleCache.has(key))sampleCache.set(key,loader());return sampleCache.get(key);}
   async function soundFor(set,type,index){
-    const base=`${set}-hit${type}`;
+    const base=type==="slidertick"?`${set}-slidertick`:`${set}-hit${type}`;
     if(index>0){const b=await getSample(`map:${base}${index>1?index:""}`,()=>mapSample(`${base}${index>1?index:""}`));if(b)return b;}
     const sk=await getSample(`skin:${st.remoteSkin||st.skin.name}:${base}`,()=>skinSample(base));if(sk)return sk;
     return getSample(`builtin:${type}`,async()=>builtinSample(type));
   }
+  // an empty sample file (a skin or map silencing a sound) plays nothing, as in osu!
+  function silentSample(){st.audio ||= new AudioContext();return st.audio.createBuffer(1,1,st.audio.sampleRate);}
+  function timingAt(time){const timing=st.map.timing||[];let tp=null;for(let lo=0,hi=timing.length-1;lo<=hi;){const mid=(lo+hi)>>1;if(timing[mid].time<=time+5){tp=timing[mid];lo=mid+1;}else hi=mid-1;}return tp;}
   async function prepareHitsounds(){
     if(!st.map||!st.replay)return;
     const map=st.map,timing=map.timing||[],defSet=Math.max(1,SETS.indexOf(map.sampleSet));
@@ -289,17 +318,22 @@
     const plan=[];
     for(const ev of st.hitEvents){
       if(!ev.hit)continue;
-      const n=map.notes[ev.index],f=String(n.raw||"").split(","),stdSlider=!!st.std&&!!(Number(f[3])&2);
-      const bits=stdSlider?(Number(String(f[8]||"").split("|")[0])||Number(f[4])||0):Number(f[4])||0;
-      let ex=String((stdSlider?f[10]:f[5])||"").split(":");if(n.hold)ex=ex.slice(1);
-      const normalSet=Number(ex[0])||0,addSet=Number(ex[1])||0,idx=Number(ex[2])||0,vol=Number(ex[3])||0,file=ex[4]||"";
-      let tp=null;for(let lo=0,hi=timing.length-1;lo<=hi;){const mid=(lo+hi)>>1;if(timing[mid].time<=n.start+5){tp=timing[mid];lo=mid+1;}else hi=mid-1;}
+      const n=map.notes[ev.index],f=String(n.raw||"").split(","),stdType=Number(f[3])||0,stdSlider=!!st.std&&!!(stdType&2),stdSpinner=!!st.std&&!!(stdType&8);
+      // a slider's edges (head, each repeat, the end) each have their own sounds and sets (fields 8, 9)
+      const edge=stdSlider?(ev.edge||0):0,edgeBits=stdSlider?String(f[8]||"").split("|")[edge]:undefined,edgeSet=stdSlider?String(f[9]||"").split("|")[edge]:undefined;
+      const bits=edgeBits!==undefined&&edgeBits!==""&&Number.isFinite(Number(edgeBits))?Number(edgeBits):Number(f[4])||0;
+      let ex=String((stdSlider?f[10]:stdSpinner?f[6]:f[5])||"").split(":");if(n.hold)ex=ex.slice(1);
+      const es=String(edgeSet||"").split(":");
+      const normalSet=Number(es[0])||Number(ex[0])||0,addSet=Number(es[1])||Number(ex[1])||0,idx=Number(ex[2])||0,vol=Number(ex[3])||0,file=ev.tick?"":ex[4]||"";
+      // the timing point where the sound plays (a slider's later edges can fall under another one)
+      const tp=timingAt(st.std&&(ev.edge||ev.tick||ev.kind)?ev.time:n.start);
       const set=SETS[normalSet||(tp&&tp.set)||defSet]||"normal",aset=SETS[addSet||normalSet||(tp&&tp.set)||defSet]||set;
       // "Skin only": no custom sample index and no keysound files, so every sound comes from the skin
       const skinOnly=($("#hitsoundSource")?.value||st.settings.replayHitsoundSource)==="skin";
       const index=skinOnly?0:idx||(tp?tp.index:0),volume=(vol||(tp?tp.volume:100)||100)/100;
       const sounds=[];
-      if(file&&!skinOnly){const b=await getSample(`file:${file}`,()=>mapSample(file.replace(/\.(wav|ogg|mp3)$/i,"")).then(x=>x||mapSample(file)));if(b)sounds.push(b);}
+      if(ev.tick)sounds.push(await soundFor(set,"slidertick",index));
+      else if(file&&!skinOnly){const b=await getSample(`file:${file}`,()=>mapSample(file.replace(/\.(wav|ogg|mp3)$/i,"")).then(x=>x||mapSample(file)));if(b)sounds.push(b);}
       else{sounds.push(await soundFor(set,"normal",index));if(bits&2)sounds.push(await soundFor(aset,"whistle",index));if(bits&4)sounds.push(await soundFor(aset,"finish",index));if(bits&8)sounds.push(await soundFor(aset,"clap",index));}
       if(token!==st.hsToken)return;
       plan.push({time:ev.time,volume,sounds:sounds.filter(Boolean)});
@@ -503,14 +537,79 @@
       ctx.restore();
     }
     else if($("#showHud").checked){ctx.fillStyle="rgba(5,7,12,.72)";roundRect(48,42,Math.max(300,Math.min(700,stageX-96)),112,12,"rgba(5,7,12,.72)");ctx.fillStyle="#fff";ctx.font="700 26px Segoe UI, sans-serif";ctx.fillText(`${map.artist} — ${map.title}`,72,82,Math.max(250,Math.min(650,stageX-140)));ctx.font="500 18px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`${st.replay.player}  ·  ${map.version}  ·  ${keys}K  ·  ${modText(st.replay.mods)}`,72,119,Math.max(250,Math.min(640,stageX-140)));ctx.textAlign="right";ctx.font="700 25px Segoe UI, sans-serif";ctx.fillStyle="#bdefff";ctx.fillText(`${st.replay.score.toLocaleString()}  ·  ${st.replay.maxCombo}x`,W-60,84);ctx.font="600 16px Segoe UI, sans-serif";ctx.fillStyle="#c5cad7";ctx.fillText(`MAX ${st.replay.counts.geki}   300 ${st.replay.counts.n300}   200 ${st.replay.counts.katu}   100 ${st.replay.counts.n100}   50 ${st.replay.counts.n50}   MISS ${st.replay.counts.miss}`,W-60,119);ctx.textAlign="left";}
+    drawResults(W,FH);
     // timeline strip
     ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,FH-7,W*clamp(st.t/st.end,0,1),7);
   }
 
+  // ---------- results at the end ----------
+  // With "Results at the end" on, the replay holds on a results panel for about 5 seconds after the
+  // last object (drawn on the canvas, so it's in exported videos too).
+  const endScreenOn=()=>{if(st.replay&&st.replay.preview)return false;const el=$("#showEnd");return el?el.checked:st.settings.replayEndScreen!==false;};
+  function computeEnd(){
+    const rate=(st.replay&&st.replay.rate)||1,lastFrame=st.replay?st.replay.frames[st.replay.frames.length-1].time:0;
+    st.resultsAt=Infinity;
+    if(!st.map)return lastFrame+1800;
+    const lastObject=st.std?st.std.last:st.map.length;
+    if(st.replay&&endScreenOn()){st.resultsAt=lastObject+1000*rate;return st.resultsAt+5400*rate;}
+    return Math.max(st.map.length,lastFrame)+1800;
+  }
+  function refreshEnd(){if(!st.replay)return;st.end=computeEnd();$("#seek").max=String(Math.ceil(st.end));if(st.t>st.end)st.t=st.end;$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();}
+  function resultData(){
+    const r=st.replay,c=r.counts,mods=r.mods>>>0,silver=!!(mods&(8|1024|1048576)),rate=r.rate||1;
+    let acc,grade,rows,ur=null;
+    if(st.std){
+      const total=c.n300+c.n100+c.n50+c.miss||1,r300=c.n300/total,r50=c.n50/total;
+      acc=(300*c.n300+100*c.n100+50*c.n50)/(300*total)*100;
+      grade=c.n300===total?"SS":r300>.9&&r50<.01&&!c.miss?"S":(r300>.8&&!c.miss)||r300>.9?"A":(r300>.7&&!c.miss)||r300>.8?"B":r300>.6?"C":"D";
+      rows=[["300",c.n300,"#8fd4ff"],["100",c.n100,"#57e313"],["50",c.n50,"#ffb13c"],["MISS",c.miss,"#ff3b3b"]];
+      const j=st.std.judged;if(j&&Number.isFinite(j.ur))ur=j.ur/rate;
+    }else{
+      const total=c.geki+c.n300+c.katu+c.n100+c.n50+c.miss||1;
+      acc=(300*(c.geki+c.n300)+200*c.katu+100*c.n100+50*c.n50)/(300*total)*100;
+      grade=acc>=100?"SS":acc>95?"S":acc>90?"A":acc>80?"B":acc>70?"C":"D";
+      rows=JUDGEMENTS.map((name,i)=>[name,[c.geki,c.n300,c.katu,c.n100,c.n50,c.miss][i],["#c9f3ff","#ffe36e","#7ee37e","#5fa8ff","#c492ff","#ff5a5a"][i]]);
+      const errs=[];st.noteHits.forEach((h,i)=>{if(h&&h.hitAt!=null)errs.push(h.hitAt-st.map.notes[i].start);});
+      if(errs.length>1){const m=errs.reduce((a,b)=>a+b,0)/errs.length;ur=10*Math.sqrt(errs.reduce((a,b)=>a+(b-m)*(b-m),0)/errs.length)/rate;}
+    }
+    if(silver&&(grade==="SS"||grade==="S"))grade+="H";
+    // .osr timestamps are .NET ticks (100 ns since the year 1)
+    const ms=r.timestamp?(r.timestamp-621355968e9)/1e4:NaN,date=Number.isFinite(ms)&&ms>0?new Date(ms):null;
+    return{acc,grade,rows,ur,date,pp:Number.isFinite(Number(st.playPP))&&st.playPP!=null?Number(st.playPP):null};
+  }
+  function drawResults(W,FH){
+    if(!st.replay||!st.map||!(st.t>=st.resultsAt))return;
+    const rate=st.replay.rate||1,a=clamp((st.t-st.resultsAt)/(450*rate),0,1),u=Math.min(W,FH)/1080,map=st.map,r=st.replay,d=resultData();
+    const font=(w,px)=>`${w} ${Math.round(px)}px Outfit, Segoe UI, sans-serif`;
+    ctx.save();ctx.globalAlpha=a;ctx.fillStyle="rgba(4,6,10,.82)";ctx.fillRect(0,0,W,FH);
+    const cw=Math.min(W-48*u,1240*u),ch=Math.min(FH-48*u,FH>W?870*u:545*u),cx=(W-cw)/2,cy=(FH-ch)/2+(1-a)*30*u,pad=40*u;
+    roundRect(cx,cy,cw,ch,22*u,"rgba(16,19,28,.96)");ctx.lineWidth=1.5*u;ctx.strokeStyle="rgba(255,255,255,.12)";ctx.stroke();
+    ctx.textBaseline="alphabetic";ctx.textAlign="left";
+    ctx.fillStyle="#fff";ctx.font=font(700,34*u);ctx.fillText(`${map.artist} — ${map.title}`,cx+pad,cy+pad+30*u,cw-2*pad);
+    ctx.fillStyle="#c5cad7";ctx.font=font(500,21*u);ctx.fillText(`[${map.version}]${map.creator?`  ·  mapped by ${map.creator}`:""}${st.std?"":`  ·  ${map.keys}K`}`,cx+pad,cy+pad+64*u,cw-2*pad);
+    ctx.fillStyle="#9aa3b5";ctx.font=font(500,19*u);ctx.fillText(`Played by ${r.player}  ·  ${modText(r.mods)}${d.date?`  ·  ${d.date.toLocaleString()}`:""}`,cx+pad,cy+pad+96*u,cw-2*pad);
+    const tall=FH>W,top=cy+pad+130*u,gradeColour={SS:"#ffd94a",SSH:"#e6ecf5",S:"#ffcc22",SH:"#d4dbe6",A:"#6fe36f",B:"#4fa8ff",C:"#d66fff",D:"#ff5a5a"}[d.grade]||"#fff";
+    // the grade, big, with the accuracy under it
+    const gx=cx+pad+(tall?cw/2-pad:150*u),gy=top+(tall?190*u:200*u);
+    ctx.textAlign="center";ctx.fillStyle=gradeColour;ctx.shadowColor=gradeColour;ctx.shadowBlur=30*u;ctx.font=font(900,(tall?230:250)*u);ctx.fillText(d.grade,gx,gy);ctx.shadowBlur=0;
+    ctx.fillStyle="#fff";ctx.font=font(800,52*u);ctx.fillText(`${d.acc.toFixed(2)}%`,gx,gy+72*u);
+    if(d.pp!=null){ctx.fillStyle="#ffce6e";ctx.font=font(800,34*u);ctx.fillText(`${Math.round(d.pp)}pp`,gx,gy+118*u);}
+    // the numbers
+    const sx=tall?cx+pad:cx+pad+340*u,sw=tall?cw-2*pad:cw-2*pad-340*u,sy=tall?gy+(d.pp!=null?170:130)*u:top+10*u;
+    const stat=[["Score",r.score.toLocaleString()],["Max combo",`${r.maxCombo.toLocaleString()}x`],["Unstable rate",d.ur!=null?d.ur.toFixed(2):"—"]];
+    const colW=sw/stat.length;
+    stat.forEach(([k,v],i)=>{const x=sx+colW*i;ctx.textAlign="left";ctx.fillStyle="#9aa3b5";ctx.font=font(600,18*u);ctx.fillText(k.toUpperCase(),x,sy+20*u);ctx.fillStyle="#fff";ctx.font=font(800,36*u);ctx.fillText(v,x,sy+62*u,colW-12*u);});
+    const per=d.rows.length>4?3:2,bw=(sw-(per-1)*14*u)/per,bh=74*u,by=sy+100*u;
+    d.rows.forEach(([name,n,col],i)=>{const x=sx+(i%per)*(bw+14*u),y=by+Math.floor(i/per)*(bh+14*u);roundRect(x,y,bw,bh,12*u,"rgba(255,255,255,.06)");
+      ctx.fillStyle=col;ctx.fillRect(x,y+12*u,5*u,bh-24*u);ctx.textAlign="left";ctx.font=font(700,22*u);ctx.fillText(name,x+22*u,y+bh/2+8*u);
+      ctx.textAlign="right";ctx.fillStyle="#fff";ctx.font=font(800,34*u);ctx.fillText(String(n),x+bw-20*u,y+bh/2+12*u);});
+    ctx.restore();
+  }
   function renderStd(W,FH){
     const map=st.map,r=st.replay;
     window.MFReplayStd.draw(ctx,W,FH,st.t,st.std,{skin:(st.skin&&st.skin.std)||{},bg:st.bg,showHud:$("#showHud").checked,showCombo:$("#showCombo").checked,showKeys:$("#showKeys").checked,showHeat:$("#showHeat").checked,
       info:{line1:`${map.artist} — ${map.title}`,line2:`${r.player}  ·  ${map.version}  ·  ${modText(r.mods)}  ·  ${r.score.toLocaleString()}  ·  ${r.maxCombo}x`}});
+    drawResults(W,FH);
     ctx.fillStyle="rgba(90,209,255,.9)";ctx.fillRect(0,FH-7,W*clamp(st.t/st.end,0,1),7);
   }
   function updateReady(){const ready=!!(st.replay&&st.map);$("#play").disabled=!ready;$("#seek").disabled=!ready;$("#exportVideo").disabled=!ready||st.exporting;$("#back").disabled=!ready;$("#forward").disabled=!ready;$("#empty").hidden=ready;$("#rebuildMapIndex").disabled=!st.replay;}
@@ -526,7 +625,7 @@
       if(st.map&&st.map.hash.toLowerCase()!==st.replay.beatmapHash.toLowerCase()){st.map=null;st.autoBeatmapPath="";st.mapFiles=[];st.selectedMapFile=null;st.music=null;$("#title").textContent="Finding this replay’s beatmap…";}
       $("#replayStatus").textContent=`${st.replay.player} · ${st.replay.mode===0?`osu! ${modText(st.replay.mods)}`:st.replay.rate===1?"NM":st.replay.rate+"x"} · ${name}`;
       $("#replayStatus").classList.add("ready");
-      st.end=st.map?Math.max(st.map.length,st.replay.frames[st.replay.frames.length-1].time)+1800:st.replay.frames[st.replay.frames.length-1].time+1800;
+      st.end=computeEnd();
       setLog(`Replay loaded · ${st.replay.frames.length.toLocaleString()} frames`);
       updateReady();$("#seek").max=String(Math.ceil(st.end));setTime(0);render();
       if(st.map)$("#mapStatus").textContent=mapLabel(st.map);
@@ -571,7 +670,7 @@
     if(!file)return;
     const name=st.replayFiles.find(x=>x.path===file)?.name||file.split(/[\\/]/).pop();
     $("#replayStatus").textContent=`Loading ${name}…`;setLog("Loading replay…");
-    try{const data=await window.desk.readReplayFile(file);await loadReplayBuffer(data,name);}
+    try{const data=await window.desk.readReplayFile(file);st.playPP=null;await loadReplayBuffer(data,name);}
     catch(e){setLog(e.message,true);}
   }
   function setTime(value){if(st.exporting)return;st.t=clamp(value,-1500,st.end);$("#seek").value=String(Math.max(0,Math.round(st.t)));$("#time").textContent=`${fmtTime(st.t)} / ${fmtTime(st.end)}`;render();}
@@ -711,8 +810,9 @@
 
   $("#previewHovered").addEventListener("click",async()=>{const i=await window.desk.toolsInfo();previewFile(i&&i.map&&i.map.file);});
   $("#showKeys").addEventListener("change",render);
+  $("#showEnd").addEventListener("change",e=>{st.settings.replayEndScreen=e.target.checked;try{window.desk.setSettings({replayEndScreen:e.target.checked});}catch{}refreshEnd();});
   $("#showHeat").addEventListener("change",e=>{st.settings.replayHeatmap=e.target.checked;try{window.desk.setSettings({replayHeatmap:e.target.checked});}catch{}render();});
-  $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file)await loadReplayBuffer(await file.arrayBuffer(),file.name);});
+  $("#replayFile").addEventListener("change",async e=>{const file=e.target.files&&e.target.files[0];if(file){st.playPP=null;await loadReplayBuffer(await file.arrayBuffer(),file.name);}});
   $("#pickReplayFolder").addEventListener("click",async()=>{setLog("Choose your osu! replay folder…");try{const result=await window.desk.pickReplayFolder();if(!result)return;st.settings.replayFolder=result.path;$("#replayFolderPath").textContent="Scanning replay folder…";await refreshReplays(result.path);}catch(e){setLog(e.message,true);}});
   $("#refreshReplays").addEventListener("click",()=>refreshReplays().catch(e=>setLog(e.message,true)));
   $("#loadLatest").addEventListener("click",async()=>{setLog("Refreshing replay folder…");await refreshReplays();if(st.replayFiles&&st.replayFiles[0])await loadSavedReplay(st.replayFiles[0].path);});
@@ -763,7 +863,7 @@
   $("#upscroll").addEventListener("change",()=>{st.up=$("#upscroll").checked;render();});$("#showHud").addEventListener("change",render);$("#showHits").addEventListener("change",render);$("#exportVideo").addEventListener("click",exportVideo);$("#cancelExport").addEventListener("click",()=>{st.cancelExport=true;});
   document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();togglePlay();}if(e.key==="ArrowLeft")setTime(st.t-5000);if(e.key==="ArrowRight")setTime(st.t+5000);});
   $("#speedOut").textContent="1.00×";$("#scrollOut").textContent="20";
-  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";$("#showHeat").checked=!!s.replayHeatmap;const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();});
+  window.desk.getSettings().then(s=>{st.settings=s||{};st.host=s.tosuHost||st.host;const volume=clamp(Number(s.replayVolume??80),0,100);$("#volume").value=String(volume);$("#volumeOut").textContent=`${volume}%`;$("#hitsoundSource").value=s.replayHitsoundSource==="skin"?"skin":"map";$("#showHeat").checked=!!s.replayHeatmap;$("#showEnd").checked=s.replayEndScreen!==false;refreshEnd();const hv=clamp(Number(s.replayHitsoundVolume??60),0,100);$("#hitsoundVolume").value=String(hv);$("#hitsoundVolumeOut").textContent=`${hv}%`;if(s.replayFolder)refreshReplays(s.replayFolder).catch(e=>setLog(e.message,true));fillSkinList();});
   window.desk.getTosuState().then(s=>{$("#tosuBadge").textContent=s&&s.label||"tosu status unavailable";$("#tosuBadge").classList.toggle("online",!!(s&&s.code==="running"));});
   window.desk.on("beatmapSearchProgress",p=>{$("#mapStatus").textContent=`Building beatmap index… ${p.checked}/${p.total} files`;});
   updateReady();setTime(0);requestAnimationFrame(frame);
@@ -791,6 +891,7 @@
     try{
       setLog("Loading the replay from the vault…");
       const r=await window.desk.readVaultReplay(file);
+      st.playPP=r.pp!=null?r.pp:null;
       if(r.map){
         // its map first, so the replay doesn't go looking for it
         const bytes=await window.desk.readOsuFile(r.map);
