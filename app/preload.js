@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld("desk", {
   deafen: (want) => ipcRenderer.invoke("deafen", want),
   deafenKeyOk: (combo) => ipcRenderer.invoke("deafenKeyOk", combo),
   stdSaveReplay: (at) => ipcRenderer.invoke("stdSaveReplay", at),
+  autoVideoProgress: (p, text) => ipcRenderer.send("autoVideoProgress", p, text),
+  videoStatusNow: () => ipcRenderer.invoke("videoStatusNow"),
   lazerSkinInfo: (name) => ipcRenderer.invoke("lazerSkinInfo", name),
   lazerSkinFile: (name, rel) => ipcRenderer.invoke("lazerSkinFile", name, rel),
   lazerSkinStatus: () => ipcRenderer.invoke("lazerSkinStatus"),
@@ -119,7 +121,7 @@ contextBridge.exposeInMainWorld("desk", {
   lnBarMove: (phase, dx, dy, mode) => ipcRenderer.send("lnBarMove", phase, dx, dy, mode),
   lnBarSetMoving: (on) => ipcRenderer.send("lnBarSetMoving", on),
   on: (channel, fn) => {
-    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged", "editLayout", "importProgress"];
+    const ok = ["settings", "tosuState", "tosuDownload", "openSettings", "clickThrough", "copyScore", "postDiscord", "beatmapSearchProgress", "updateProgress", "lnbar", "lnbarMove", "lnbarStyle", "historyChanged", "ingame", "ingameMove", "toolsProgress", "playSaved", "hubGo", "hoverInfo", "libraryProgress", "libraryChanged", "editLayout", "importProgress", "videoStatus"];
     if (ok.includes(channel)) ipcRenderer.on(channel, (_e, data) => fn(data));
   },
 });

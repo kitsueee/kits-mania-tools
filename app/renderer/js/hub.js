@@ -333,7 +333,18 @@
   }
 
   // ---------- status: tosu, Hashi, Discord, updates ----------
-  const status = { tosu: null, hashi: null, discord: null, update: null };
+  const status = { tosu: null, hashi: null, discord: null, update: null, video: null };
+  // the replay video for Discord: while it's made and sent, and for a minute after
+  function videoRow() {
+    const v = status.video;
+    if (!v) return "";
+    const busy = ["waiting", "rendering", "sending"].includes(v.state);
+    if (!busy && Date.now() - v.at > 60000) return "";
+    const pct = v.state === "rendering" && v.pct > 0 ? ` ${Math.round(v.pct * 100)}%` : "";
+    const what = v.state === "waiting" ? "Replay video: after this map" : v.state === "rendering" ? `Rendering replay video${pct}` : v.state === "sending" ? "Sending replay video…" : v.state === "sent" ? "Replay video sent" : v.state === "skipped" ? "Replay video too big: skipped" : "Replay video failed";
+    const more = v.queued ? ` (+${v.queued} more)` : "";
+    return `<div class="vrow" title="${esc(`${v.title || ""}${v.text ? ` · ${v.text}` : ""}`)}"><i class="${busy ? "warn" : v.state === "sent" ? "ok" : "bad"}"></i><span>${what}${more}</span>${v.state === "rendering" ? `<b class="vbar"><u style="width:${Math.round((v.pct || 0) * 100)}%"></u></b>` : ""}</div>`;
+  }
   function showStatus() {
     const row = (cls, text) => `<div><i class="${cls}"></i><span>${text}</span></div>`;
     const t = status.tosu;
@@ -341,6 +352,7 @@
       t ? row(t.code === "running" ? "ok" : t.code === "starting" || t.code === "checking" ? "warn" : "bad", esc(t.label || "tosu")) : row("", "tosu: checking…"),
       status.hashi == null ? "" : row(status.hashi ? "ok" : "", status.hashi ? "Hashi opens with the app" : "Hashi off"),
       row(status.discord ? "ok" : "", status.discord ? "Discord webhook set" : "No Discord webhook"),
+      videoRow(),
       status.update ? row(status.update.newer ? "warn" : "ok", status.update.newer ? `Update: v${esc(status.update.latest)} <a data-go="settings">get it</a>` : "Up to date") : "",
     ].join("");
   }
@@ -353,6 +365,9 @@
     desk.latestVersion && desk.latestVersion().then((r) => ((status.update = r), showStatus())).catch(() => {});
   }
   desk.on("tosuState", (t) => ((status.tosu = t), showStatus()));
+  desk.on("videoStatus", (v) => ((status.video = v), showStatus()));
+  desk.videoStatusNow && desk.videoStatusNow().then((v) => ((status.video = v), showStatus())).catch(() => {});
+  setInterval(() => status.video && showStatus(), 15000);
   desk.on("settings", (s) => ((status.discord = !!s.discordWebhook), (status.hashi = !!s.openHashi), showStatus()));
 
   // ---------- clicks ----------

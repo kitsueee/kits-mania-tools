@@ -710,6 +710,7 @@
     return null;
   }
   function setExportProgress(p,text){
+    if(st.autoVideo&&window.desk.autoVideoProgress&&p>=0)window.desk.autoVideoProgress(p,text);
     $("#exportStatus").textContent=text;
     const bar=$("#exportBar");if(bar){bar.hidden=p<0;bar.querySelector("i").style.width=`${Math.round(clamp(p,0,1)*100)}%`;}
   }

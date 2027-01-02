@@ -586,3 +586,11 @@ body.is-std #playbar { display: none; }
 .stdheat .hx2 { fill: var(--j4); opacity: 0.9; }
 .kc-key small { margin-left: 4px; color: #9a9aae; font-size: 10px; }
 .kc-heat { display: flex; justify-content: center; margin-top: 6px; }
+
+/* the replay video badge (rendering / sending to Discord) */
+#vidpill { position: fixed; right: 14px; bottom: 14px; z-index: 50; display: none; flex-direction: column; gap: 5px; min-width: 190px; padding: 8px 12px; border-radius: 10px; background: rgba(16, 16, 24, 0.82); border: 1px solid rgba(255, 255, 255, 0.08); color: #e8e8f2; font-size: 12px; font-weight: 700; pointer-events: none; }
+#vidpill.on { display: flex; }
+#vidpill b { display: block; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+#vidpill u { display: block; height: 100%; background: var(--accent, #8f93e6); transition: width 0.3s; }
+#vidpill.sent span { color: #7ee29a; }
+#vidpill.failed span, #vidpill.skipped span { color: #ff8a8a; }

@@ -2887,6 +2887,27 @@
     } catch {}
   }
   if (window.desk && desk.on) desk.on("playSaved", (at) => stdExactLoad(Math.round(+at)));
+  // the replay video for Discord: a small badge in the corner while it's made and sent (not in a
+  // play), and a few seconds after it's done
+  function videoPill(v) {
+    if (!IS_MAIN_VIEW) return;
+    let el = document.getElementById("vidpill");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "vidpill";
+      document.body.appendChild(el);
+    }
+    clearTimeout(videoPill.t);
+    const busy = v && ["rendering", "sending"].includes(v.state);
+    const done = v && ["sent", "skipped", "failed"].includes(v.state) && Date.now() - v.at < 8000;
+    if (!busy && !done) return el.classList.remove("on");
+    const pct = v.state === "rendering" && v.pct > 0 ? ` ${Math.round(v.pct * 100)}%` : "";
+    el.className = `on ${v.state}`;
+    el.title = `${v.title || ""}${v.text ? ` · ${v.text}` : ""}`;
+    el.innerHTML = `<span>${v.state === "rendering" ? `Rendering replay video${pct}` : v.state === "sending" ? "Sending replay video…" : v.state === "sent" ? "Replay video sent to Discord" : v.state === "skipped" ? "Replay video too big, skipped" : "Replay video not sent"}</span>${v.state === "rendering" ? `<b><u style="width:${Math.round((v.pct || 0) * 100)}%"></u></b>` : ""}`;
+    if (done) videoPill.t = setTimeout(() => el.classList.remove("on"), 8000);
+  }
+  if (window.desk && desk.on) desk.on("videoStatus", videoPill);
   // the click heatmap: every hit around the circle, where you clicked (the way the cursor was
   // moving points right), coloured 300 / 100 / 50
   function stdHeatSVG(size, inline) {

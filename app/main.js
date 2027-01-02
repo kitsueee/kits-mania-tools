@@ -3350,16 +3350,38 @@ async function autoVideoReplay(at, file, rec) {
     console.warn("replay video", at, e && e.message);
   }
 }
+// what the replay video job is doing, for the overlay, the hub and the tray:
+// {state: "waiting" | "rendering" | "sending" | "sent" | "skipped" | "failed", title, pct, text, queued, at}
+let videoState = null;
+function videoStatus(s) {
+  videoState = s ? { ...s, queued: autoVideo.queue.length, at: Date.now() } : null;
+  send("videoStatus", videoState);
+  hubSend("videoStatus", videoState);
+  try {
+    if (tray) tray.setToolTip(videoState && ["waiting", "rendering", "sending"].includes(videoState.state) ? `Kits Rhythm Game Tools ${MY_VERSION} · replay video: ${videoState.text || videoState.state}` : `Kits Rhythm Game Tools ${MY_VERSION}`);
+  } catch {}
+}
+const videoTitle = (rec) => `${rec.artist || ""}${rec.artist ? " - " : ""}${rec.title || "replay"} [${rec.version || "?"}]`;
+ipcMain.handle("videoStatusNow", () => videoState);
+ipcMain.on("autoVideoProgress", (e, p, text) => {
+  if (!autoVideo.job || e.sender !== autoVideo.job.wc || !videoState) return;
+  const pct = Math.max(0, Math.min(1, +p || 0));
+  if (videoState.state === "rendering" && Math.abs((videoState.pct || 0) - pct) < 0.01 && videoState.text === text) return;
+  videoStatus({ ...videoState, state: "rendering", pct, text: String(text || "").slice(0, 120) });
+});
 async function runAutoVideos() {
   if (autoVideo.running) return;
   autoVideo.running = true;
   try {
     while (autoVideo.queue.length) {
       // never while you're playing a map: the game gets the PC
+      if (hoverInfo && hoverInfo.state === 2) videoStatus({ state: "waiting", title: videoTitle(autoVideo.queue[0].rec), pct: 0, text: "waiting for the map to end" });
       while (hoverInfo && hoverInfo.state === 2) await new Promise((r) => setTimeout(r, 5000));
       const job = autoVideo.queue.shift();
       if (Date.now() - job.added > 2 * 3600 * 1000 || !settings.discordVideo) continue;
+      videoStatus({ state: "rendering", title: videoTitle(job.rec), pct: 0, text: "Preparing…" });
       const r = await renderAutoVideo(job).catch((e) => ({ ok: false, error: e && e.message }));
+      videoStatus({ state: r.ok ? "sent" : r.note ? "skipped" : "failed", title: videoTitle(job.rec), pct: 1, text: r.ok ? "sent to Discord" : r.note ? "too big for the size limit: a note was sent instead" : `not sent: ${String(r.error || "").slice(0, 80)}` });
       console.log(`replay video ${job.at}: ${r.ok ? "sent" : "not sent"}${r.note ? ` (${r.note})` : ""}${r.error ? ` (${r.error})` : ""}`);
     }
   } finally {
@@ -3440,6 +3462,7 @@ function renderAutoVideo(job) {
           return null;
         }
         const name = `${holdsMod.safeName(`${job.rec.title || "replay"} [${job.rec.version || "?"}]`, 90)}.${r.container === "webm" ? "webm" : "mp4"}`;
+        if (videoState) videoStatus({ ...videoState, state: "sending", pct: 1, text: `sending ${(buf.length / 1048576).toFixed(1)} MB to Discord` });
         const p = await postVideoToWebhook(buf, name, text);
         if (p.ok) {
           finish({ ok: true, note: info });
