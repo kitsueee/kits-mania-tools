@@ -4,18 +4,18 @@ Kits Rhythm Game Tools is a desktop overlay, play analyser and toolkit for osu!m
 
 It runs on its own; it doesn't need Hashi. On Windows it downloads and starts tosu by itself the first time it runs (when **Start tosu with the app** is on, under Settings → Connections).
 
-## What's new in 2.0
+## What's new in 2.3
 
-- **Play analysis** (Ctrl+Alt+A): accuracy curve, accuracy lost per pattern, judgements per key and key hold times for every play
-- **Predicted accuracy** on the main screen, learned from your own plays
-- **Six pattern families** (streams, jumpstream, handstream, jacks, chordjacks, LN)
-- **A clearer density bar** after a play, with your weakest part marked
-- **Personal bests from osu!'s local scores**, whatever leaderboard you have open
-- **In-game overlay**: a click-through card over osu!
-- **Map tools**: rate copies, split, marathon and batch metadata, with FFmpeg included
-- **Cleaner Settings** in sections, and an **update channel** for betas
+- **osu!standard support:** a standard overlay with accuracy, pp, combo, UR, a hit error bar and **per-key accuracy** (K1 / K2 / M1 / M2), live during the play and exact from the replay afterwards; the **click heatmap** (where on the circle you hit) on the results screen, the Discord image and the Analysis page; standard plays in Home, Progress and Overall skills; standard replays in the renderer with your skin
+- **One mode switch** (osu!mania / osu!standard) for every hub page, following the mode you last played
+- **Playstyles** for every map: Jumps, Streams, Bursts, Alt, Tech, Speed, Slider-heavy and more for standard; the skill for mania
+- **Replay videos to Discord:** plays over an accuracy, pp or combo you set are rendered and posted, fitted to a file size you choose
+- **Auto deafen** in Discord late in a map while you're on pace, like Mega Hack in Geometry Dash
+- **SV rating** for mania maps, counted in the accuracy prediction
+- **Import all your old plays**, mania and standard, from osu!'s local scores
+- The app is now called **Kits Rhythm Game Tools** (it was Kits Mania Tools); your data stays where it was
 
-The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
+The full lists are in the [release notes](release-notes/). For 2.0 see the [2.0.0 release notes](release-notes/v2.0.0.md).
 
 ## Screenshots
 
@@ -86,6 +86,18 @@ The full list is in the [2.0.0 release notes](release-notes/v2.0.0.md).
 - **Layout editor:** Settings → Look → Edit the layout (or "Edit the overlay layout" in the Ctrl+K palette). Drag any part of the overlay to move it (the hands, the middle column and each line in it, the fingers), make it bigger or smaller with − and +, or hide it. Save layouts by name and switch between them; Default is always there. It works in overlay mode too: the overlay takes clicks while you edit and goes back to click-through when you press Done or Esc. **Export** gives a short code (Copy code) or a .json file (Save as file…) to send a friend; **Import** takes a pasted code (Add) or a file (Open a file…) and adds it as a new layout, with " (2)" on the name if you already have one called that. Ctrl+Shift+L opens the editor.
 - Fits any window size: everything scales down evenly when the window is smaller than the counter needs (the Scale setting still works on top)
 
+### osu!standard
+Pick osu!standard in osu! (or just select a standard map) and the overlay switches to the standard view:
+- Accuracy, 300 / 100 / 50 / miss, combo, pp now and if FC, stars, CS / AR / OD / HP / BPM, the map's playstyle, UR, mean timing and a hit error bar over the 300 / 100 / 50 windows
+- **Per-key accuracy:** K1 and K2 (and M1 / M2 when you use them) with their accuracy, presses and timing. During the play it's an estimate (each hit goes to the key just pressed); when the replay is read after the play the exact numbers replace it (marked ✓)
+- **Click heatmap** on the results screen: every hit around the circle, coloured 300 / 100 / 50
+- The **Full** or **Card** look, like mania (Settings → Look → Style)
+- Replays: the app reads the replay osu! saves in `Data\r`. When osu! didn't keep one, it looks in the Replays folder, and then presses **F2** on the results screen (only while osu! is in front) so osu! saves it. Turn that off in Settings → Progress & tools → Save standard replays with F2. osu!lazer plays get the live numbers only.
+
+The hub's pages follow the mode switch at the top of the sidebar: **Home**, **Progress**, **Analysis** (accuracy, judgements, UR, aim, per key, heatmap and hit errors) and **Overall skills** (aim, per key and accuracy over your standard plays) have standard versions.
+
+**Playstyles:** each standard map is labelled by what it's made of: Jumps, Flow aim, Streams, Bursts, Spaced streams, Deathstreams, Alt, Tech, Speed, Slider-heavy, Low AR or Finger control, or two of them (like "Tech / Jumps"), or Mixed. Mania maps show their skill (Stream, Jumpstream, Chordjack, Tech, LN…). Shown on the overlay, the Discord image, Analysis and Progress.
+
 ### The hub
 One window for everything that isn't the overlay. Open it with the **Hub** button on the overlay, **Ctrl+Alt+H**, by clicking the tray icon, or from Settings → Progress & tools; it opens first when the app starts, with the overlay behind it (turn that off in Settings → Look → Open the hub when the app starts). Closing the overlay doesn't close the hub: the overlay hides, and **Show overlay** on Home or in the tray brings it back.
 
@@ -103,13 +115,13 @@ Open it with **Ctrl+Alt+P**, the hub, or the tray.
 - **Maps and PBs:** every map you've finished with its best accuracy, when you set it, plays and when you last played it. Search and sort.
 - **Dans:** each dan course you've played, whether you've cleared it and when you first did, your best and how many attempts.
 
-Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Rhythm Game Tools`). Only finished plays of your own are saved, not fails or quits.
+Your plays are saved only on your PC, in `history.jsonl` in the app's data folder (`%APPDATA%\Kits Mania Tools`, the folder keeps the app's old name). Only finished plays of your own are saved, not fails or quits.
 
 The rate shown for a play is the real one for rate copies too: the app compares the map with the 1.0x difficulty in the same song folder (same notes, the song's own audio), falls back to a rate in the difficulty name ("0.9x", "x1.3", or a name like "1.2"), then to its BPM against the 1.0x, and multiplies by DT/HT.
 
 Progress also has a **Plays** tab with every saved play and its predicted accuracy; open one to analyse it (or click a dot on the accuracy chart). The **Rates** chart shows your average accuracy at each rate.
 
-**Import my old plays from osu!** (Progress → Plays, or Settings → Progress & tools) brings in your osu!stable local scores (`scores.db` in the osu! folder) for maps still in your Songs folder, so the prediction and the charts don't start empty. Scores whose replay osu! still keeps (`Data\r`) are judged note by note against the map, which adds accuracy per pattern, finger and hand and a full play analysis; the others have their accuracy, MSD, dan and pp. Plays already saved are skipped, and **Remove imported plays** takes them all back out.
+**Import all my old plays from osu!** (Progress → Plays, or Settings → Progress & tools) brings in your osu!stable local scores, osu!mania and osu!standard, (`scores.db` in the osu! folder) for maps still in your Songs folder, so the prediction and the charts don't start empty. Scores whose replay osu! still keeps (`Data\r`) are judged note by note against the map, which adds accuracy per pattern, finger and hand and a full play analysis; the others have their accuracy, MSD, dan and pp. Plays already saved are skipped, and **Remove imported plays** takes them all back out.
 
 **Add lazer scores** does the same for osu!lazer. It reads the replays in lazer's file store (`%APPDATA%\osu\files`, or the folder set in lazer's storage.ini; **Choose lazer folder…** if it's somewhere else) and the maps there, without touching lazer's database. Lazer plays keep lazer's accuracy (MAX worth 305, long notes judged at both ends), their real rate (custom DT/HT speeds too) and their pauses, and get osu!stable's accuracy and the full breakdown from the replay. Stable plays lazer copied over are added as stable plays. The first time it looks at every file in lazer's store, which can take a minute or two; after that only new files.
 
@@ -179,12 +191,17 @@ A small window that floats over osu! and shows how you're releasing long notes: 
 - Optional session summary posted when you close the app
 - The song name links to the map's osu! page (which has the osu!direct button)
 
+- **Replay videos:** Settings → Discord → Replay videos renders the replay of a play over the accuracy, pp or combo you set and posts the video to the webhook. Set the **largest file** Discord takes (10 MB normally; 50 MB or 100 MB on boosted servers): the video's quality, size and frame rate are picked to fit, and a play too long to fit gets a text line instead. Videos are made in the background while you're in the menus
+- **Auto deafen:** presses Discord's Toggle Deafen keybind late in a map while you're on pace for a full combo or an accuracy you pick, and again when the map ends or you fail, quit or restart (Settings → Discord). Optionally only on maps longer than a few seconds or at a star rating or higher. Set the same keybind in Discord → Settings → Keybinds
+
 ### Replay renderer
 - **Skins:** a list of every skin in osu!'s Skins folder; the one you pick is used every time after that (or osu!'s current skin, or any other folder)
 - Plays osu!mania `.osr` replays with your skin, laid out the way osu! does (hit position, column widths, upscroll, hold bodies, judgements)
 - Combo numbers in your skin's combo font, and hitsounds (the map's, then your skin's, or "Skin only")
 - **Key overlay:** each key lights up while held, with its press count, and keys per second
 - **Preview the hovered map:** plays the map you're on in osu! as a perfect play with your skin and its audio
+- **osu!standard replays** with your skin: hit circles, sliders (your skin's colours, slider ball, follow circle, reverse arrows, ticks), spinners, approach circles, your hit300 / 100 / 50 / miss images, the cursor, the **click heatmap** live in a corner, per-key accuracy, and a **miss indicator** (a red ✕ where your cursor was on a missed circle). Hitsounds for circles, slider heads, repeats, ends and ticks
+- **Results at the end:** a score panel after the last note (accuracy, grade, judgements, combo, UR, pp, mods, date), in videos too
 - Exports MP4 video in the background, much faster than real time, with a progress bar, wide (720p to 1440p) or tall for phones (720×1280, 1080×1920: a bigger stage, the score above it and the keys below)
 
 ### Other
@@ -248,6 +265,7 @@ Message placeholders:
 | `{loved}` `{status}` | ♥ Loved on loved maps; the map's status |
 | `{cleared}` | ✅ CLEARED on a dan clear |
 | `{multi}` | Your multiplayer place and the other players |
+| `{style}` | The map's playstyle (Jumps, Streams, Tech…; the skill on mania maps) |
 | `{ping}` | The people set to be pinged |
 | `{datetime}` `{date}` `{time}` `{ago}` | When the score was set (shown in each reader's own time zone) |
 
