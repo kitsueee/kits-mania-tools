@@ -108,6 +108,8 @@ const DEFAULTS = {
   look: "full", // the overlay: everything, or the small card
   // auto deafen: presses Discord's Toggle Deafen keybind late in a map while you're on pace
   autoDeafen: false,
+  deafenStarsOn: false,
+  deafenStars: 5,
   stdAutoF2: true, // standard on stable: press F2 on the results screen when osu! kept no replay
   deafenKey: "Ctrl+Alt+Shift+End", // the same combo as Discord's Settings → Keybinds → Toggle Deafen
   deafenAt: 70, // % of the map

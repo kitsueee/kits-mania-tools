@@ -37,6 +37,8 @@
     deafenAcc: 98,
     deafenUndo: "break",
     deafenMinLen: 30,
+    deafenStarsOn: false,
+    deafenStars: 5,
     starRating: "stable",
     showCleared: true,
     showMulti: true,
@@ -2021,6 +2023,14 @@
     }
     return false;
   }
+  // "Only at this star rating or higher": the map's stars with the mods you're playing (from tosu);
+  // unknown stars don't block it
+  function deafenStarsOk(d) {
+    if (!settings.deafenStarsOn) return true;
+    const s = d && d.beatmap && d.beatmap.stats && d.beatmap.stats.stars;
+    const stars = s && typeof s.total === "number" ? s.total : null;
+    return stars == null || stars >= (+settings.deafenStars || 0);
+  }
   function autoDeafen(now) {
     if (!IS_MAIN_VIEW || !window.desk || !desk.deafen) return;
     if (now - (autoDeafen.last || 0) < 150) return;
@@ -2033,7 +2043,7 @@
       const len = (st.density.to - st.density.from) / rate;
       const g = gameScore(d, true);
       if (!g) want = dz.want; // a moment without numbers from tosu: nothing changes
-      else if (len >= (+settings.deafenMinLen || 0) * 1000) {
+      else if (len >= (+settings.deafenMinLen || 0) * 1000 && deafenStarsOk(d)) {
         const pace = onPace(g);
         const done = ((songNow() - st.density.from) / (st.density.to - st.density.from)) * 100;
         if (dz.want) {
