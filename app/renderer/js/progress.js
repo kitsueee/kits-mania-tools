@@ -319,7 +319,12 @@
     return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([k, vs]) => ({ x: k + periodLen() / 2, y: agg(vs), n: vs.length, k }));
   }
   const periodWord = () => (period === "month" ? "month's" : period === "week" ? "week's" : "day's");
-  const tile = (k, v, s) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  // a value longer than a number (a dan's name) gets the smaller one-line style, with the whole text on hover
+  const tile = (k, v, s) => {
+    const plain = String(v).replace(/<[^>]+>/g, "");
+    const long = plain.length > 12;
+    return `<div class="tile"><div class="k">${k}</div><div class="v${long ? " long" : ""}"${long ? ` title="${plain.replace(/"/g, "&quot;")}"` : ""}>${v}</div>${s ? `<div class="s">${s}</div>` : ""}</div>`;
+  };
   function renderOverview(ps) {
     const accs = ps.map((p) => p.acc).filter((a) => a != null);
     const top = ps.reduce((a, p) => (p.acc != null && (!a || p.acc > a.acc) ? p : a), null);
